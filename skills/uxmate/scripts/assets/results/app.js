@@ -12,12 +12,27 @@ const paths = {
   check: 'M4 12l5 5L20 5',
   repeat: 'M4 10a8 8 0 1 1 1 7M4 4v6h6',
 };
-const icon = (k) => '<svg aria-hidden="true" viewBox="0 0 24 24"><path d="' + paths[k] + '"/></svg>';
-document.querySelectorAll('[data-i]').forEach((e) => (e.innerHTML = icon(e.dataset.i)));
+// Report data is text. Only the renderer chooses elements and attributes.
+function node(tag, cls, ...children) {
+  const el = document.createElement(tag);
+  if (cls) el.className = cls;
+  el.append(...children);
+  return el;
+}
+function icon(key) {
+  const ns = 'http://www.w3.org/2000/svg';
+  const svg = document.createElementNS(ns, 'svg');
+  const path = document.createElementNS(ns, 'path');
+  svg.setAttribute('aria-hidden', 'true');
+  svg.setAttribute('viewBox', '0 0 24 24');
+  path.setAttribute('d', paths[key]);
+  svg.append(path);
+  return svg;
+}
+document.querySelectorAll('[data-i]').forEach((e) => e.replaceChildren(icon(e.dataset.i)));
 const $ = (selector) => document.querySelector(selector);
 const { scope, project, run, total, flows, rows, lists, untested, images } = JSON.parse($('#data').textContent);
-const esc = (s) =>
-  String(s).replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;');
+
 const plural = (n, word) => n + ' ' + word + (n === 1 ? '' : 's');
 const bugs = rows.filter((r) => r.kind === 'bug'),
   ux = rows.filter((r) => r.kind === 'ux');
@@ -26,22 +41,21 @@ const status = scope || plural(flows, 'workflow');
 $('h1').textContent = project;
 $('.title p').textContent = 'Audit #' + run + ' · ' + status;
 const stat = (label, n, detail) =>
-  '<div><span>' + label + '</span><div class=row><b>' + n + '</b><small>' + detail + '</small></div></div>';
-$('.stats').innerHTML =
-  '<div><span>Checks completed</span><div class=row><b>' +
-  done +
-  '</b><span>of ' +
-  total +
-  '</span></div><div class=bar><div style="width:' +
-  (total ? (done / total) * 100 : 0) +
-  '%"></div></div></div>' +
+  node('div', '', node('span', '', label), node('div', 'row', node('b', '', n), node('small', '', detail)));
+const progress = stat('Checks completed', done, 'of ' + total);
+const fill = node('div');
+fill.style.width = (total ? (100 * done) / total : 0) + '%';
+progress.append(node('div', 'bar', fill));
+$('.stats').replaceChildren(
+  progress,
   stat(
     'Confirmed bugs',
     bugs.length,
     bugs.filter((r) => ['high', 'critical'].includes(r.severity)).length + ' high or critical',
-  ) +
-  stat('UX findings', ux.length, ux.length ? 'To review' : '') +
-  stat('Incomplete', untested.length, total ? '' : 'No assignments');
+  ),
+  stat('UX findings', ux.length, ux.length ? 'To review' : ''),
+  stat('Incomplete', untested.length, total ? '' : 'No assignments'),
+);
 const gaps = untested.map((a) => a.workflow + ' · ' + a.label + ' — ' + a.reason);
 if (gaps.length) {
   $('.warn').hidden = false;
@@ -51,10 +65,12 @@ if (gaps.length) {
     gaps[0] +
     (gaps.length > 1 ? ' (+' + (gaps.length - 1) + ' more)' : '');
 }
-const lines = (items) => '<ul>' + items.map((i) => '<li>' + esc(i) + '</li>').join('') + '</ul>';
-$('#history').innerHTML = lists
-  .map(([title, items]) => '<details open><summary>' + esc(title) + '</summary>' + lines(items) + '</details>')
-  .join('');
+const lines = (items) => node('ul', '', ...items.map((i) => node('li', '', i)));
+for (const [title, items] of lists) {
+  const section = node('details', '', node('summary', '', title), lines(items));
+  section.open = true;
+  $('#history').append(section);
+}
 const tabs = [...document.querySelectorAll('[data-f]')],
   device = $('#device'),
   detail = $('#detail'),
@@ -87,16 +103,13 @@ function draw(focus = false) {
     const b = document.createElement('button');
     b.className = 'item';
     b.setAttribute('aria-pressed', r === active);
-    b.innerHTML =
-      '<i class="mark ' +
-      r.severity[0].toUpperCase() +
-      r.severity.slice(1) +
-      '"></i><span><strong>' +
-      esc(r.title) +
-      '</strong><small>' +
-      [r.severity, r.kind === 'ux' ? 'UX' : r.kind, r.workflow, r.device].map(esc).join(' · ') +
-      '</small></span><span class=sp></span>' +
-      icon('next');
+    const label = [r.severity, r.kind === 'ux' ? 'UX' : r.kind, r.workflow, r.device].join(' · ');
+    b.append(
+      node('i', 'mark ' + r.severity[0].toUpperCase() + r.severity.slice(1)),
+      node('span', '', node('strong', '', r.title), node('small', '', label)),
+      node('span', 'sp'),
+      icon('next'),
+    );
     b.onclick = () => {
       active = r;
       draw(true);
@@ -104,18 +117,15 @@ function draw(focus = false) {
     list.append(b);
   }
   if (!active) {
-    list.innerHTML =
-      '<p class=empty>' + (rows.length ? 'No matches. Try another filter.' : 'No findings recorded.') + '</p>';
-    detail.innerHTML =
-      '<h2>' +
-      (rows.length
-        ? 'No matching findings'
-        : !total
-          ? 'No checks assigned'
-          : gaps.length
-            ? 'Coverage is incomplete'
-            : 'No findings in completed checks') +
-      '</h2>';
+    list.append(node('p', 'empty', rows.length ? 'No matches. Try another filter.' : 'No findings recorded.'));
+    const message = rows.length
+      ? 'No matching findings'
+      : !total
+        ? 'No checks assigned'
+        : gaps.length
+          ? 'Coverage is incomplete'
+          : 'No findings in completed checks';
+    detail.replaceChildren(node('h2', '', message));
     return;
   }
   const { id, title, workflow, kind, severity, steps, expected, actual, evidence, note, observation } = active;
@@ -125,23 +135,63 @@ function draw(focus = false) {
   const text = evidence
     .filter((e) => !shots.includes(e))
     .map((e) => (e.startsWith('shots/') ? 'Image unavailable: ' + e : e));
-  detail.innerHTML = `<button class=back style="display:none">← Findings</button>
- <div class=row><span class="tag ${bug ? '' : 'ux'}">${bug ? icon('check') + ' Confirmed bug' : ux ? 'UX hypothesis' : 'Unconfirmed'}</span>
- <span class=id>${esc(id)}</span><span class=sp></span>
- <button aria-label="Previous finding" id=previous>${icon('prev')}</button><small>${visible.indexOf(active) + 1} / ${visible.length}</small><button aria-label="Next finding" id=next>${icon('next')}</button></div>
- <h2>${esc(title)}</h2><p>${[workflow, active.device, severity, active.label].map(esc).join(' · ')}</p>
- ${note ? '<p>' + esc(note) + '</p>' : ''}
- <div class="split ${shots.length ? '' : 'single'}"><div>
- <h3>Expected</h3><p>${esc(expected)}</p><h3>Observed</h3><p>${esc(actual)}</p>
- ${observation ? '<h3>Reproduction notes</h3><p>' + esc(observation) + '</p>' : ''}
- <h3>${ux ? 'How to review' : 'How to reproduce'}</h3><ol>${steps.map((x) => '<li>' + esc(x) + '</li>').join('')}</ol>
- ${text.length ? '<h3>Evidence</h3>' + lines(text) : ''}</div>
- <div>${shots.map((e, i) => '<figure><h3>Evidence</h3><button aria-label="Enlarge evidence ' + (i + 1) + '"><img src="' + images[e] + '" alt="' + esc(title) + '">' + icon('expand') + '</button><figcaption>' + esc(e) + '</figcaption></figure>').join('')}</div></div>
- <div class=actions><button class=primary>${icon('copy')}${bug ? 'Copy fix request' : 'Copy review request'}</button>
- <button class=outline>${icon('repeat')}${bug && active.saved ? 'Recheck issue' : 'Prepare verification'}</button></div>`;
-  detail
-    .querySelectorAll('figure button')
-    .forEach((b, i) => (b.onclick = () => show(shots[i], '<img alt="Evidence" src="' + images[shots[i]] + '">')));
+  const back = node('button', 'back', '← Findings');
+  back.style.display = 'none';
+  const badge = bug
+    ? node('span', 'tag', icon('check'), ' Confirmed bug')
+    : node('span', 'tag ux', ux ? 'UX hypothesis' : 'Unconfirmed');
+  function arrow(id, label, key) {
+    const button = node('button', '', icon(key));
+    button.id = id;
+    button.setAttribute('aria-label', label);
+    return button;
+  }
+  const toolbar = node(
+    'div',
+    'row',
+    badge,
+    node('span', 'id', id),
+    node('span', 'sp'),
+    arrow('previous', 'Previous finding', 'prev'),
+    node('small', '', visible.indexOf(active) + 1 + ' / ' + visible.length),
+    arrow('next', 'Next finding', 'next'),
+  );
+  const body = node('div');
+  function field(label, value) {
+    body.append(node('h3', '', label), node('p', '', value));
+  }
+  field('Expected', expected);
+  field('Observed', actual);
+  if (observation) field('Reproduction notes', observation);
+  body.append(
+    node('h3', '', ux ? 'How to review' : 'How to reproduce'),
+    node('ol', '', ...steps.map((step) => node('li', '', step))),
+  );
+  if (text.length) body.append(node('h3', '', 'Evidence'), lines(text));
+  const gallery = node('div');
+  shots.forEach((path, index) => {
+    const img = node('img');
+    img.alt = title;
+    img.src = images[path];
+    const button = node('button', '', img, icon('expand'));
+    button.setAttribute('aria-label', 'Enlarge evidence ' + (index + 1));
+    button.onclick = () => show(path, img.cloneNode());
+    gallery.append(node('figure', '', node('h3', '', 'Evidence'), button, node('figcaption', '', path)));
+  });
+  const actions = node(
+    'div',
+    'actions',
+    node('button', 'primary', icon('copy'), bug ? 'Copy fix request' : 'Copy review request'),
+    node('button', 'outline', icon('repeat'), bug && active.saved ? 'Recheck issue' : 'Prepare verification'),
+  );
+  detail.replaceChildren(
+    back,
+    toolbar,
+    node('h2', '', title),
+    node('p', '', [workflow, active.device, severity, active.label].join(' · ')),
+  );
+  if (note) detail.append(node('p', '', note));
+  detail.append(node('div', shots.length ? 'split' : 'split single', body, gallery), actions);
   $('.back').onclick = () => {
     list.querySelector('[aria-pressed=true]').focus();
     $('#queue').scrollIntoView();
@@ -177,18 +227,16 @@ device.onchange = () => draw();
 const modal = $('#modal'),
   content = $('#content');
 $('[aria-label=Close]').onclick = () => modal.close();
-function show(title, html) {
+function show(title, ...children) {
   $('#heading').textContent = title;
-  content.innerHTML = html;
+  content.replaceChildren(...children);
   modal.showModal();
 }
 function request(title, text, copy = false) {
-  show(
-    title,
-    '<p>Review the draft before sharing. Nothing runs from this report.</p><textarea aria-label="Request text"></textarea><button class=primary>Copy text</button>',
-  );
-  const field = content.querySelector('textarea'),
-    btn = content.querySelector('button');
+  const field = node('textarea'),
+    btn = node('button', 'primary', 'Copy text');
+  field.setAttribute('aria-label', 'Request text');
+  show(title, node('p', '', 'Review the draft before sharing. Nothing runs from this report.'), field, btn);
   field.value = text;
   btn.onclick = async () => {
     try {
@@ -238,7 +286,7 @@ $('#summary').onclick = () =>
   );
 function setTheme(dark) {
   document.body.classList.toggle('dark', dark);
-  $('#theme').innerHTML = icon(dark ? 'sun' : 'moon');
+  $('#theme').replaceChildren(icon(dark ? 'sun' : 'moon'));
 }
 $('#theme').onclick = () => setTheme(!document.body.classList.contains('dark'));
 setTheme(matchMedia('(prefers-color-scheme: dark)').matches);

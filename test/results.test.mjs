@@ -283,3 +283,42 @@ test('a repeat audit shows known bugs, new UX issues, ignored issues and preserv
   await p.click('[data-f=ux]');
   assert.match(await p.innerText('#detail'), /issue-3.*Unclear label/s);
 });
+
+test('blocker dialogs, history, and detail fields render reported markup as literal text', async (t) => {
+  const dir = fixture();
+  finish(dir);
+  approve(dir);
+  assign(dir);
+  writeState(dir, 'results/issue-1--recheck', {
+    assignmentId: 'issue-1--recheck',
+    by: 'checker',
+    outcome: 'passed',
+    notes: payload,
+  });
+  writeState(dir, 'results/a--ux', {
+    assignmentId: 'a--ux',
+    by: 'checker',
+    outcome: 'blocked',
+    notes: payload,
+  });
+  writeState(dir, 'findings/text', {
+    id: 'text',
+    assignmentId: 'a--ux',
+    kind: 'ux',
+    title: payload,
+    steps: [payload],
+    expected: payload,
+    actual: payload,
+    severity: 'low',
+    evidence: [payload],
+    foundBy: 'tester',
+  });
+  report(dir);
+  const p = await open(t, dir);
+  await p.click('#blocked');
+  for (const selector of ['#history', '#warning', '#content', '#list', '#detail']) {
+    assert.ok((await p.textContent(selector)).includes(payload), selector);
+    assert.equal(await p.locator(selector + ' :is(script,img)').count(), 0);
+  }
+  assert.equal(await p.evaluate(() => window.injected), undefined);
+});
