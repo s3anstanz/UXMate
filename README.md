@@ -1,74 +1,82 @@
 # UXMate
 
-**See how people really use your app, decide what feels right, then test it.**
+**Find out how people actually get things done in your app, and where it lets them down.**
 
-UXMate is a skill for AI coding agents. Point your agent at a web app. UXMate works out how people really use it, shows you each workflow in real screenshots, and lets you say "yeah, that seems right" or "ooof, that's bad UX". Nothing is tested until you approve.
+Every app has a handful of journeys that matter: signing up, adding the first thing, finding it again, changing a setting. Most teams never see those journeys laid out end to end. They find the rough spots one support ticket at a time.
 
-![The workflow board: eight workflows from a sample task app, with rough spots marked](docs/images/board.png)
+UXMate walks through your app the way a person would. It works out the real user workflows, captures every step as a screenshot, and marks where the experience breaks down: a button that does nothing, a form that loses what you typed, a table that runs off a phone screen, two screens that do the same thing differently. Then it puts all of it on one board so you can see your product the way your users do.
 
-## What happens
+![The UXMate board: eight workflows from a sample task app, with rough spots marked, and the same app on a phone](docs/images/board.png)
 
-1. **Map.** Your agent reads the code and lists every route, component, form, role and state.
-2. **Explore.** A real browser opens the app and records what can be reached. Anything it could not reach is listed with a reason.
-3. **Define.** Three AI researchers work from different evidence: the code, the live app, and the docs and tests. A judge merges their answers and keeps the disagreements visible.
-4. **You decide.** The board opens in your browser. For each workflow, choose **Seems right**, **Bad UX** or **Not a real workflow**. If you choose Bad UX, you get a better flow to compare with the current one.
-5. **Test.** Simulated users and QA agents test what you approved. A second agent has to reproduce a bug before it counts as confirmed.
+## Why it matters
 
-Click any marker to see what is wrong and the evidence for it. Switch the board between **Desktop** and **Phone** to see the same workflows at each size. Problems that only happen on a phone are shown on the phone screen.
+- **You see the whole journey, not one screen.** Each workflow is shown as the actual sequence of screens someone moves through, so friction between steps is as visible as a bug on one page.
+- **Inconsistencies jump out.** When eight workflows sit side by side, it is obvious when one form saves differently, one list sorts differently, or one screen ignores the rest of the design.
+- **Phone problems show up on the phone.** Switch between **Desktop** and **Phone** to see the same workflows at each size. Problems that only happen on a small screen are marked there.
+- **You stay the judge.** For every workflow, you decide: **Seems right**, **Bad UX**, or **Not a real workflow**. Choose Bad UX and you get a better flow to compare with the current one.
+- **Only real problems get reported.** After you approve the workflows, simulated users and QA testers work through them. A bug only counts once a second tester has reproduced it.
 
-![A settings page at phone size, where the table is cut off, with the comment beside it](docs/images/phone.png)
+![A settings screen at phone size, where the table runs off the screen, with the explanation beside it](docs/images/phone.png)
 
-Run it again later and it remembers your verdicts and known issues, shows before and after, and checks whether the improvements you accepted were built.
+Run it again after a release and it remembers your decisions and known issues, shows before and after, and checks whether the improvements you accepted were actually built.
 
-## Install
+## How it works
+
+1. **Map.** It reads your code and lists every screen, form, role and state.
+2. **Explore.** It opens the running app and records everything it can reach. Anything it could not reach is listed with the reason.
+3. **Define.** Three independent reviewers work out the key workflows from different evidence: the code, the live app, and the docs and tests. A judge merges their answers and keeps any disagreements visible.
+4. **You decide.** The board opens in your browser. Click any marker to see what is wrong and the evidence for it, then give each workflow your verdict.
+5. **Test.** Only what you approved is tested. Findings come back as a report you can act on.
+
+## Get started
+
+UXMate runs inside the coding assistant you already use, such as Claude Code or Codex, so there is no separate account or API key. Install it with:
 
 ```bash
 npx skills add s3anstanz/UXMate
 ```
 
-Or paste this into your coding agent:
+Or paste this into your assistant:
 
 > Install the uxmate skill from https://github.com/s3anstanz/UXMate
 
-You need Node 22.20 or newer, and Chrome. Your agent sets up the rest the first time you use it, and asks first.
+You need Node 22.20 or newer and Chrome. For iOS apps you also need a Mac with Xcode. Anything else is set up the first time you use it, and you are asked first.
 
-## Use
-
-Open your app's project in your coding agent and say:
+Then open your app's project and say:
 
 > Use UXMate to audit this app.
 
 In Codex, say the name. Codex 0.179 shows its model only the names of skills, so a general request such as "check my UX" may not bring it up.
 
-Your agent runs the commands for you. Everything it records goes in `.uxmate/` inside your project, so another agent can pick up where the last one stopped.
+Everything it records goes in `.uxmate/` inside your project, so the next run, or a teammate, can pick up where the last one stopped.
 
 ## What it works with
 
 | | Status |
 |---|---|
+| Web apps | Supported, on desktop and at phone size in Chrome. Phone size in Chrome is close to, but not the same as, Safari on a real iPhone. |
+| iOS apps | Early. `uxmate setup-ios` checks your Mac and sets up a dedicated iPhone simulator, so your own simulators are left alone. |
+| Android apps | Not tested yet. |
 | Claude Code | Finds the skill. A full audit is in progress. |
-| Codex CLI | Finds the skill. A full audit has not been run. |
-| Cursor and others | Not tested. It should work in any agent that reads the open `SKILL.md` format and can run commands. |
-| Chrome | The board and the browser driver are tested here. |
-| Safari, Firefox, screen readers | The board has not been tested with these. |
-| Web apps | Supported, on desktop and in a phone-size Chrome window. That is not the same as Safari on a real iPhone. |
-| iOS apps | Not yet. `uxmate setup-ios` can check a Mac and set up a simulator, but auditing an iOS app is still being built. |
+| Codex CLI | Finds the skill. A full audit has not been run yet. |
+| Cursor and others | Not tested. It should work in any assistant that reads the open `SKILL.md` format and can run commands. |
+| Safari, Firefox, screen readers | The board has not been tested with these yet. |
 
-There is no separate API key. Your own agent does the thinking, so the quality and cost depend on the model you use.
+Your own assistant does the thinking, so the quality and cost depend on the model you use.
 
 ## Safety
 
 - Only apps on your own computer are opened by default. You have to name any other test site.
 - Risky actions such as Delete are refused unless you allow them.
 - Approval is checked in code. If the workflows change after you approve, you are asked again.
-- It proposes improvements but does not change your app.
+- It proposes improvements but never changes your app.
 - Passwords come from environment variables and are not saved.
 
-**Simulated users are not real users.** Their findings are labelled as simulated and are best treated as leads. This does not replace research with people or an accessibility audit.
+**Simulated users are not real users.** Their findings are labelled as simulated and are best treated as leads. UXMate does not replace research with real people or a full accessibility audit. It helps you walk into that research already knowing where the rough spots are.
 
 ## Try the sample app
 
-It is a small task app with bugs and UX problems planted in it.
+A small task app with bugs and UX problems planted in it, so you can see what UXMate finds.
 
 ```bash
 npm install
@@ -90,8 +98,7 @@ npm test
 
 The tests drive a real browser. They include a check that nothing on the board covers, crosses or cuts off anything else, at many window sizes and with deliberately awkward content. Any change to the board has to keep that at zero.
 
-Changes go in through a pull request. The same tests run there on Linux and macOS, along with a check that a fresh install of the skill can open and explore an app.
-
+Changes go in through a pull request. The same tests run there on Linux and macOS, along with a check that a fresh install can open and explore an app.
 
 - [How it is designed](docs/design.md)
 - [The skill itself](skills/uxmate/SKILL.md)
