@@ -164,15 +164,16 @@ function renderTop() {
   const whole = h('button', { 'aria-current': String(at.mode === 'home'), onclick: goHome }, narrow() ? null : icon('home'), 'All workflows');
   const there = hasPhone ? onlyThere(w ? [w] : WF) : 0, size = (d, label) => h('button', { class: 'size', 'aria-pressed': String(device === d), 'aria-label': d === 'phone' && there ? `Phone, ${plural(there, 'problem')} only there` : label, title: `${label} screens`, onclick: () => setDevice(d) }, icon(d), W >= 920 || narrow() && W >= 590 ? h('span', {}, label) : null, d === 'phone' && there ? h('b', { class: 'more-there' }, there) : null);
   const sizes = hasPhone ? h('div', { class: 'sizes', role: 'group', 'aria-label': 'Screen size' }, size('desktop', 'Desktop'), size('phone', 'Phone')) : null;
-  const rest = [pages.length ? h('button', { 'aria-current': String(at.mode === 'map'), onclick: goMap }, 'All screens') : null, h('button', { id: 'list', onclick: openList }, 'List'), narrow() ? null : h('button', { onclick: openKeys }, 'Keys'),
+  const rest = [pages.length ? h('button', { 'aria-current': String(at.mode === 'map'), onclick: goMap }, 'All screens') : null, h('button', { id: 'list', onclick: openList }, 'List'), narrow() ? null : h('button', { id: 'keys', onclick: openKeys }, 'Keys'),
     hasPhone && W < 480 ? null : h('button', { class: 'round', 'aria-label': 'Switch between light and dark', title: 'Light or dark', onclick: flip }, icon('theme'))];
   // One name at a time, always whole. The menu has the rest.
   const pick = w && !narrow() ? h('nav', { class: 'glass pick', 'aria-label': 'Workflows' }, h('button', { class: 'round', 'aria-label': 'Previous workflow', title: 'Previous workflow', onclick: () => hop(-1) }, icon('prev')),
     h('button', { id: 'which', class: `v-${v ?? ''}`, 'aria-haspopup': 'true', 'aria-label': `${w.title}, ${WF.indexOf(w) + 1} of ${WF.length}. Choose a workflow`, onclick: openMenu }, v ? icon(v) : null, h('span', { class: 't' }, w.title), h('small', {}, `${WF.indexOf(w) + 1} of ${WF.length}`), icon('down')),
     h('button', { class: 'round', 'aria-label': 'Next workflow', title: 'Next workflow', onclick: () => hop(1) }, icon('next'))) : null;
   $('#top').replaceChildren(...(narrow() ? [group('', whole, sizes, rest)] : [sizes ? h('div', { class: 'left' }, group('', whole), group('', sizes)) : group('', whole), pick, group('', rest)].filter(Boolean)));
-  const name = $('#which .t'), count = $('#which small'), cut = () => name.scrollWidth > name.clientWidth;
-  if (name && cut()) { count.remove(); if (cut()) name.replaceWith(count); } // The name matters most. If it still does not fit, the panel shows it in full.
+  // Short of room, the bar gives up the least useful thing first. The panel always shows the name in full.
+  const which = $('#which'), name = $('#which .t'), count = $('#which small'), cut = () => which.scrollWidth > which.clientWidth || name.isConnected && name.scrollWidth > name.clientWidth;
+  if (which && cut()) { count.remove(); if (cut()) $('#keys')?.remove(); if (cut()) { name.replaceWith(count); if (cut()) count.remove(); } }
 }
 function openMenu() {
   const from = $('#which').getBoundingClientRect(), menu = h('div', { class: 'menu', popover: 'auto', role: 'group', 'aria-label': 'Choose a workflow' }, WF.map(w => { const v = D[w.id]?.verdict; return h('button', { class: `v-${v ?? ''}`, 'aria-current': String(w.id === at.wf), 'aria-label': `${w.title}, ${v ? SAID[v] : 'needs your call'}`, onclick: () => { menu.hidePopover(); visit(w.id); } }, h('span', {}, w.title), bar(w), v ? icon(v) : h('i', {})); }));

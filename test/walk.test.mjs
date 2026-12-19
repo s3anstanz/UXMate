@@ -199,7 +199,7 @@ test('every step is also recorded on a phone, with the same comments found there
 
 async function menuApp(t) {
   const page = (title, body) => `<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><title>${title}</title><style>@media(max-width:600px){nav:not(.open){display:none}}@media(min-width:601px){button{display:none}}</style><button onclick="document.querySelector('nav').classList.add('open')">Menu</button><nav><a href="/about">About</a></nav>${body}`;
-  const app = createServer((q, r) => { r.setHeader('content-type', 'text/html'); r.end(page(q.url, `<h1>${q.url}</h1>`)); });
+  const app = createServer((q, r) => { r.setHeader('content-type', 'text/html'); const title = q.url === '/about' ? 'About' : 'Home'; r.end(page(title, `<h1>${title}</h1>`)); });
   await new Promise(r => app.listen(0, '127.0.0.1', r)); t.after(() => app.close());
   return `http://127.0.0.1:${app.address().port}`;
 }

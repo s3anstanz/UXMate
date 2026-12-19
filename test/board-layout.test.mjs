@@ -37,7 +37,7 @@ const onPhone = w => ({ ...w, steps: w.steps.map((s, i) => ({ ...s, phone: i ===
   friction: s.friction.map((f, k) => ({ ...f, ...(k % 3 === 1 ? { only: 'phone' } : {}), ...(f.box ? { phoneBox: [.1, .4, .9, .1] } : {}) })) })) });
 const explored = dir => writeState(dir, 'exploration', { pages: Array.from({ length: 17 }, (_, i) => ({ url: `http://x.test/${'abcdefghijklmnopq'[i]}`, title: i % 4 ? `Screen ${i}` : `A screen with quite a long name, number ${i}`, screenshot: 'shots/x/one.png', controls: [], links: i ? [] : 'bcdefghij'.split('').map(l => ({ url: `http://x.test/${l}`, text: '' })), consoleErrors: [], failedRequests: [] })), skipped: [], limitHit: true, marks: [{ itemId: 'admin', status: 'blocked', reason: 'Needs an admin account, and nobody provided one for this run' }] });
 
-async function open(t, workflows, { width, height, shape = [512, 350], motion = false, map = true, phone = false } = {}) {
+async function open(t, workflows, { width, height, shape = [512, 350], motion = false, map = true, phone = false, font } = {}) {
   if (phone) workflows = workflows.map(onPhone);
   const dir = projectWith(workflows); if (map) { explored(dir); writeState(dir, 'inventory', { items: [{ id: 'admin', kind: 'role', name: 'Administrator of the whole workspace', source: 'a:1' }] }); }
   writeFileSync(join(dir, '.uxmate', 'shots', 'x', 'one.png'), png(...shape));
@@ -45,6 +45,7 @@ async function open(t, workflows, { width, height, shape = [512, 350], motion = 
   const review = await startReview(dir), page = await browser.newPage({ viewport: { width, height }, reducedMotion: motion ? 'no-preference' : 'reduce' }), errors = [];
   page.on('pageerror', e => errors.push(e.message)); page.on('console', m => m.type() === 'error' && errors.push(m.text()));
   t.after(async () => { await page.close(); await review.close(); });
+  if (font) await page.route(u => u.pathname === '/', async route => { const r = await route.fetch(); await route.fulfill({ response: r, body: (await r.text()).replace('</head>', `<style>body, kbd { font-family: ${font} !important; }</style></head>`) }); });
   await page.goto(review.url); await page.locator('html[data-ready]').waitFor();
   return { page, errors };
 }
@@ -187,9 +188,17 @@ test('with no phone pictures there is no switch, and no comment is hidden', asyn
   await page.getByRole('button', { name: 'Comment B: The table runs off a phone screen' }).waitFor();
 });
 
-test('the workflow keeps its name in the top bar beside the size switch', async t => {
-  const { page } = await open(t, twoSizes(), { width: 1000, height: 885 });
+for (const font of [undefined, 'Verdana, "DejaVu Sans", sans-serif']) test(`the workflow keeps its name in the top bar beside the size switch${font ? ', even with wide letters' : ''}`, async t => {
+  const { page } = await open(t, twoSizes(), { width: 1000, height: 885, font });
   await page.locator('.place').click();
   await page.locator('#which').getByText('Change my notifications').waitFor({ timeout: 2000 });
   assert.deepEqual(await page.evaluate(collisions), []);
 });
+
+// Every system has its own font. Linux letters are wider than a Mac's, and Verdana's are wider still.
+for (const [width, height] of [[390, 844], [600, 941], [761, 900], [920, 900], [1000, 885], [1280, 800]]) {
+  test(`wider letters do not break the layout at ${width} by ${height}`, async t => {
+    const { page } = await open(t, nasty(), { width, height, phone: true, font: 'Verdana, "DejaVu Sans", sans-serif' });
+    assert.deepEqual(await sweep(page, `${width}x${height}`), []);
+  });
+}

@@ -1,15 +1,16 @@
 #!/usr/bin/env bash
-# Installs the skill into an empty project that has no Playwright, follows the skill's own
-# instructions to add it, then explores the sample app and records one workflow.
+# Installs the skill into an empty project the way the README says, but from this checkout. Then follows the skill's own
+# instructions to add Playwright, explores the sample app and records one workflow.
 set -euo pipefail
 root=$(cd "$(dirname "$0")/.." && pwd)
 project=$(mktemp -d)
 PORT=4399 node "$root/sample-app/server.mjs" & app=$!
 trap 'kill $app 2>/dev/null || true' EXIT
 
-node "$root/install.mjs" --project "$project"
-skill="$project/.claude/skills/uxmate/scripts"
 cd "$project"
+npx --yes skills@1 add "$root" -a claude-code -a codex -y
+for f in .claude .agents; do test -s "$f/skills/uxmate/SKILL.md"; test -s "$f/skills/uxmate/scripts/assets/board/app.js"; done
+skill="$project/.claude/skills/uxmate/scripts"
 uxmate() { node "$skill/uxmate.mjs" "$@"; }
 
 uxmate init --url http://localhost:4399

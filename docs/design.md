@@ -134,8 +134,7 @@ How it does that:
   a time, in fresh context where possible. Output files are identical.
 - The approval page is a local web page with no harness dependency. A Markdown
   copy supports approval in chat when a browser is unavailable.
-- The installer copies the skill to `.agents/skills` (Codex, Cursor, others) and
-  `.claude/skills` (Claude Code), per project or per user.
+- It installs with the standard `npx skills add`, which knows where each agent looks for skills.
 
 ## Safety
 
