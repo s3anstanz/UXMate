@@ -78,7 +78,7 @@ Element types are `heading`, `text`, `input`, `button`, `list`, `image`, `nav`, 
 { "id": "blank-title", "assignmentId": "create-task--edge", "kind": "bug", "title": "A title of only spaces is accepted",
   "severity": "medium", "steps": ["Open /tasks/new", "Type three spaces", "Finish the form"],
   "expected": "A message asking for a title", "actual": "A blank task appears", "evidence": ["shots/findings/blank-title.png"],
-  "foundBy": "tester-3", "reproduction": { "by": "checker-1", "reproduced": true, "notes": "" } }
+  "foundBy": "tester-3", "reproduction": { "by": "checker-1", "reproduced": true, "notes": "A blank row appeared after submitting three spaces" } }
 ```
 
 `kind` is `bug` or `ux`. Add `issueId` when it matches a known issue in `uxmate memory`. Leave `reproduction` out until a different tester has tried.
@@ -89,4 +89,4 @@ Element types are `heading`, `text`, `input`, `button`, `list`, `image`, `nav`, 
 { "assignmentId": "create-task--happy", "by": "tester-1", "outcome": "passed", "notes": "" }
 ```
 
-`outcome` is `passed`, `issues`, or `blocked`. Every assignment needs one. For a `verify` assignment add `"checks": [ { "text": "<copied exactly>", "passed": true, "evidence": "<what you saw>" } ]`.
+`outcome` is `passed`, `issues`, or `blocked`. Every assignment needs one, even when it has findings. A passed `recheck` needs an observation in `notes` to close the issue. For a `verify` assignment add `"checks": [ { "text": "<copied exactly>", "passed": true, "evidence": "<what you saw>" } ]`.
