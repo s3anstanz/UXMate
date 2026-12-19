@@ -28,6 +28,14 @@ Run it again after a release and it remembers your decisions and known issues, s
 4. **You decide.** The board opens in your browser. Click any marker to see what is wrong and the evidence for it, then give each workflow your verdict.
 5. **Test.** Only what you approved is tested. Findings come back as a report you can act on.
 
+## Follow up on one bug
+
+After an audit, ask “Give me a fix request for issue-1.” UXMate uses the saved steps, expected behavior, observations and a local reference to the original finding. You can ask your coding assistant to implement the change separately.
+
+Then ask “Recheck issue-1.” After workflow approval, UXMate assigns just that check. The tester repeats the steps and records what happened. Both reports label the run as partial, and the last full audit stays available for comparison.
+
+A walk tells you which actions completed and which browser errors occurred. Check the actual outcome separately, such as whether an edit survived a reload.
+
 ## Get started
 
 UXMate runs inside the coding assistant you already use, such as Claude Code or Codex, so there is no separate account or API key. Install it with:

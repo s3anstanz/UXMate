@@ -18,6 +18,8 @@ test('init, crawl, mark and coverage work from the command line', async t => {
   const c = await run(dir, 'crawl', '--seed', '/admin');
   assert.equal(c.code, 0, c.err);
   assert.match(c.out, /pages/);
+  assert.equal(c.out.split('\n').filter(line => line.includes('textContent')).length, 1);
+  assert.match(c.out, /calendar.*calendar[?]month=.*textContent/);
   writeState(dir, 'inventory', { items: [{ id: 'admin', kind: 'route', name: 'Admin', path: '/admin', source: 's' }, { id: 'beta', kind: 'component', name: 'Beta', source: 's' }] });
   assert.equal((await run(dir, 'mark', 'beta', 'blocked')).code, 1);
   assert.equal((await run(dir, 'mark', 'nope', 'reached')).code, 1);
@@ -52,4 +54,37 @@ test('bad state and unknown commands fail clearly', async () => {
   assert.match(v.err, /source is missing/);
   assert.match((await run(dir, 'dance')).err, /Unknown command/);
   assert.match((await run(dir, 'help')).out, /uxmate review/);
+});
+
+test('walk separates action completion from calendar errors and outcome verification', async t => {
+  const app = await startSampleApp(0);
+  t.after(() => app.close());
+  const dir = tempDir();
+  await run(dir, 'init', '--url', app.url);
+  writeState(dir, 'workflows', { workflows: [flow('calendar', { steps: [
+    { id: 'open', label: 'Calendar', action: { type: 'goto', url: '/calendar' }, friction: [], next: [] },
+  ] })] });
+  const r = await run(dir, 'walk', 'calendar', '--only', 'desktop');
+  assert.equal(r.code, 0, r.err);
+  assert.match(r.out, /1 of 1 actions completed.*1 error.*outcome unchecked/);
+  assert.match(r.out, /textContent/);
+});
+
+test('CLI hands off a saved issue and reports a single blocked recheck as partial', async () => {
+  const dir = projectWith([flow('a')]);
+  await run(dir, 'decide', 'a', 'right');
+  await run(dir, 'approve');
+  const memory = readState(dir, 'memory');
+  memory.issues.push({ id: 'issue-1', kind: 'bug', title: 'Lost notes', workflowId: 'a', severity: 'high',
+    steps: ['Save'], expected: 'New notes', actual: 'Old notes', status: 'open', firstRun: 1, lastRun: 1 });
+  writeState(dir, 'memory', memory);
+  assert.match((await run(dir, 'handoff', 'issue-1')).out, /Lost notes.*uxmate recheck issue-1/s);
+  assert.match((await run(dir, 'recheck', 'issue-1')).out, /Assigned issue-1--recheck/);
+  writeState(dir, 'results/issue-1--recheck', { assignmentId: 'issue-1--recheck', by: 'qa', outcome: 'blocked', notes: 'No fixture' });
+  assert.match((await run(dir, 'report')).out, /Partial coverage/);
+  for (const ext of ['html', 'md']) {
+    assert.match(readFileSync(join(dir, '.uxmate', 'report.' + ext), 'utf8'), /Partial coverage: issue-1 only.*No fixture/s);
+  }
+  assert.equal((await run(dir, 'finish')).code, 0);
+  assert.equal(readState(dir, 'memory').issues[0].status, 'open');
 });

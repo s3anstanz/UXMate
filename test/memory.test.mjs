@@ -2,7 +2,7 @@ import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
-import { assign } from '../skills/uxmate/scripts/lib/assign.mjs';
+import { assign, handoff } from '../skills/uxmate/scripts/lib/assign.mjs';
 import { compareFlows } from '../skills/uxmate/scripts/lib/compare.mjs';
 import { launchBrowser } from '../skills/uxmate/scripts/lib/drivers/web.mjs';
 import { carriedDecisions, describeMemory, ignoreIssue } from '../skills/uxmate/scripts/lib/memory.mjs';
@@ -202,5 +202,58 @@ test('passing a recheck without observations leaves the issue open after finish'
     assert.match(r.untested.find(a => a.id === job.id).reason, /observation/);
   }
   assert.equal(finish(dir).untested, 6);
+  assert.equal(readState(dir, 'memory').issues[0].status, 'open');
+});
+
+test('a handoff is read-only and a targeted recheck preserves other issues and the full baseline', () => {
+  const dir = firstRun([flow('a')], { a: d('right') }, [bug('b1'), bug('b2')]);
+  const before = readState(dir, 'memory');
+  assert.ok(!JSON.stringify(before).includes('Screen displayed y'));
+  const brief = handoff(dir, 'issue-1');
+  for (const s of ['Bug b1', 'Open', 'runs/1/findings/b1.json', 'issue-1', 'expected', 'actual']) assert.ok(brief.includes(s));
+  assert.deepEqual(readState(dir, 'memory'), before);
+  assert.throws(() => assign(dir, 'issue-1'), /not been approved/);
+  submit(dir, { action: 'approve', decisions: carriedDecisions(dir) });
+  assert.throws(() => assign(dir, 'unknown'), /open bug/);
+  const [job] = assign(dir, 'issue-1');
+  assert.equal(job.id, 'issue-1--recheck');
+  assert.equal(readState(dir, 'assignments').assignments.length, 1);
+  assert.throws(() => assign(dir), /active/);
+  result(dir, job.id, 'passed', { notes: 'Now x' });
+  const baseline = readState(dir, 'baseline/workflows');
+  writeState(dir, 'workflows', { workflows: [flow('a', { goal: 'Changed' })] });
+  assert.throws(() => finish(dir), /changed/);
+  writeState(dir, 'workflows', baseline);
+  assert.equal(report(dir).partial, 'issue-1');
+  finish(dir);
+  assert.deepEqual(readState(dir, 'baseline/workflows'), baseline);
+  assert.deepEqual(readState(dir, 'memory').issues.map(i => i.status), ['fixed', 'open']);
+  assert.throws(() => handoff(dir, 'issue-1'), /open bug/);
+});
+
+test('targeted rechecks reject stale results', () => {
+  const dir = firstRun([flow('a')], { a: d('right') }, [bug('b1')]);
+  submit(dir, { action: 'approve', decisions: carriedDecisions(dir) });
+  result(dir, 'issue-1--recheck', 'passed', { notes: 'Old result' });
+  assert.throws(() => assign(dir, 'issue-1'), /existing/);
+});
+
+test('a partial audit will not archive unrelated findings or replace baseline screens', () => {
+  const dir = firstRun([flow('a')], { a: d('right') }, [bug('b1')]);
+  submit(dir, { action: 'approve', decisions: carriedDecisions(dir) });
+  assign(dir, 'issue-1');
+  writeState(dir, 'findings/new', bug('new'));
+  assert.throws(() => finish(dir), /targeted run/);
+  assert.equal(readState(dir, 'memory').run, 2);
+  assert.ok(hasState(dir, 'findings/new'));
+});
+
+test('a targeted pass cannot contradict a finding on the same bug', () => {
+  const dir = firstRun([flow('a')], { a: d('right') }, [bug('b1')]);
+  submit(dir, { action: 'approve', decisions: carriedDecisions(dir) });
+  const [job] = assign(dir, 'issue-1');
+  result(dir, job.id, 'passed', { notes: 'Saved once' });
+  writeState(dir, 'findings/again', bug('again', { assignmentId: job.id, issueId: 'issue-1' }));
+  assert.throws(() => finish(dir), /conflicting evidence/);
   assert.equal(readState(dir, 'memory').issues[0].status, 'open');
 });

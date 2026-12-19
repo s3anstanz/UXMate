@@ -71,7 +71,7 @@ const schemas = {
     status: one('approved', 'changes_requested'), hash: text, notes: str,
     decisions: map(obj({ verdict: one('right', 'bad_ux', 'not_real'), comment: str, 'proposal?': one('accept', 'retry', 'keep_current'), testCurrent: bool, 'on?': one('phone', 'desktop') })),
   }),
-  assignments: obj({ assignments: list(obj({ id, workflowId: id, lens: one('ux', 'happy', 'edge', 'accessibility', 'device', 'recheck', 'verify'), 'issueId?': id })) }),
+  assignments: obj({ 'target?': id, assignments: list(obj({ id, workflowId: id, lens: one('ux', 'happy', 'edge', 'accessibility', 'device', 'recheck', 'verify'), 'issueId?': id })) }),
   findings: obj({
     id, assignmentId: id, kind: one('bug', 'ux'), title: text, severity, steps: list(str), expected: text, actual: text,
     evidence: list(str), foundBy: text, 'issueId?': id, 'reproduction?': obj({ by: text, reproduced: bool, notes: str }),
@@ -81,7 +81,7 @@ const schemas = {
   memory: obj({
     run: count,
     verdicts: map(obj({ title: text, verdict: one('right', 'bad_ux', 'not_real'), comment: str, 'proposal?': one('accept', 'retry', 'keep_current'), testCurrent: bool, hash: text, run: count })),
-    issues: list(obj({ id, kind: one('bug', 'ux'), title: text, workflowId: id, severity, steps: list(str), expected: text, actual: text, status: one('open', 'fixed', 'ignored'), 'reason?': str, firstRun: count, lastRun: count })),
+    issues: list(obj({ id, kind: one('bug', 'ux'), title: text, workflowId: id, severity, steps: list(str), expected: text, actual: text, 'findingId?': id, status: one('open', 'fixed', 'ignored'), 'reason?': str, firstRun: count, lastRun: count })),
     improvements: list(obj({ workflowId: id, title: text, comment: str, rationale: text, checks: list(text), hash: text, acceptedRun: count, status: one('accepted', 'built', 'partly_built', 'not_built', 'regressed') })),
   }),
 };
