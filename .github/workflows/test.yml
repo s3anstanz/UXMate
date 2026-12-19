@@ -22,7 +22,6 @@ jobs:
       matrix:
         include:
           - { os: ubuntu-latest, node: 22 } # the oldest version UXMate supports
-          - { os: ubuntu-latest, node: 24 }
           - { os: macos-latest, node: 24 }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
