@@ -176,7 +176,7 @@ test('the board shows before and after, visual changes, and what was settled bef
   await race.getByText(/Removed: Step old/).waitFor();
   await visit(/Flow calm/);
   await page.getByText(/settled this before/).waitFor();
-  assert.equal(await page.getByRole('button', { name: 'Seems right', exact: true }).getAttribute('aria-pressed'), 'true');
+  assert.equal(await page.getByRole('button', { name: 'Feels good', exact: true }).getAttribute('aria-pressed'), 'true');
 });
 
 test('the board says whether an accepted improvement was built', async t => {
@@ -256,4 +256,10 @@ test('a targeted pass cannot contradict a finding on the same bug', () => {
   writeState(dir, 'findings/again', bug('again', { assignmentId: job.id, issueId: 'issue-1' }));
   assert.throws(() => finish(dir), /conflicting evidence/);
   assert.equal(readState(dir, 'memory').issues[0].status, 'open');
+});
+
+test('excluding a rewritten workflow also excludes its previous improvement check', () => {
+  const dir = firstRun([flow('a', { proposal: checked })], { a: d('bad_ux', { proposal: 'accept' }) });
+  writeState(dir, 'workflows', { workflows: [flow('a', { steps: [step('short')] })] });
+  assert.deepEqual(nextRun(dir, { a: d('not_real') }), []);
 });

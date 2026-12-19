@@ -57,7 +57,7 @@ test('the board says whose workflow this is, what to decide, and what each view 
     await dock.getByText(/How people use/).waitFor();
     await dock.getByRole('button', { name: /Review first: Flow/ }).click();
     await dock.getByText(/How people do this in/).waitFor();
-    await dock.getByText('Does this feel right?').waitFor();
+    await dock.getByText('Are the steps accurate?').waitFor();
   }
 });
 
@@ -75,7 +75,7 @@ test('critical problems look worse than high ones, and a step that was not perfo
 test('Bad UX races the current flow against the proposed one', async t => {
   const { page, errors } = await board(t, [flow('w', { proposal })], { motion: true });
   await visit(page, /Flow w/);
-  await page.getByRole('button', { name: 'Bad UX', exact: true }).click();
+  await page.getByRole('button', { name: 'Flag friction', exact: true }).click();
   const race = page.getByRole('region', { name: /race/i });
   const [now, then] = ['now', 'then'].map(k => race.locator(`[data-lane=${k}]`));
   await then.getByText('Finished in 1 step').waitFor();
@@ -132,23 +132,27 @@ test('only this machine, with the right token, can read or submit', async t => {
 test('approving through the page saves edits, then the approval for exactly that version', async t => {
   const { page, review, dir } = await board(t, [flow('a'), flow('b')]);
   await visit(page, /Flow a/);
-  await page.getByRole('button', { name: 'Seems right', exact: true }).click();
+  await page.getByRole('button', { name: 'Feels good', exact: true }).click();
   await page.keyboard.press('z');
-  await page.getByRole('button', { name: 'Edit' }).click();
+  await page.getByRole('button', { name: 'Edit', exact: true }).click();
   await page.getByLabel('Workflow name').fill('Renamed');
   await page.getByRole('button', { name: 'Remove step 1' }).click();
   await page.getByRole('button', { name: 'Done' }).click();
   await visit(page, /Renamed/);
   assert.equal(await page.locator('[data-step]').count(), 3);
-  await page.getByRole('button', { name: 'Seems right', exact: true }).click();
-  await page.getByRole('button', { name: /Approve and unleash/ }).click();
+  await page.getByRole('button', { name: 'Feels good', exact: true }).click();
+  await page.getByRole('button', { name: 'Accurate', exact: true }).click();
+  await page.getByRole('button', { name: 'Review scope' }).click();
+  assert.equal(await page.getByText(/Approve and run/).count(), 0);
+  await page.locator('dialog section').last().getByRole('button').click();
   assert.ok(!existsSync(join(dir, '.uxmate', 'approval.json')), 'not before every workflow is settled');
   await page.getByRole('heading', { name: 'Flow b' }).waitFor();
-  await page.getByRole('button', { name: 'Not a real workflow', exact: true }).click();
-  await page.getByRole('button', { name: /Approve and unleash/ }).first().click();
+  await page.getByRole('button', { name: 'Exclude', exact: true }).click();
+  await page.getByRole('button', { name: 'Review scope' }).click();
+  await page.getByRole('button', { name: 'Approve and run 5 checks' }).click();
   const result = await review.done;
   assert.equal(result.status, 'approved');
-  await page.getByRole('heading', { name: 'Unleashed' }).waitFor();
+  await page.getByRole('heading', { name: 'Testing approved' }).waitFor();
   const { workflows } = readState(dir, 'workflows');
   assert.deepEqual([workflows[0].title, workflows[0].steps.map(s => s.id)], ['Renamed', ['two']]);
   assert.equal(readState(dir, 'approval').hash, workflowHash(workflows));
@@ -158,10 +162,14 @@ test('everything can be judged from the keyboard alone', async t => {
   const { page, review, dir } = await board(t, [flow('a'), flow('b', { proposal }), flow('c')]);
   const on = name => page.getByRole('heading', { name }).waitFor();
   await page.keyboard.press('Enter'); await on('Flow a');
-  await page.keyboard.press('1'); await on('Flow b');
-  await page.keyboard.press('2'); await page.keyboard.press('u'); await on('Flow c');
-  await page.keyboard.press('3'); await page.getByRole('button', { name: /Approve and unleash/ }).first().waitFor();
+  await page.keyboard.press('v'); await page.keyboard.press('1'); await page.keyboard.press('Enter'); await on('Flow b');
+  await page.keyboard.press('v'); await page.keyboard.press('2'); await page.keyboard.press('u'); await page.keyboard.press('Enter'); await on('Flow c');
+  await page.keyboard.press('3'); await page.getByRole('button', { name: 'Review scope' }).waitFor();
   await page.keyboard.press('h'); await page.keyboard.press('Enter');
+  await page.getByRole('dialog').waitFor();
+  for (let i = 0; i < 12 && !await page.locator('dialog .go:focus').count(); i++) await page.keyboard.press('Tab');
+  assert.equal(await page.locator('dialog .go:focus').count(), 1);
+  await page.keyboard.press('Enter');
   await review.done;
   const { decisions } = readState(dir, 'approval');
   assert.deepEqual([decisions.a.verdict, decisions.b.proposal, decisions.c.verdict], ['right', 'accept', 'not_real']);
@@ -170,9 +178,10 @@ test('everything can be judged from the keyboard alone', async t => {
 test('Bad UX feedback reaches the agent with the comment', async t => {
   const { page, review, dir } = await board(t, [flow('a')]);
   await visit(page, /Flow a/);
-  await page.getByRole('button', { name: 'Bad UX', exact: true }).click();
+  await page.getByRole('button', { name: 'Flag friction', exact: true }).click();
   await page.getByLabel(/What bothers you/).fill('Why three screens?');
-  await page.getByRole('button', { name: 'Send feedback' }).click();
+  await page.locator('#dock').getByRole('button', { name: 'Review scope' }).click();
+  await page.getByRole('button', { name: 'Send feedback to agent' }).click();
   await review.done;
   const a = readState(dir, 'approval');
   assert.equal(a.status, 'changes_requested');
@@ -182,9 +191,9 @@ test('Bad UX feedback reaches the agent with the comment', async t => {
 test('answers, edits, and additions survive a reload', async t => {
   const { page } = await board(t, [flow('a'), flow('b')]);
   await visit(page, /Flow a/);
-  await page.getByRole('button', { name: 'Bad UX', exact: true }).click();
+  await page.getByRole('button', { name: 'Flag friction', exact: true }).click();
   await page.getByLabel(/What bothers you/).fill('Too slow');
-  await page.getByRole('button', { name: 'Edit' }).click();
+  await page.getByRole('button', { name: 'Edit', exact: true }).click();
   await page.getByLabel('Workflow name').fill('Renamed');
   await page.reload();
   await page.locator('html[data-ready]').waitFor();
@@ -195,11 +204,12 @@ test('answers, edits, and additions survive a reload', async t => {
 test('a board that went out of date says so and keeps the answers', async t => {
   const { page, dir } = await board(t, [flow('a')]);
   await visit(page, /Flow a/);
-  await page.getByRole('button', { name: 'Bad UX', exact: true }).click();
+  await page.getByRole('button', { name: 'Flag friction', exact: true }).click();
   writeState(dir, 'workflows', { workflows: [flow('a', { title: 'Changed' })] });
-  await page.getByRole('button', { name: 'Send feedback' }).click();
+  await page.locator('#dock').getByRole('button', { name: 'Review scope' }).click();
+  await page.getByRole('button', { name: 'Send feedback to agent' }).click();
   await page.getByRole('alert').getByText(/Reload it/).waitFor();
-  assert.equal(await page.getByRole('button', { name: 'Bad UX', exact: true }).getAttribute('aria-pressed'), 'true');
+  assert.equal(await page.getByRole('button', { name: 'Flag friction', exact: true }).getAttribute('aria-pressed'), 'true');
 });
 
 test('a person can add a workflow the agents missed', async t => {
@@ -211,8 +221,9 @@ test('a person can add a workflow the agents missed', async t => {
   await page.getByRole('heading', { name: 'Export my tasks' }).waitFor();
   await page.getByText('No screenshot yet').filter({ visible: true }).first().waitFor();
   await visit(page, /Flow a/);
-  await page.getByRole('button', { name: 'Seems right', exact: true }).click();
-  await page.getByRole('button', { name: 'Send feedback' }).click();
+  await page.getByRole('button', { name: 'Feels good', exact: true }).click();
+  await page.locator('#dock').getByRole('button', { name: 'Review scope' }).click();
+  await page.getByRole('button', { name: 'Send feedback to agent' }).click();
   await review.done;
   const added = readState(dir, 'workflows').workflows[1];
   assert.deepEqual([added.title, added.steps.map(s => s.label)], ['Export my tasks', ['Open settings', 'Choose export']]);
@@ -229,7 +240,7 @@ test('phone width has no sideways page scroll, and verdicts stay on screen', asy
   const { page } = await board(t, [flow('a', { proposal })], { width: 375, height: 812 });
   await page.getByRole('button', { name: /Review first: Flow a/ }).click();
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
-  for (const name of ['Seems right', 'Bad UX', 'Not a real workflow']) {
+  for (const name of ['Feels good', 'Flag friction', 'Exclude']) {
     const b = await page.getByRole('button', { name, exact: true }).boundingBox();
     assert.ok(b.height >= 44 && b.x >= 0 && b.x + b.width <= 375 && b.y + b.height <= 812, name);
   }
@@ -312,6 +323,124 @@ test('side paths are not counted as steps', async t => {
 test('the verdict buttons are visible without scrolling', async t => {
   const { page } = await board(t, [flow('w', { proposal })], { width: 1024, height: 640 });
   await visit(page, /Flow w/);
-  const b = await page.getByRole('button', { name: 'Bad UX', exact: true }).boundingBox();
+  const b = await page.getByRole('button', { name: 'Flag friction', exact: true }).boundingBox();
   assert.ok(b.y + b.height <= 640 && b.y > 0);
+});
+
+const pressButton = (root, name) => root.getByRole('button', { name, exact: true }).click({ timeout: 4000 });
+test('save, cancel and edit comments, then resume the full review on a fresh server without approval', async t => {
+  const { page, dir, errors } = await board(t, [flow('a'), flow('b')]);
+  await visit(page, /Flow a/);
+  await pressButton(page, 'Collapse workflows');
+  assert.equal(await page.locator('.jump').count(), 0);
+  await pressButton(page, 'Expand workflows');
+  const input = page.getByLabel('Add a comment');
+  await input.fill('First');
+  await pressButton(page, 'Save comment');
+  await page.locator('.saved').waitFor({ timeout: 4000 });
+  await pressButton(page, 'Edit comment');
+  await input.fill('Discard');
+  await pressButton(page, 'Cancel');
+  assert.match(await page.locator('.saved').innerText(), /First/);
+  await pressButton(page, 'Edit comment');
+  await input.fill('Final');
+  await input.press('Enter');
+  await page.locator('.saved').waitFor();
+  assert.equal(readState(dir, 'review-draft').state.comments.a, 'Final');
+  await pressButton(page, 'Jump to Flow b');
+  await pressButton(page, 'Accurate');
+  await input.fill('Second');
+  await pressButton(page, 'Save review');
+  await page.locator('.toast').filter({ hasText: /Review saved locally/ }).waitFor({ timeout: 4000 });
+  assert.equal(existsSync(join(dir, '.uxmate', 'approval.json')), false);
+  const fresh = await startReview(dir);
+  t.after(() => fresh.close());
+  await page.goto(fresh.url);
+  await page.locator('html[data-ready]').waitFor();
+  await visit(page, /Flow b/);
+  assert.match(await page.locator('.saved').innerText(), /Second/);
+  assert.equal(await page.getByRole('button', { name: 'Accurate', exact: true }).getAttribute('aria-pressed'), 'true');
+  await pressButton(page, 'Jump to Flow a');
+  assert.match(await page.locator('.saved').innerText(), /Final/);
+  assert.deepEqual(errors, []);
+});
+
+test('copy and send include saved and typed comment-only feedback, without approving checks', async t => {
+  const { page, review, dir } = await board(t, [flow('a'), flow('b')]);
+  await visit(page, /Flow a/);
+  await page.getByLabel('Add a comment').fill('Where is search?');
+  await pressButton(page, 'Save comment');
+  await page.locator('.saved').waitFor();
+  await pressButton(page, 'Jump to Flow b');
+  await page.getByLabel('Add a comment').fill('Keep <strong>filters</strong>');
+  await pressButton(page, 'Review scope');
+  assert.equal(await page.locator('dialog strong').count(), 0);
+  await page.evaluate(() => Object.defineProperty(navigator, 'clipboard', { value: { writeText: async s => { window.copied = s; } } }));
+  await pressButton(page, 'Copy for chat');
+  const copied = await page.evaluate(() => window.copied);
+  assert.match(copied, /Flow a.*Where is search.*Flow b.*Keep <strong>filters/s);
+  assert.equal(existsSync(join(dir, '.uxmate', 'approval.json')), false);
+  await pressButton(page, 'Send feedback to agent');
+  const response = await review.done;
+  assert.equal(response.status, 'changes_requested');
+  assert.deepEqual(response.decisions, {});
+  assert.equal(response.notes, copied);
+  assert.ok(readFileSync(join(dir, '.uxmate', 'review-feedback.md'), 'utf8').includes(copied));
+  assert.equal(existsSync(join(dir, '.uxmate', 'review-draft.json')), false);
+});
+
+test('stale and unauthorized saves cannot overwrite the project and leave text available', async t => {
+  const { page, review, dir } = await board(t, [flow('a')]);
+  assert.equal((await fetch(new URL('/save', review.url), { method: 'POST', body: '{}' })).status, 403);
+  await visit(page, /Flow a/);
+  await page.getByLabel('Add a comment').fill('Keep me');
+  writeState(dir, 'workflows', { workflows: [flow('different')] });
+  await pressButton(page, 'Save comment');
+  await page.getByRole('alert').waitFor({ timeout: 4000 });
+  assert.match(await page.getByRole('alert').innerText(), /Could not save/);
+  assert.equal(await page.getByLabel('Add a comment').inputValue(), 'Keep me');
+  assert.equal(existsSync(join(dir, '.uxmate', 'review-draft.json')), false);
+});
+
+test('a rating alone cannot approve steps and excluding a workflow removes its checks', async t => {
+  const { page } = await board(t, [flow('a'), flow('b')]);
+  await visit(page, /Flow a/);
+  await pressButton(page, 'Feels good');
+  await pressButton(page, 'Jump to Flow b');
+  await pressButton(page, 'Exclude');
+  await pressButton(page, 'Review scope');
+  assert.equal(await page.locator('dialog .go').count(), 0);
+  await page.keyboard.press('Escape');
+  await pressButton(page, 'Jump to Flow a');
+  await pressButton(page, 'Accurate');
+  await pressButton(page, 'Review scope');
+  assert.match(await page.locator('dialog .go').innerText(), /Approve and run 5 checks/);
+});
+
+test('review rounds remain readable after approval and are archived with their run', async () => {
+  const { assign } = await import('../skills/uxmate/scripts/lib/assign.mjs');
+  const { finish } = await import('../skills/uxmate/scripts/lib/finish.mjs');
+  const workflows = [flow('a')], dir = projectWith(workflows), base = workflowHash(workflows);
+  submit(dir, { base, action: 'feedback', notes: 'Please simplify checkout' });
+  assert.throws(() => assign(dir), /asked for changes/);
+  const decisions = { a: { verdict: 'right', accurate: false, comment: '', testCurrent: false } };
+  assert.throws(() => submit(dir, { base, action: 'approve', decisions }), /Still needs a decision/);
+  decisions.a.accurate = true;
+  submit(dir, { base, action: 'approve', notes: 'Ready to test', decisions });
+  assert.equal(assign(dir).length, 5);
+  finish(dir);
+  assert.match(readFileSync(join(dir, '.uxmate', 'runs', '1', 'review-feedback.md'), 'utf8'), /Please simplify checkout.*Ready to test/s);
+});
+
+test('a blocked clipboard still gives the reviewer selectable text and keeps the board open', async t => {
+  const { page, dir } = await board(t, [flow('a')], { width: 390 });
+  await visit(page, /Flow a/);
+  await page.getByLabel('Add a comment').fill('Send this to chat');
+  await pressButton(page, 'Review scope');
+  await page.evaluate(() => Object.defineProperty(navigator, 'clipboard', { value: undefined }));
+  await pressButton(page, 'Copy for chat');
+  assert.match(await page.getByLabel('Review text').inputValue(), /Send this to chat/);
+  await page.keyboard.press('Escape');
+  assert.equal(await page.getByLabel('Add a comment').inputValue(), 'Send this to chat');
+  assert.equal(existsSync(join(dir, '.uxmate', 'approval.json')), false);
 });

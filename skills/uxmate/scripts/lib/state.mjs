@@ -27,6 +27,7 @@ const obj = shape => (v, at, out) => {
   }
 };
 
+const decision = obj({ verdict: one('right', 'bad_ux', 'not_real'), 'accurate?': bool, comment: str, 'proposal?': one('accept', 'retry', 'keep_current'), testCurrent: bool, 'on?': one('phone', 'desktop') });
 const severity = one('critical', 'high', 'medium', 'low');
 const actionShape = obj({ type: one('goto', 'launch', 'click', 'fill', 'press', 'swipe'), 'role?': str, 'name?': str, 'url?': str, 'value?': str, 'box?': list(num), 'phoneBox?': list(num) });
 const NEEDS = { click: 'name', fill: 'value', press: 'value' }, ACTION_KEYS = ['type', 'role', 'name', 'url', 'value', 'box', 'phoneBox'];
@@ -67,9 +68,14 @@ const schemas = {
   }),
   proposals: obj({ persona: text, workflows: list(workflow) }),
   workflows: obj({ workflows: list(workflow) }),
+  'review-draft': obj({ base: text, run: count, savedAt: text, state: obj({
+    decisions: map(decision), drafts: map(str), accurate: map(bool), comments: map(str),
+    edits: map(obj({ title: str, goal: str, steps: list(obj({ 'id?': str, label: str })) })),
+    added: list(obj({ id, title: text, 'goal?': str, steps: list(str) })),
+  }) }),
   approval: obj({
     status: one('approved', 'changes_requested'), hash: text, notes: str,
-    decisions: map(obj({ verdict: one('right', 'bad_ux', 'not_real'), comment: str, 'proposal?': one('accept', 'retry', 'keep_current'), testCurrent: bool, 'on?': one('phone', 'desktop') })),
+    decisions: map(decision),
   }),
   assignments: obj({ 'target?': id, assignments: list(obj({ id, workflowId: id, lens: one('ux', 'happy', 'edge', 'accessibility', 'device', 'recheck', 'verify'), 'issueId?': id })) }),
   findings: obj({
@@ -80,7 +86,7 @@ const schemas = {
   baseline: obj({ workflows: list(workflow) }),
   memory: obj({
     run: count,
-    verdicts: map(obj({ title: text, verdict: one('right', 'bad_ux', 'not_real'), comment: str, 'proposal?': one('accept', 'retry', 'keep_current'), testCurrent: bool, hash: text, run: count })),
+    verdicts: map(obj({ title: text, verdict: one('right', 'bad_ux', 'not_real'), 'accurate?': bool, comment: str, 'proposal?': one('accept', 'retry', 'keep_current'), testCurrent: bool, hash: text, run: count })),
     issues: list(obj({ id, kind: one('bug', 'ux'), 'device?': one('Phone', 'Desktop', 'Both'), title: text, workflowId: id, severity, steps: list(str), expected: text, actual: text, 'findingId?': id, status: one('open', 'fixed', 'ignored'), 'reason?': str, firstRun: count, lastRun: count })),
     improvements: list(obj({ workflowId: id, title: text, comment: str, rationale: text, checks: list(text), hash: text, acceptedRun: count, status: one('accepted', 'built', 'partly_built', 'not_built', 'regressed') })),
   }),
