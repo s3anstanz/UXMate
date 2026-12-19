@@ -446,3 +446,24 @@ test('a blocked clipboard still gives the reviewer selectable text and keeps the
   assert.equal(await page.getByLabel('Add a comment').inputValue(), 'Send this to chat');
   assert.equal(existsSync(join(dir, '.uxmate', 'approval.json')), false);
 });
+
+test('settled exclusions and backlog-only proposals can be finalized and archived without any tests', async t => {
+  const { assign } = await import('../skills/uxmate/scripts/lib/assign.mjs');
+  const { finish } = await import('../skills/uxmate/scripts/lib/finish.mjs');
+  const { page, review, dir } = await board(t, [flow('a'), flow('b', { proposal })]);
+  await visit(page, /Flow a/);
+  await pressButton(page, 'Exclude');
+  await pressButton(page, 'Jump to Flow b');
+  await pressButton(page, 'Accurate');
+  await pressButton(page, 'Flag friction');
+  await pressButton(page, 'Use it');
+  await pressButton(page, 'Review scope');
+  assert.equal(await page.getByText(/Approve and run/).count(), 0);
+  await pressButton(page, 'Finalize without testing');
+  assert.equal((await review.done).status, 'approved');
+  await page.getByRole('heading', { name: 'Review finalized' }).waitFor({ timeout: 4000 });
+  assert.match(readFileSync(join(dir, '.uxmate', 'ux-backlog.md'), 'utf8'), /Flow b/);
+  assert.deepEqual(assign(dir), []);
+  finish(dir);
+  assert.ok(existsSync(join(dir, '.uxmate', 'runs', '1', 'approval.json')));
+});

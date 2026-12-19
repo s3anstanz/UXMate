@@ -235,7 +235,7 @@ function renderDock() {
   el.className = w ? 'judging' : '';
   if (at.done) {
     const n = runs(), q = WF.filter(x => tested(D[x.id])).length, back = WF.filter(x => D[x.id]?.proposal === 'accept').length;
-    kids = [h('div', {}, h('h1', { class: 'won' }, at.done === 'approve' ? 'Testing approved' : 'Feedback sent')),
+    kids = [h('div', {}, h('h1', { class: 'won' }, at.done === 'approve' ? (n ? 'Testing approved' : 'Review finalized') : 'Feedback sent')),
       h('p', { style: 'font-size:17px' }, at.done === 'approve' ? `${n ? `${plural(n, 'test run')} on ${plural(q, 'workflow')} can start now.` : 'No current flows to test.'}${back ? ` ${plural(back, 'proposed flow')} went to your backlog.` : ''}` : 'Feedback returned to the waiting agent. See .uxmate/review-feedback.md. No tests approved.'),
       h('div', { class: 'side' }, copyButton(), h('p', {}, 'You can close this tab.'))];
   } else if (w) {

@@ -151,7 +151,7 @@ function reviewScope(message) {
     h('p', {}, 'Includes user, happy path, edge, accessibility and device checks for selected flows, plus relevant bug and improvement rechecks.'),
     h('p', {}, 'Testing can change test data. It does not authorize source edits.'),
     pending ? h('p', { class: 'soft' }, 'Resolve pending decisions or send feedback for revision before testing.') :
-      count ? h('button', { class: 'btn go', onclick: () => finish('approve') }, 'Approve and run ' + plural(count, 'check')) : h('p', {}, 'No checks selected.'));
+      WF.length ? h('button', { class: 'btn go', onclick: () => finish('approve') }, count ? 'Approve and run ' + plural(count, 'check') : 'Finalize without testing') : h('p', {}, 'No checks selected.'));
 }
 
 let collapsed = false;
