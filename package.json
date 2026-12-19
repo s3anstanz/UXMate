@@ -2,6 +2,7 @@
   "name": "uxmate",
   "version": "0.1.0",
   "description": "A UX audit and QA skill for any coding agent: map workflows, judge them, then test them",
+  "license": "MIT",
   "type": "module",
   "private": true,
   "engines": {
