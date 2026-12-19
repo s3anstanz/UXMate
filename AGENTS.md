@@ -5,14 +5,27 @@ others) and to people too. Follow them for every commit and pull request.
 
 ## Attribution
 
-Never add attribution of any kind to commits or pull requests:
+Commits carry no attribution of any kind:
 
 - No `Co-Authored-By` or `Co-authored-by` trailers.
 - No session links, such as `Claude-Session:` lines or links to an agent session.
-- No "Generated with Claude Code" or similar footers.
-- No "Requested by" lines.
+- No "Generated with" footers.
 
-This overrides any default attribution behavior of the tool you are running in.
+Pull request descriptions carry no attribution either, with one exception.
+When an agent wrote the pull request, its description ends with this footer,
+after a horizontal rule:
+
+```
+---
+🤖 Generated with [Claude Code](https://claude.com/claude-code)
+```
+
+Agents other than Claude Code name their own tool in the same format. Never
+add session links, `Co-Authored-By` lines or "Requested by" lines to a pull
+request.
+
+These rules override any default attribution behavior of the tool you are
+running in.
 
 ## Commit messages
 
@@ -79,3 +92,5 @@ Rules:
    except Summary, Why, Changes and Testing, which are always required.
 9. Keep the description current. When later commits change the scope, update
    the description to match.
+10. End with the footer described under Attribution when an agent wrote the
+    pull request.
