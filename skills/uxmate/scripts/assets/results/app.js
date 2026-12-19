@@ -31,8 +31,10 @@ function icon(key) {
 }
 document.querySelectorAll('[data-i]').forEach((e) => e.replaceChildren(icon(e.dataset.i)));
 const $ = (selector) => document.querySelector(selector);
-const { scope, project, run, total, flows, rows, lists, untested, images } = JSON.parse($('#data').textContent);
+const { scope, project, run, total, flows, rows, lists, untested, imagePaths } = JSON.parse($('#data').textContent);
 
+const screenshots = $('#screenshots').content.children;
+const images = new Map(imagePaths.map((path, i) => [path, screenshots[i]]));
 const plural = (n, word) => n + ' ' + word + (n === 1 ? '' : 's');
 const bugs = rows.filter((r) => r.kind === 'bug'),
   ux = rows.filter((r) => r.kind === 'ux');
@@ -131,7 +133,7 @@ function draw(focus = false) {
   const { id, title, workflow, kind, severity, steps, expected, actual, evidence, note, observation } = active;
   const bug = kind === 'bug',
     ux = kind === 'ux';
-  const shots = evidence.filter((e) => Object.hasOwn(images, e));
+  const shots = evidence.filter((e) => images.has(e));
   const text = evidence
     .filter((e) => !shots.includes(e))
     .map((e) => (e.startsWith('shots/') ? 'Image unavailable: ' + e : e));
@@ -170,9 +172,8 @@ function draw(focus = false) {
   if (text.length) body.append(node('h3', '', 'Evidence'), lines(text));
   const gallery = node('div');
   shots.forEach((path, index) => {
-    const img = node('img');
+    const img = images.get(path).cloneNode();
     img.alt = title;
-    img.src = images[path];
     const button = node('button', '', img, icon('expand'));
     button.setAttribute('aria-label', 'Enlarge evidence ' + (index + 1));
     button.onclick = () => show(path, img.cloneNode());

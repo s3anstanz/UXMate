@@ -64,6 +64,10 @@ export function writeResults(
       };
     }),
   );
+  // Only the PNG reader supplies image URLs. The browser clones these inert
+  // elements by index and never interprets report strings as image sources.
+  const paths = Object.keys(images).filter(path => images[path]);
+  const gallery = paths.map(path => `<img alt="" src="${images[path]}">`).join('');
   const data = {
     scope: target ? `Partial coverage: ${target} only.` : '',
     project: basename(resolve(dir)),
@@ -73,11 +77,12 @@ export function writeResults(
     rows,
     lists,
     untested,
-    images,
+    imagePaths: paths,
   };
   // No raw app text belongs in executable markup, even in a local report.
   const json = JSON.stringify(data).replaceAll('<', '\\u003c');
   const html = asset('index.html')
+    .replace('<!--SCREENSHOTS-->', () => gallery)
     .replace('/*STYLE*/', () => asset('style.css'))
     .replace('/*SCRIPT*/', () => asset('app.js'))
     .replace('/*DATA*/', () => json);
