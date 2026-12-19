@@ -81,7 +81,7 @@ Element types are `heading`, `text`, `input`, `button`, `list`, `image`, `nav`, 
   "foundBy": "tester-3", "reproduction": { "by": "checker-1", "reproduced": true, "notes": "A blank row appeared after submitting three spaces" } }
 ```
 
-`kind` is `bug` or `ux`. Add `issueId` when it matches a known issue in `uxmate memory`. Leave `reproduction` out until a different tester has tried.
+`kind` is `bug` or `ux`. Include `device` as `Desktop`, `Phone`, or `Both` when observed. Otherwise leave it out. Add `issueId` when it matches a known issue in `uxmate memory`. Leave `reproduction` out until a different tester has tried.
 
 ## results/<assignment id>.json
 

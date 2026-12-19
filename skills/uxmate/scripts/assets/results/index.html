@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="en">
+  <meta charset="utf-8" /><meta name="viewport" content="width=device-width,initial-scale=1" /><title>
+    UXMate · Audit results
+  </title>
+  <meta
+    http-equiv="Content-Security-Policy"
+    content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'"
+  />
+  <style>
+    /*STYLE*/
+  </style>
+  <header>
+    <nav>
+      <span class="logo" data-i="logo"></span><strong>UXMate</strong><span class="sep">/</span
+      ><span class="muted">Results</span><span class="sp"></span><small>Local report</small
+      ><button id="theme" aria-label="Toggle color theme" data-i="moon"></button>
+    </nav>
+  </header>
+  <main>
+    <div class="row title">
+      <div>
+        <h1></h1>
+        <p class="muted"></p>
+      </div>
+      <span class="sp"></span
+      ><button class="outline" aria-label="Copy summary" id="summary">
+        <span data-i="doc"></span><span class="wide">Copy summary</span>
+      </button>
+    </div>
+    <div class="stats"></div>
+    <div class="row warn" hidden>
+      <span data-i="warning"></span>
+      <div id="warning"></div>
+      <button id="blocked">Review incomplete checks <span data-i="next"></span></button>
+    </div>
+    <div class="layout">
+      <div class="card queue" id="queue">
+        <div class="row tabs">
+          <button data-f="All">All</button><button data-f="bug">Bugs</button><button data-f="ux">UX</button
+          ><span class="sp"></span
+          ><select id="device" aria-label="Filter by device">
+            <option>All devices</option>
+          </select>
+        </div>
+        <div id="list"></div>
+      </div>
+      <section class="card detail" id="detail" aria-live="polite" tabindex="-1"></section>
+    </div>
+    <div id="history"></div>
+    <footer>
+      Local report · Review any private values before sharing. Copying a request does not run a test or change your
+      app.
+    </footer>
+    <noscript>Open report.md for the text version.</noscript>
+  </main>
+  <dialog id="modal" aria-labelledby="heading">
+    <div class="row">
+      <h2 id="heading"></h2>
+      <div class="sp"></div>
+      <button aria-label="Close" data-i="close"></button>
+    </div>
+    <div id="content"></div>
+  </dialog>
+  <template id="screenshots"><!--SCREENSHOTS--></template>
+  <script type="application/json" id="data">
+    /*DATA*/
+  </script>
+  <script>
+    /*SCRIPT*/
+  </script>
+</html>

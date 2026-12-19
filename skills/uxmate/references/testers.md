@@ -26,4 +26,4 @@ Include at least one concrete observation or screenshot path in the finding’s 
 
 Try an unreliable result three times. Report it with the count, such as "2 of 3 tries".
 
-Before filing, compare with the known issues in `uxmate memory` and set `issueId` on a match.
+Record the device on the finding when known (`Desktop`, `Phone`, or `Both`). Only attach screenshots safe to embed in the local report. Before filing, compare with the known issues in `uxmate memory` and set `issueId` on a match.

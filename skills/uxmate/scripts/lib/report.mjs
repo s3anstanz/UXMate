@@ -1,3 +1,4 @@
+import { writeResults } from './results.mjs';
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { isTested } from './review.mjs';
@@ -6,11 +7,10 @@ import { listState, readState, stateDir, workflowHash } from './state.mjs';
 
 const ORDER = ['critical', 'high', 'medium', 'low'];
 const bySeverity = (a, b) => ORDER.indexOf(a.severity) - ORDER.indexOf(b.severity);
-const esc = s => String(s).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
 const LENS = { ux: 'Simulated user', happy: 'Happy path', edge: 'Edge cases', accessibility: 'Accessibility', device: 'Devices', recheck: 'Recheck of a known issue', verify: 'Check that an improvement was built' };
 const STATUS = { accepted: 'Not checked yet', built: 'Built', partly_built: 'Partly built', not_built: 'Not built', regressed: 'Was built, now broken' };
 
-export function report(dir) {
+export function report(dir, { issueIds } = {}) {
   const { assignments, target } = readState(dir, 'assignments');
   const { workflows } = readState(dir, 'workflows');
   const findings = listState(dir, 'findings').sort(bySeverity);
@@ -89,14 +89,10 @@ export function report(dir) {
   md.push('## Not tested', '', ...(untested.length ? untested.map(a => `- ${name(a.id)}, ${LENS[a.lens].toLowerCase()}: ${a.reason}`) : ['Everything assigned was tested.']), '');
   writeFileSync(join(stateDir(dir), 'report.md'), md.join('\n'));
 
-  const card = note => f => `<article><h3>${esc(f.title)}</h3><p class="meta"><b class="${f.severity}">${f.severity}</b> ${esc(nameOf(f))}${note(f) ? ` · ${esc(note(f))}` : ''}</p>
-<ol>${f.steps.map(s => `<li>${esc(s)}</li>`).join('')}</ol><dl><dt>Expected</dt><dd>${esc(f.expected)}</dd><dt>Actual</dt><dd>${esc(f.actual)}</dd></dl>
-${(f.evidence ?? []).map(e => /^shots\/[\w/.-]+\.png$/.test(e) && !e.includes('..') ? `<img src="${esc(e)}" alt="Evidence for ${esc(f.title)}">` : `<p class="meta">${esc(e)}</p>`).join('')}</article>`;
-  writeFileSync(join(stateDir(dir), 'report.html'), `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>UXMate report</title>
-<style>:root{color-scheme:light dark;--bg:light-dark(#e9edf0,#12181c);--card:light-dark(#fff,#1b2329);--ink:light-dark(#16212a,#e6ecf0);--soft:light-dark(#53616c,#9fadb8);--line:light-dark(#cfd7dd,#33404a)}
-body{font:16px/1.55 system-ui,sans-serif;background:var(--bg);color:var(--ink);margin:0}main{max-width:820px;margin:auto;padding:32px 16px 64px}h1{font-size:28px}h2{margin-top:40px}article{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:16px 20px;margin:12px 0;overflow-wrap:anywhere}
-h3{margin:0}.meta{color:var(--soft)}.critical,.high{color:light-dark(#a82f12,#ff9d80)}dt{font-weight:600}dd{margin:0 0 8px}img{max-width:100%;border:1px solid var(--line)}</style>
-<main><h1>UXMate report</h1><p>${md[2]}</p>${lists.map(([title, items]) => `<h2>${title}</h2><ul>${items.map(i => `<li>${esc(i)}</li>`).join('')}</ul>`).join('')}${sections.map(([title, intro, items, note]) => `<h2>${title}</h2><p class="meta">${intro}</p>${items.map(card(note)).join('') || '<p>None.</p>'}`).join('')}
-<h2>Not tested</h2>${untested.length ? `<ul>${untested.map(a => `<li>${esc(name(a.id))}, ${LENS[a.lens].toLowerCase()}: ${esc(a.reason)}</li>`).join('')}</ul>` : '<p>Everything assigned was tested.</p>'}</main></html>`);
+  if (issueIds) {
+    for (const finding of [...bugs, ...ux]) issueIds.set(finding, `issue-${memory.issues.length + issueIds.size + 1}`);
+  }
+  writeResults(dir, { run: memory.run, target, assignments, issueIds, unconfirmed, findings, sections, lists,
+    untested: untested.map(a => ({ ...a, workflow: name(a.id), label: LENS[a.lens] })), nameOf });
   return out;
 }
