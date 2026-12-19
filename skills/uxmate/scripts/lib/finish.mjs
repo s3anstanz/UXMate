@@ -16,15 +16,17 @@ export function finish(dir) {
   }
   let n = memory.issues.length;
   for (const f of [...r.bugs, ...r.ux]) {
-    memory.issues.push({ id: `issue-${++n}`, kind: f.kind, title: f.title, workflowId: workflowOf(f), severity: f.severity, steps: f.steps, expected: f.expected, actual: f.actual, status: 'open', firstRun: run, lastRun: run });
+    memory.issues.push({ id: `issue-${++n}`, kind: f.kind, title: f.title, workflowId: workflowOf(f), severity: f.severity, findingId: f.id, steps: f.steps, expected: f.expected, actual: f.actual, status: 'open', firstRun: run, lastRun: run });
   }
-  for (const i of memory.improvements) i.status = r.improvements.find(x => x.workflowId === i.workflowId).status;
+  for (const i of r.improvements) memory.improvements.find(x => x.workflowId === i.workflowId).status = i.status;
 
   const root = stateDir(dir), archive = join(root, 'runs', String(run)), baseline = join(root, 'baseline');
   mkdirSync(archive, { recursive: true });
-  rmSync(baseline, { recursive: true, force: true });
-  writeState(dir, 'baseline/workflows', readState(dir, 'workflows'));
-  if (existsSync(join(root, 'shots'))) cpSync(join(root, 'shots'), join(baseline, 'shots'), { recursive: true });
+  if (!r.partial) {
+    rmSync(baseline, { recursive: true, force: true });
+    writeState(dir, 'baseline/workflows', readState(dir, 'workflows'));
+    if (existsSync(join(root, 'shots'))) cpSync(join(root, 'shots'), join(baseline, 'shots'), { recursive: true });
+  }
   writeState(dir, 'memory', { ...memory, run: run + 1 });
   for (const f of ['findings', 'results', 'assignments.json', 'approval.json', 'report.md', 'report.html']) {
     if (existsSync(join(root, f))) renameSync(join(root, f), join(archive, f));

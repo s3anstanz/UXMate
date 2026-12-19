@@ -1,7 +1,8 @@
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { isTested } from './review.mjs';
 import { improvementStatus, loadMemory } from './memory.mjs';
-import { listState, readState, stateDir } from './state.mjs';
+import { listState, readState, stateDir, workflowHash } from './state.mjs';
 
 const ORDER = ['critical', 'high', 'medium', 'low'];
 const bySeverity = (a, b) => ORDER.indexOf(a.severity) - ORDER.indexOf(b.severity);
@@ -10,10 +11,23 @@ const LENS = { ux: 'Simulated user', happy: 'Happy path', edge: 'Edge cases', ac
 const STATUS = { accepted: 'Not checked yet', built: 'Built', partly_built: 'Partly built', not_built: 'Not built', regressed: 'Was built, now broken' };
 
 export function report(dir) {
-  const { assignments } = readState(dir, 'assignments');
+  const { assignments, target } = readState(dir, 'assignments');
   const { workflows } = readState(dir, 'workflows');
   const findings = listState(dir, 'findings').sort(bySeverity);
   const results = listState(dir, 'results');
+  if (target) {
+    const approval = readState(dir, 'approval');
+    if (approval.status !== 'approved' || approval.hash !== workflowHash(workflows)) {
+      throw new Error('Workflows changed or approval expired. Review them again.');
+    }
+    const [job] = assignments;
+    if (assignments.length !== 1 || job.issueId !== target || job.lens !== 'recheck' ||
+        job.id !== `${target}--recheck` || !isTested(approval.decisions[job.workflowId]) ||
+        results.some(r => r.assignmentId !== job.id) ||
+        findings.some(f => f.assignmentId !== job.id || f.issueId !== target)) {
+      throw new Error('A targeted run can only contain results for the selected issue.');
+    }
+  }
   const why = f => {
     if (!f.reproduction) return 'Nobody has tried to reproduce it';
     if (!f.reproduction.reproduced) return `Could not be reproduced. ${f.reproduction.notes}`;
@@ -39,15 +53,18 @@ export function report(dir) {
       untested.push({ ...a, reason: 'Missing recheck observation in notes' });
     } else completed.set(a.id, result);
   }
+  if (target && findings.length && completed.get(assignments[0].id)?.outcome === 'passed') {
+    throw new Error('The recheck says passed but records a finding. Resolve the conflicting evidence first.');
+  }
   const recheck = i => completed.get(`${i.id}--recheck`);
   const ignored = memory.issues.filter(i => i.status === 'ignored' && findings.some(f => f.issueId === i.id));
   const known = memory.issues.filter(i => i.status !== 'ignored' && (seen(i) || recheck(i)?.outcome === 'issues')).map(i => ({ ...i, returned: i.status === 'fixed' }));
   const fixed = memory.issues.filter(i => i.status === 'open' && !seen(i) && recheck(i)?.outcome === 'passed');
-  const improvements = memory.improvements.map(i => {
+  const improvements = target ? [] : memory.improvements.map(i => {
     const result = completed.get(`${i.workflowId}--verify`);
     return result ? { ...i, status: improvementStatus(i, result), checked: i.checks.map(text => result.checks?.find(c => c.text === text) ?? { text, passed: false, evidence: 'Not checked' }) } : i;
   });
-  const out = { bugs, known, fixed, ignored, ux, unconfirmed, untested, improvements };
+  const out = { partial: target, bugs, known, fixed, ignored, ux, unconfirmed, untested, improvements };
 
   const name = id => workflows.find(w => w.id === assignments.find(a => a.id === id)?.workflowId)?.title ?? id;
   const nameOf = f => f.assignmentId ? name(f.assignmentId) : workflows.find(w => w.id === f.workflowId)?.title ?? f.workflowId;
@@ -58,6 +75,7 @@ export function report(dir) {
     ['Unconfirmed', 'Not proven, so not counted as bugs.', unconfirmed, why],
   ];
   const md = ['# UXMate report', '', `${bugs.length} ${memory.run > 1 ? 'new' : 'confirmed'} bugs, ${known.length ? `${known.length} still there, ` : ''}${fixed.length ? `${fixed.length} fixed, ` : ''}${ux.length} UX findings, ${unconfirmed.length} unconfirmed, ${untested.length} checks not completed.`, ''];
+  if (target) md[2] = `Partial coverage: ${target} only. ${md[2]}`;
   const lists = [
     ['Improvements you accepted', improvements.flatMap(i => [`${i.title}: ${STATUS[i.status]}`, ...(i.checked ?? []).map(c => `${c.passed ? 'Yes' : 'No'}: ${c.text}. ${c.evidence}`)])],
     ['Fixed since the last run', fixed.map(i => `${i.title}: ${recheck(i).notes}`)], ['Seen but ignored', ignored.map(i => `${i.title}: ${i.reason}`)],

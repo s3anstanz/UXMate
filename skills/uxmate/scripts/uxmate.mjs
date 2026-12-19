@@ -2,7 +2,7 @@
 import { execFile } from 'node:child_process';
 import { resolve } from 'node:path';
 import { parseArgs } from 'node:util';
-import { assign } from './lib/assign.mjs';
+import { assign, handoff } from './lib/assign.mjs';
 import { coverage } from './lib/coverage.mjs';
 import { crawl } from './lib/crawl.mjs';
 import { launchBrowser, PHONE } from './lib/drivers/web.mjs';
@@ -29,6 +29,8 @@ const HELP = `UXMate
        [--comment] [--proposal accept|retry|keep_current] [--test-current]
   uxmate approve                         Approve after every workflow is settled
   uxmate assign                          Hand out test work for approved workflows
+  uxmate handoff <issue>                 Print a fix request for an open bug without editing
+  uxmate recheck <issue>                 Assign one approved bug recheck (partial coverage)
   uxmate report                          Write report.md and report.html
   uxmate finish                          Save this run, so the next one can compare with it
   uxmate memory                          Show past verdicts, known issues, and improvements
@@ -65,9 +67,18 @@ const commands = {
     const x = await crawl(dir, readState(dir, 'config'), { seeds: opt.seed });
     say(`Opened ${x.pages.length} pages and skipped ${x.skipped.length}.${x.limitHit ? ' A limit was reached, so this is not everything.' : ''}`);
     for (const s of x.skipped) say(`  skipped ${s.url}: ${s.reason}`);
+    const problems = new Map();
     for (const p of x.pages) {
       if (p.phone?.wide) say(`  too wide for a phone: ${p.url} is ${p.phone.wide} px and the phone shows ${PHONE.width}`);
-      for (const e of [...p.consoleErrors, ...p.failedRequests]) say(`  problem on ${p.url}: ${e}`);
+      for (const error of [...p.consoleErrors, ...p.failedRequests]) {
+        const url = new URL(p.url);
+        const key = JSON.stringify([url.origin, url.pathname, url.hash, error]);
+        if (!problems.has(key)) problems.set(key, { error, urls: new Set() });
+        problems.get(key).urls.add(p.url);
+      }
+    }
+    for (const { error, urls } of problems.values()) {
+      say(`  problem on ${[...urls].join(', ')}: ${error}`);
     }
   },
   mark() {
@@ -97,7 +108,8 @@ const commands = {
       const walked = await walk(dir, id, only ? { screens: [only] } : {});
       for (const [screen, steps] of [['desktop', walked.steps], ['phone', walked.phone]]) {
         if (!steps) continue;
-        say(`${id}, ${screen}: ${steps.filter(s => s.ok).length} of ${steps.length} steps worked`);
+        const errors = steps.reduce((n, s) => n + (s.consoleErrors?.length ?? 0) + (s.failedRequests?.length ?? 0), 0);
+        say(`${id}, ${screen}: ${steps.filter(s => s.ok).length} of ${steps.length} actions completed · ${errors} error${errors === 1 ? '' : 's'} · outcome unchecked`);
         for (const s of steps) {
           if (!s.ok) { failed++; say(`  ${s.id} failed: ${s.error}`); }
           if (s.wide) say(`  ${s.id} is too wide: the page is ${s.wide} px and the phone shows ${PHONE.width}`);
@@ -133,14 +145,23 @@ const commands = {
     say(`${jobs.length} assignments`);
     for (const j of jobs) say(`  ${j.id}`);
   },
+  handoff() {
+    say(handoff(dir, need(args[0], 'issue id')));
+  },
+  recheck() {
+    const [job] = assign(dir, need(args[0], 'issue id'));
+    say(`Partial coverage. Assigned ${job.id} for ${job.workflowId}. Repeat the original steps and record the observed outcome.`);
+  },
   report() {
     const r = report(dir);
+    if (r.partial) say(`Partial coverage: ${r.partial} only.`);
     say(`${r.bugs.length} new bugs, ${r.known.length} still there, ${r.fixed.length} fixed, ${r.ux.length} new UX findings, ${r.unconfirmed.length} unconfirmed, ${r.untested.length} not tested\nSaved to .uxmate/report.html`);
     for (const i of r.improvements) say(`  improvement "${i.title}": ${i.status.replace('_', ' ')}`);
   },
   finish() {
     const { run, untested } = finish(dir);
-    say(`Run ${run} is saved. The next board will show what changed since then.${untested ? ` ${untested} checks were not completed.` : ''}`);
+    if (readState(dir, 'memory').issues.length) say('Run "uxmate memory" for issue IDs and "uxmate handoff <issue>" for a fix request.');
+    say(`Run ${run} is saved. See .uxmate/runs/${run}/report.md.${untested ? ` ${untested} checks were not completed.` : ''}`);
   },
   async 'setup-ios'() {
     const r = opt.fix ? await fixNext(runProgram, process.platform, { yes: opt.yes, onStep: say }) : await checkIos();
