@@ -1,0 +1,27 @@
+## Summary
+
+<!-- Two to four sentences. Lead with the outcome a reviewer should know. -->
+
+## Why
+
+<!-- The problem, request or issue behind this change. Use "Fixes #123" or "Refs #123". -->
+
+## Changes
+
+<!-- Bulleted list, each starting with an imperative verb. Group by area if there are several. -->
+
+-
+
+## Testing
+
+<!-- Commands run and their results, plus manual checks. Say what is untested and why. -->
+
+- [ ] `npm test`
+
+## Screenshots
+
+<!-- Required for any change users can see. Delete this section otherwise. -->
+
+## Risks and follow-ups
+
+<!-- Breaking changes, things to watch, or work left for later. Write "None" if there is nothing. -->
