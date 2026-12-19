@@ -105,43 +105,41 @@ function openRace(kind, id = at.wf) {
 // --- judging -----------------------------------------------------------------
 let toast = null, toastT = 0;
 function note(text, undo) { toast = { text, undo }; clearTimeout(toastT); toastT = setTimeout(() => { toast = null; renderFloat(); }, 9000); renderFloat(); }
-function change(id, next) { past.push({ id, was: D[id] ? { ...D[id] } : undefined }); D[id] = { comment: drafts[id] ?? '', testCurrent: false, ...D[id], ...next }; delete drafts[id]; save(); wake(); }
+function change(id, next) { past.push({ id, confirmed: accurate(id), was: D[id] ? { ...D[id] } : undefined }); D[id] = { comment: X.comments[id] ?? '', testCurrent: false, ...D[id], ...next }; save(); wake(); }
 function judge(v, id = at.wf) {
   if (!id || at.done || byId.get(id).added) return;
   if (at.walking) { hush(); stop(); at.mode = 'route'; at.key = null; }
-  change(id, { verdict: v, proposal: undefined, ...(hasPhone ? { on: device } : {}) });
+  change(id, { verdict: v, accurate: v !== 'not_real' && accurate(id), proposal: undefined, ...(hasPhone ? { on: device } : {}) });
+  if (v === 'not_real') { X.accurate[id] = false; save(); }
   if (v === 'bad_ux') { toast = null; renderFloat(); say('Bad UX. What should happen next?'); if (dialog.open) return; return byId.get(id).proposal && !raced.has(id) && !still.matches ? openRace('proposal', id) : goRoute(id); }
   note(`${byId.get(id).title}: ${v === 'not_real' ? 'not a real workflow' : SAID[v]}`, true);
-  renderTop(); renderDock(); refit(); advance();
+  renderTop(); renderDock(); refit();
 }
 function choose(p, id = at.wf) {
   if (!id || at.done || D[id]?.verdict !== 'bad_ux' || (p === 'accept' && !byId.get(id).proposal)) return;
   change(id, { proposal: p });
   note(`${byId.get(id).title}: ${p === 'accept' ? 'proposed flow goes to your backlog' : p === 'retry' ? 'asking for a better flow' : 'keeping the current flow'}`, true);
-  renderTop(); renderDock(); refit(); advance();
-}
-function advance() {
-  clearTimeout(later); if (dialog.open) return;
-  later = setTimeout(() => { if (document.activeElement?.matches('.note input')) return; onward(); }, still.matches ? 250 : 900);
+  renderTop(); renderDock(); refit();
 }
 function onward() { const t = todo(at.wf); stage.focus({ preventScroll: true }); t ? visit(t.id) : goHome(); }
 function undo() {
   const last = past.pop(); if (!last || at.done) return;
+  X.accurate[last.id] = last.confirmed;
   last.was ? D[last.id] = last.was : delete D[last.id];
   save(); toast = null; renderFloat(); dialog.open ? openList() : goRoute(last.id); say(`Undone. ${byId.get(last.id).title} is back as it was.`);
 }
 const openCall = () => WF.find(w => !settled(D[w.id]));
-const runs = () => WF.filter(w => tested(D[w.id])).length * B.runsPerWorkflow;
-const touched = () => Object.keys(D).length || Object.keys(X.edits).length || X.added.length;
+const runs = () => WF.reduce((n, w) => n + checks(w), 0);
+const touched = () => WF.some(w => comment(w.id) || accurate(w.id)) || Object.keys(D).length || Object.keys(X.edits).length || X.added.length;
 let sending = false;
 async function finish(kind) {
-  if (sending || at.done) return;
+  if (saving || sending || at.done) return;
   if (kind === 'approve' && (openCall() || !WF.length)) { const t = todo(null) ?? openCall(); dialog.close(); return t && visit(t.id); }
-  if (kind === 'feedback' && !touched()) return;
+  if (kind === 'feedback' && !touched()) { say('Add feedback first.'); return; }
   sending = true; at.problem = '';
   try {
-    const decisions = Object.fromEntries(Object.entries(D).filter(([id]) => !byId.get(id)?.added));
-    const r = await fetch(link('submit'), { method: 'POST', body: JSON.stringify({ action: kind, base: B.base, decisions, edits: X.edits, added: X.added.map(({ title, goal, steps }) => ({ title, goal, steps })) }) });
+    const decisions = Object.fromEntries(Object.entries(D).filter(([id]) => !byId.get(id)?.added).map(([id,d]) => [id, { ...d, comment: comment(id) }]));
+    const r = await fetch(link('submit'), { method: 'POST', body: JSON.stringify({ action: kind, base: B.base, run: B.run, notes: reviewText(), decisions, edits: X.edits, added: X.added.map(({ title, goal, steps }) => ({ title, goal, steps })) }) });
     if (!r.ok) at.problem = await r.text();
   } catch { at.problem = 'The board has stopped running. Ask your agent to run “uxmate review” again. Your answers are still on this page.'; }
   sending = false;
@@ -183,14 +181,6 @@ function openMenu() {
   document.body.append(menu); menu.showPopover(); menu.style.top = `${from.bottom + 10}px`; menu.style.left = `${clamp(from.left + from.width / 2 - menu.offsetWidth / 2, 12, W - menu.offsetWidth - 12)}px`;
   menu.querySelector('[aria-current=true]')?.focus();
 }
-function calls(id) { const v = D[id]?.verdict; return h('div', { class: 'calls', role: 'group', 'aria-label': 'Your call' }, Object.entries(SAID).map(([k, t], i) => h('button', { class: `call ${k}`, 'aria-pressed': String(v === k), onclick: () => judge(k, id) }, icon(k), h('span', {}, t), key(i + 1)))); }
-function noteField(id) {
-  const d = D[id], hint = d?.verdict === 'bad_ux' ? 'What bothers you?' : 'Add a comment';
-  const leave = e => { e.preventDefault(); if (dialog.open) return e.target.blur(); e.key === 'Enter' && judged(D[id]) ? onward() : stage.focus(); };
-  return h('label', { class: 'note' }, h('input', { 'aria-label': hint, placeholder: hint, value: d?.comment ?? drafts[id] ?? '', autocomplete: 'off', onfocus: () => clearTimeout(later),
-    oninput: e => { if (D[id]) D[id].comment = e.target.value; else drafts[id] = e.target.value; save(); },
-    onkeydown: e => { if (e.key === 'Escape') e.stopPropagation(); if (['Enter', 'Escape'].includes(e.key)) leave(e); } }), key('C'));
-}
 function askFor(w) {
   const d = D[w.id]; if (d?.verdict !== 'bad_ux') return null;
   const opt = (v, t, k) => h('button', { class: 'opt', 'aria-pressed': String(d.proposal === v), onclick: () => choose(v, w.id) }, t, key(k));
@@ -200,11 +190,12 @@ function askFor(w) {
 }
 const also = w => w.proposal && D[w.id]?.proposal !== 'keep_current' && D[w.id]?.verdict === 'bad_ux' ? h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: D[w.id].testCurrent, onchange: e => { D[w.id].testCurrent = e.target.checked; save(); clearTimeout(later); renderDock(); } }), 'Also test the current one') : null;
 function progress(home) {
-  const left = WF.filter(w => !judged(D[w.id])), wait = WF.filter(w => D[w.id]?.proposal === 'retry'), any = touched();
-  const ready = !left.length && !wait.length;
-  return h('div', { class: 'side' }, at.problem ? h('p', { class: 'problem', role: 'alert' }, at.problem) : h('p', {}, left.length ? `${WF.length - left.length} of ${WF.length} judged` : wait.length ? `${plural(wait.length, 'workflow needs', 'workflows need')} a new proposal first` : runs() ? `Ready: ${plural(runs(), 'test run')}` : 'Nothing to test yet'),
-    h('div', {}, h('button', { class: `btn${!ready && !left.length && !home ? ' go' : ''}`, 'aria-disabled': String(!any), onclick: () => finish('feedback') }, 'Send feedback'),
-      h('button', { class: `btn${ready ? home ? '' : ' go' : ' off'}`, 'aria-description': ready ? null : 'Not ready yet. Goes to the next workflow that needs you.', title: ready ? null : 'Not ready yet. Goes to the next workflow that needs you.', onclick: () => finish('approve') }, 'Approve and unleash')));
+  const left = WF.filter(w => !judged(D[w.id]));
+  return h('div', { class: 'side' },
+    at.problem ? h('p', { class: 'problem', role: 'alert' }, at.problem) :
+      h('p', {}, `${WF.length-left.length} of ${WF.length} reviewed`),
+    h('div', {}, h('button', { class: 'btn', onclick: () => persist() }, 'Save review'),
+      h('button', { class: 'btn', onclick: () => reviewScope() }, 'Review scope')));
 }
 const space = () => { if (race) return race.toggle(); if (at.walking) return pause(); if (at.wf) play(at.wf); };
 // What happened to this workflow before now.
@@ -239,13 +230,14 @@ function lens(el, id) {
 function bend() { if (!canBend) return; [...document.querySelectorAll('#top .glass, #dock')].forEach((el, i) => { const id = el.id || `top${i}`; lens(el, id); el.style.backdropFilter = `blur(7px) url(#lens-${id}) blur(7px) saturate(1.7)`; }); }
 let lastScene = '';
 function renderDock() {
+  renderRail();
   const el = $('#dock'), w = byId.get(at.wf); let kids;
   el.className = w ? 'judging' : '';
   if (at.done) {
     const n = runs(), q = WF.filter(x => tested(D[x.id])).length, back = WF.filter(x => D[x.id]?.proposal === 'accept').length;
-    kids = [h('div', {}, h('h1', { class: 'won' }, at.done === 'approve' ? 'Unleashed' : 'Feedback sent')),
-      h('p', { style: 'font-size:17px' }, at.done === 'approve' ? `${n ? `${plural(n, 'test run')} on ${plural(q, 'workflow')} can start now.` : 'No current flows to test.'}${back ? ` ${plural(back, 'proposed flow')} went to your backlog.` : ''}` : 'Your agent will rework what you flagged and come back with a new board.'),
-      h('div', { class: 'side' }, h('p', {}, 'You can close this tab.'))];
+    kids = [h('div', {}, h('h1', { class: 'won' }, at.done === 'approve' ? (n ? 'Testing approved' : 'Review finalized') : 'Feedback sent')),
+      h('p', { style: 'font-size:17px' }, at.done === 'approve' ? `${n ? `${plural(n, 'test run')} on ${plural(q, 'workflow')} can start now.` : 'No current flows to test.'}${back ? ` ${plural(back, 'proposed flow')} went to your backlog.` : ''}` : 'Feedback returned to the waiting agent. See .uxmate/review-feedback.md. No tests approved.'),
+      h('div', { class: 'side' }, copyButton(), h('p', {}, 'You can close this tab.'))];
   } else if (w) {
     const is = now(), d = D[w.id], cur = cards.get(at.key), lane = is.cards.filter(c => c.kind === (cur?.kind ?? 'now')), nxt = todo(w.id);
     kids = [h('div', {}, h('p', { class: 'kicker' }, `How people do this in ${B.project}${device === 'phone' ? ' on a phone' : ''}`), h('h2', { class: w.title.length > 44 ? 'long' : null }, w.title), narrow() ? null : h('p', { class: 'goal' }, w.goal), before(w),
@@ -253,7 +245,7 @@ function renderDock() {
         h('span', { class: 'bar' }, lane.map(c => h('button', { class: c.worst, 'data-key': c.key, 'aria-label': describe(c), 'aria-current': String(c.key === at.key), onclick: () => goStep(c.key) }))),
         h('button', { 'aria-label': 'Next step', title: 'Next step, right arrow', onclick: () => stepBy(1) }, icon('next')),
         h('button', { class: 'walk', onclick: () => space() }, icon(at.walking && !at.paused ? 'pause' : 'play'), at.walking ? at.paused ? 'Resume' : 'Pause' : 'Play', key('Space'))), narrow() ? null : h('div', { class: 'tools' }, tools(w))),
-    h('div', {}, w.added ? h('p', { class: 'mine' }, 'You added this one, so it goes straight to testing. Your agent takes the screenshots after you send.') : [h('p', { class: 'kicker' }, 'Does this feel right?'), calls(w.id)], askFor(w), h('div', { class: 'more' }, w.added ? null : noteField(w.id), also(w), narrow() && d?.verdict !== 'bad_ux' ? h('button', { class: 'btn', onclick: () => openWhy(w) }, 'More') : null, judged(d) ? h('button', { class: 'btn go', onclick: onward }, nxt ? 'Next' : 'Finish', key('↵')) : null)), progress()];
+    h('div', {}, w.added ? h('p', { class: 'mine' }, 'You added this one, so it goes straight to testing. Your agent takes the screenshots after you send.') : [choices(w.id), phoneSteps(w).length ? h('button', { class: 'phone-alert', onclick: () => inspectPhone(w) }, 'View phone issue') : null], askFor(w), h('div', { class: 'more' }, w.added ? null : commentField(w.id), also(w), narrow() && d?.verdict !== 'bad_ux' ? h('button', { class: 'btn', onclick: () => openWhy(w) }, 'More') : null, judged(d) ? h('button', { class: 'btn go', onclick: nxt ? onward : () => reviewScope() }, nxt ? 'Next' : 'Scope', key('↵')) : null)), progress()];
   } else if (at.mode === 'map') {
     const c = cover, total = c.reached.length + c.blocked.length + c.unreached.length;
     kids = [h('div', {}, h('h2', {}, 'All screens'), h('p', { class: 'goal' }, `${c.reached.length} of ${total} parts found in the code were reached.${B.limitHit ? ' Exploring stopped at a limit.' : ''}`)),
@@ -261,7 +253,7 @@ function renderDock() {
         : h('div', { class: 'opts' }, WF.map(x => h('button', { class: 'opt', 'aria-pressed': String(at.lit === x.id), onclick: () => { at.lit = at.lit === x.id ? null : x.id; renderDock(); wake(); } }, x.title)))), progress()];
   } else {
     const t = todo(null) ?? (WF.length ? null : undefined), n = WF.reduce((a, x) => a + troubles(x), 0), wait = !t && openCall();
-    const big = t === undefined ? h('button', { class: 'btn go big', onclick: openAdd }, 'Add a workflow', key('↵')) : t ? h('button', { class: 'btn go big', onclick: () => visit(t.id) }, `Review ${WF.some(x => judged(D[x.id])) ? 'next' : 'first'}: ${t.title}`, key('↵')) : h('button', { class: 'btn go big', onclick: () => finish(wait ? 'feedback' : 'approve') }, wait ? 'Send feedback' : 'Approve and unleash', key('↵'));
+    const big = t === undefined ? h('button', { class: 'btn go big', onclick: openAdd }, 'Add a workflow', key('↵')) : t ? h('button', { class: 'btn go big', onclick: () => visit(t.id) }, `Review ${WF.some(x => judged(D[x.id])) ? 'next' : 'first'}: ${t.title}`, key('↵')) : h('button', { class: 'btn go big', onclick: () => reviewScope() }, 'Review test scope', key('↵'));
     kids = [h('div', {}, h('h1', {}, B.project), h('p', { class: 'goal' }, `How people use ${B.project}${device === 'phone' ? ' on a phone' : ''}: ${plural(WF.length, 'workflow')}, ${plural(n, 'rough spot')}.`), t === undefined ? null : h('button', { class: 'walk add', onclick: openAdd }, 'Add a workflow', key('A'))),
       h('div', {}, big), progress(true)];
   }
@@ -288,7 +280,7 @@ dialog.addEventListener('close', () => { if (reshape) relayout(); renderTop(); r
 dialog.addEventListener('click', e => { if (e.target === dialog) dialog.close(); });
 function openEdit(w) {
   const mine = X.added.find(a => a.id === w.id), e = mine ? { title: mine.title, goal: mine.goal ?? '', steps: mine.steps.map(label => ({ label })) } : { title: w.title, goal: w.goal, steps: w.steps.map(({ id, label }) => ({ id, label })) };
-  const keep = () => { if (mine) Object.assign(mine, { title: e.title.trim() || mine.title, goal: e.goal, steps: e.steps.map(s => s.label) }); else X.edits[w.id] = e; save(); };
+  const keep = () => { if (!mine) { X.accurate[w.id] = false; if (D[w.id]) D[w.id].accurate = false; } if (mine) Object.assign(mine, { title: e.title.trim() || mine.title, goal: e.goal, steps: e.steps.map(s => s.label) }); else X.edits[w.id] = e; save(); };
   const list = h('ol', { class: 'rows' });
   const rows = () => list.replaceChildren(...e.steps.map((s, i) => h('li', {}, h('input', { 'aria-label': `Step ${i + 1}`, value: s.label, oninput: x => { s.label = x.target.value; keep(); } }),
     h('button', { class: 'btn', 'aria-label': `Remove step ${i + 1}`, disabled: e.steps.length === 1, onclick: () => { e.steps.splice(i, 1); keep(); rows(); (list.children[i] ?? list.lastChild).querySelector('input').focus(); } }, 'Remove'))));
@@ -315,7 +307,7 @@ function openList() {
   show('Every workflow', 'sheet', WF.map(w => h('section', { 'data-wf': w.id }, h('h3', {}, w.title), h('p', { class: 'soft' }, `${dot(w.persona)} ${dot(w.goal)}`),
     h('h4', {}, 'Now'), h('ol', {}, w.all.map(li)),
     w.proposal ? [h('h4', {}, 'Proposed'), h('ol', {}, w.proposal.steps.map(li)), h('p', {}, w.proposal.rationale), w.proposal.tradeoffs.length ? h('p', { class: 'soft' }, `Trade-offs: ${dot(w.proposal.tradeoffs.join('. '))}`) : null] : null,
-    before(w), built(w), w.added ? h('p', { class: 'soft' }, 'Added by you.') : [calls(w.id), askFor(w), h('div', { class: 'more' }, noteField(w.id), also(w))])), !pages.length ? null : h('section', {}, h('h3', {}, 'All screens'), h('ul', { style: 'padding-left:20px' }, pages.map(n => h('li', {}, pageTitle(n)))), gapsIn().length ? [h('h4', {}, 'Not reached'), h('ul', { style: 'padding-left:20px' }, gapsIn().map(u => h('li', {}, `${dot(u.name)} ${dot(u.reason)}`)))] : null, cover.undocumented.length ? [h('h4', {}, 'In the app but not found in the code'), h('ul', { style: 'padding-left:20px' }, cover.undocumented.map(u => h('li', {}, u)))] : null), h('div', { style: 'padding-top:20px' }, progress()));
+    before(w), built(w), w.added ? h('p', { class: 'soft' }, 'Added by you.') : [choices(w.id), askFor(w), h('div', { class: 'more' }, commentField(w.id), also(w))])), !pages.length ? null : h('section', {}, h('h3', {}, 'All screens'), h('ul', { style: 'padding-left:20px' }, pages.map(n => h('li', {}, pageTitle(n)))), gapsIn().length ? [h('h4', {}, 'Not reached'), h('ul', { style: 'padding-left:20px' }, gapsIn().map(u => h('li', {}, `${dot(u.name)} ${dot(u.reason)}`)))] : null, cover.undocumented.length ? [h('h4', {}, 'In the app but not found in the code'), h('ul', { style: 'padding-left:20px' }, cover.undocumented.map(u => h('li', {}, u)))] : null), h('div', { style: 'padding-top:20px' }, progress()));
   if (was) [...dialog.querySelector(`[data-wf="${CSS.escape(was[0])}"]`).querySelectorAll('button,input')][was[1]]?.focus({ preventScroll: true });
 }
 const _judge = judge, _choose = choose;
@@ -332,7 +324,7 @@ function openWhy(w) {
     w.dissent.length ? [h('h4', {}, 'Where the researchers disagreed'), list(w.dissent)] : null, slow > 1000 ? h('p', {}, `The slowest step took ${(slow / 1000).toFixed(1)} seconds.`) : null, built(w));
 }
 function openKeys() {
-  const rows = [['1 2 3', 'Seems right, Bad UX, Not a real workflow'], ['U T K', 'Use the proposed flow, try another, keep current'], ['C', 'Comment'], ['Z', 'Undo'], ['↵', 'Do the next thing'], ['← →', 'Step along the route'], ['↑ ↓', 'Main path, side paths, proposed flow'], ['Space', 'Play or pause'], ['R', 'Race the current flow against the proposed one'], ['B', 'Race this run against the last one'], ['E', 'Edit this workflow'], ['A', 'Add a workflow'], ['I', 'Why it’s here'], ['N P', 'Next or previous workflow'], ['Esc', 'Back out one level'], ['H', 'All workflows'], ['M', 'All screens'], ...(hasPhone ? [['D', 'Desktop or phone screens']] : []), ['L', 'Everything as a list'], ['+ −', 'Zoom']];
+  const rows = [['1 2 3', 'Feels good, Flag friction, Exclude'], ['V', 'Confirm accurate steps'], ['U T K', 'Use the proposed flow, try another, keep current'], ['C', 'Comment'], ['Z', 'Undo'], ['↵', 'Do the next thing'], ['← →', 'Step along the route'], ['↑ ↓', 'Main path, side paths, proposed flow'], ['Space', 'Play or pause'], ['R', 'Race the current flow against the proposed one'], ['B', 'Race this run against the last one'], ['E', 'Edit this workflow'], ['A', 'Add a workflow'], ['I', 'Why it’s here'], ['N P', 'Next or previous workflow'], ['Esc', 'Back out one level'], ['H', 'All workflows'], ['M', 'All screens'], ...(hasPhone ? [['D', 'Desktop or phone screens']] : []), ['L', 'Everything as a list'], ['+ −', 'Zoom']];
   show('Keys', '', h('div', { class: 'keys' }, rows.map(([k, t]) => [h('div', {}, k.split(' ').map(key)), h('span', {}, t)])), h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: keysOn, onchange: e => { keysOn = e.target.checked; } }), 'Single-key shortcuts on'), h('label', { class: 'check', style: 'margin-top:12px' }, h('input', { type: 'checkbox', checked: autoplay, onchange: e => { autoplay = e.target.checked; try { localStorage.setItem('uxmate-autoplay', autoplay ? 'on' : 'off'); } catch {} } }), 'Play each workflow the first time I open it'));
 }
 
@@ -346,10 +338,10 @@ addEventListener('keydown', e => {
   const arrows = { ArrowRight: () => at.mode === 'home' ? WF.length && visit((todo(null) ?? WF[0]).id) : stepBy(1), ArrowLeft: () => stepBy(-1), ArrowDown: () => laneBy(1), ArrowUp: () => laneBy(-1) };
   if (arrows[k]) { e.preventDefault(); return arrows[k](); }
   if ((k === 'Enter' || k === ' ') && onControl) return;
-  if (k === 'Enter') { e.preventDefault(); if (e.repeat) return; if (at.mode === 'home') return $('.btn.big')?.click(); if (at.wf) return judged(D[at.wf]) ? onward() : skipWalk() || stepBy(1); return goHome(); }
+  if (k === 'Enter') { e.preventDefault(); if (e.repeat) return; if (at.mode === 'home') return $('.btn.big')?.click(); if (at.wf) return judged(D[at.wf]) ? (todo(at.wf) ? onward() : reviewScope()) : skipWalk() || stepBy(1); return goHome(); }
   if (k === ' ') { e.preventDefault(); space(); return; }
   if (!keysOn && !(e.metaKey || e.ctrlKey)) return;
-  const map = { 1: () => judge('right'), 2: () => judge('bad_ux'), 3: () => judge('not_real'), u: () => choose('accept'), t: () => choose('retry'), k: () => choose('keep_current'), z: undo, c: () => $('#dock .note input')?.focus(), h: goHome, 0: goHome, m: goMapOr, a: openAdd, e: () => at.wf && openEdit(byId.get(at.wf)), r: () => at.wf && openRace('proposal'), b: () => at.wf && openRace('since'), l: openList, d: () => setDevice(device === 'phone' ? 'desktop' : 'phone'), '?': openKeys, i: () => at.wf && openWhy(byId.get(at.wf)), n: () => hop(1), p: () => hop(at.wf ? -1 : 0), '+': () => { nudge(1.4); }, '=': () => { nudge(1.4); }, '-': () => { nudge(1 / 1.4); } };
+  const map = { v: () => at.wf && markAccurate(at.wf), 1: () => judge('right'), 2: () => judge('bad_ux'), 3: () => judge('not_real'), u: () => choose('accept'), t: () => choose('retry'), k: () => choose('keep_current'), z: undo, c: () => $('#dock .note input')?.focus(), h: goHome, 0: goHome, m: goMapOr, a: openAdd, e: () => at.wf && openEdit(byId.get(at.wf)), r: () => at.wf && openRace('proposal'), b: () => at.wf && openRace('since'), l: openList, d: () => setDevice(device === 'phone' ? 'desktop' : 'phone'), '?': openKeys, i: () => at.wf && openWhy(byId.get(at.wf)), n: () => hop(1), p: () => hop(at.wf ? -1 : 0), '+': () => { nudge(1.4); }, '=': () => { nudge(1.4); }, '-': () => { nudge(1 / 1.4); } };
   if (map[k]) { e.preventDefault(); map[k](); }
 });
 $('#skip').addEventListener('click', e => { e.preventDefault(); openList(); });

@@ -37,8 +37,8 @@ const key = k => h('kbd', { 'aria-hidden': 'true' }, k);
 
 // --- state ----------------------------------------------------------------
 // What the person has done so far: kept in this browser until it is sent.
-const store = `uxmate-${B.base}`;
-const X = { decisions: B.decisions ?? {}, edits: {}, added: [], drafts: {} };
+const store = `uxmate-${B.run}-${B.base}`;
+const X = { decisions: B.decisions ?? {}, edits: {}, added: [], drafts: {}, accurate: {}, comments: {}, ...B.draft?.state };
 try { Object.assign(X, JSON.parse(localStorage.getItem(store)) ?? {}); } catch {}
 const D = X.decisions, drafts = X.drafts;
 const save = () => { try { localStorage.setItem(store, JSON.stringify(X)); } catch {} };
@@ -52,7 +52,7 @@ function seen(s) {
   const friction = s.friction.filter(f => !f.only || f.only === device); if (device === 'desktop') return { ...s, friction };
   return { ...s, screenshot: s.phone?.screenshot, url: s.phone?.url, ms: s.phone?.ms, missed: s.phone ? s.phone.missed : 'No phone screenshot yet', wide: s.phone?.wide, friction: friction.map(f => ({ ...f, box: f.phoneBox })), ...(s.action ? { action: { ...s.action, box: s.action.phoneBox } } : {}) };
 }
-const onlyThere = list => list.reduce((n, w) => n + w.all.reduce((m, s) => m + s.friction.filter(f => f.only && f.only !== 'desktop').length, 0), 0);
+const onlyThere = list => list.reduce((n, w) => n + phoneSteps(w).length, 0);
 const WF = [], byId = new Map();
 function refresh() {
   const edited = w => { const e = X.edits[w.id]; return e ? { ...w, title: e.title?.trim() || w.title, goal: e.goal?.trim() || w.goal, steps: e.steps ? editSteps(w.steps, e.steps.filter(s => s.label.trim())) : w.steps } : w; };

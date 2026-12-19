@@ -28,6 +28,15 @@ Run it again after a release and it remembers your decisions and known issues, s
 4. **You decide.** The board opens in your browser. Click any marker to see what is wrong and the evidence for it, then give each workflow your verdict.
 5. **Test.** Only what you approved is tested. Findings come back as a report you can act on.
 
+## Review workflows and send feedback
+
+Start with **Overview** or **All screens**. Open a workflow to confirm its steps, correct them or exclude it. Rate the experience separately. **View phone issue** takes you to the affected step. You can leave a comment without rating anything.
+
+- **Save comment** stores your comment in the project. **Edit comment** lets you revise it. **Save review** saves the whole board to `.uxmate/review-draft.json`. Run `uxmate review` again to resume the same run and workflow version.
+- Open **Review scope** to check decisions and test counts. **Send feedback to agent** returns all workflows and comments, including text still in the editor, to the process waiting on `uxmate review`. Ask the agent to group requests by workflow, propose changes and reopen the board. Review rounds are recorded in `.uxmate/review-feedback.md` and archived under `.uxmate/runs/<run>/` at finish.
+- **Copy for chat** copies the same summary for you to paste into another chat. Check for private data before sharing. Copying leaves the board open.
+- **Approve and run** authorizes the displayed checks. If every decision is settled and the count is zero, choose **Finalize without testing** to complete the review. Saving, copying and sending feedback never start tests. Accepted proposals go to `.uxmate/ux-backlog.md`. Ask your coding agent separately to implement any changes.
+
 ## Read your results
 
 Open `.uxmate/report.html` after running `uxmate report`. Start with incomplete checks, then filter findings by type or device. Select a finding to inspect the steps, expected and observed behavior, and screenshot evidence. Keyboard users can tab through the findings and dismiss dialogs with Escape.

@@ -28,7 +28,7 @@ export function finish(dir) {
     if (existsSync(join(root, 'shots'))) cpSync(join(root, 'shots'), join(baseline, 'shots'), { recursive: true });
   }
   writeState(dir, 'memory', { ...memory, run: run + 1 });
-  for (const f of ['findings', 'results', 'assignments.json', 'approval.json', 'report.md', 'report.html']) {
+  for (const f of ['findings', 'results', 'assignments.json', 'approval.json', 'review-feedback.md', 'review-draft.json', 'report.md', 'report.html']) {
     if (existsSync(join(root, f))) renameSync(join(root, f), join(archive, f));
   }
   return { run, untested: r.untested.length };

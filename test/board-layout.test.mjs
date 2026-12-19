@@ -176,7 +176,8 @@ test('the list has the problems of both sizes, and a verdict says which size it 
   await page.keyboard.press('Escape'); await page.keyboard.press('d'); await page.locator('html[data-device=phone]').waitFor();
   await page.locator('.place').click(); await page.keyboard.press('2'); await page.keyboard.press('t');
   const sent = page.waitForRequest(r => r.method() === 'POST');
-  await page.getByRole('button', { name: 'Send feedback' }).first().click();
+  await page.locator('#dock').getByRole('button', { name: 'Review scope' }).click();
+  await page.getByRole('button', { name: 'Send feedback to agent' }).first().click();
   assert.equal((await sent).postDataJSON().decisions.w.on, 'phone');
 });
 
@@ -202,3 +203,17 @@ for (const [width, height] of [[390, 844], [600, 941], [761, 900], [920, 900], [
     assert.deepEqual(await sweep(page, `${width}x${height}`), []);
   });
 }
+
+test('desktop review jumps to the affected phone step and preserves the overview and screen map', async t => {
+  const { page } = await open(t, twoSizes(), { width: 1280, height: 900 });
+  await page.locator('.place').click();
+  await page.getByRole('button', { name: 'View phone issue' }).click({ timeout: 4000 });
+  await page.locator('html[data-device=phone]').waitFor({ timeout: 4000 });
+  await page.locator('#labels .notes').getByText('Half the columns are hidden').waitFor({ timeout: 4000 });
+  await page.keyboard.press('m');
+  await page.locator('#dock h2').getByText('All screens').waitFor({ timeout: 4000 });
+  assert.equal(await page.locator('#review-rail').isVisible(), false);
+  await page.keyboard.press('h');
+  await page.locator('.place').waitFor({ timeout: 4000 });
+  assert.equal(await page.locator('#review-rail').isVisible(), false);
+});

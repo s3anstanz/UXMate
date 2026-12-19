@@ -16,7 +16,7 @@ export function assign(dir, target) {
     ...memory.issues.filter(i => i.kind === 'bug' && i.status === 'open' && tested.some(w => w.id === i.workflowId))
       .map(i => ({ id: `${i.id}--recheck`, workflowId: i.workflowId, lens: 'recheck', issueId: i.id })),
     // Nobody can have built an improvement in the run that accepted it.
-    ...memory.improvements.filter(i => i.acceptedRun < memory.run).map(i => ({ id: `${i.workflowId}--verify`, workflowId: i.workflowId, lens: 'verify' })),
+    ...memory.improvements.filter(i => i.acceptedRun < memory.run && workflows.some(w => w.id === i.workflowId && approval.decisions[w.id]?.verdict !== 'not_real')).map(i => ({ id: `${i.workflowId}--verify`, workflowId: i.workflowId, lens: 'verify' })),
   ];
   if (hasState(dir, 'assignments') && (target || readState(dir, 'assignments').target)) {
     throw new Error('Finish the active run before changing its scope.');

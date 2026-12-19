@@ -18,7 +18,7 @@ const compares = is => !!is.w?.proposal && D[is.id]?.verdict === 'bad_ux';
 /** The part of the window that no bar covers. */
 function room() {
   const side = narrow() ? 16 : 32, gap = narrow() ? 14 : 20;
-  return { x: side, y: TOP + gap, w: W - side * 2, h: Math.max(120, H - TOP - DOCK - gap * 2) };
+  return { x: side + railWidth(), y: TOP + gap, w: W - side * 2 - railWidth(), h: Math.max(120, H - TOP - DOCK - gap * 2) };
 }
 
 // How tall a piece of text is at a given width. A hidden twin is measured, once per width.
@@ -201,13 +201,14 @@ function makeLabels() {
 function addTray(is, add) {
   const w = is.w; is.head = h('div', { class: 'head' });
   const el = h('button', { class: 'place', onclick: () => visit(is.id) }, is.head);
+  const phones = phoneSteps(w).length;
   const size = [plural(is.main, 'step'), is.sides && plural(is.sides, 'side path'), troubles(w) && plural(troubles(w), 'rough spot')].filter(Boolean).join(', ');
   is.fill = () => {
     const d = D[is.id], v = d?.verdict, i = improvement(is.id);
     const said = v === 'bad_ux' && d.proposal ? { accept: 'Bad UX, replace it', retry: 'Bad UX, rethink it', keep_current: 'Bad UX, keep for now' }[d.proposal] : w.added ? 'Added by you' : `${SAID[v]}${B.settledBefore?.includes(is.id) ? ', last time' : ''}`;
     const sig = JSON.stringify([v, d?.proposal]); if (is.sig === sig) return; is.sig = sig;
-    is.head.replaceChildren(h('b', {}, w.title), v ? h('span', { class: `said ${v}` }, icon(v), said) : h('span', { class: 'meta' }, size), ...(i ? [h('span', { class: `tag ${i.status}` }, BUILT[i.status])] : changes.has(is.id) ? [h('span', { class: 'tag' }, 'Changed since last run')] : []));
-    el.setAttribute('aria-label', `${w.title}. ${v ? said : 'Needs your call'}. ${size}.`); forget(is.head);
+    is.head.replaceChildren(h('b', {}, w.title), phones ? h('span', { class: 'phone-alert' }, plural(phones, 'phone issue')) : null, v ? h('span', { class: `said ${v}` }, icon(v), said) : h('span', { class: 'meta' }, size), ...(i ? [h('span', { class: `tag ${i.status}` }, BUILT[i.status])] : changes.has(is.id) ? [h('span', { class: 'tag' }, 'Changed since last run')] : []));
+    el.setAttribute('aria-label', `${w.title}. ${v ? said : 'Needs your call'}. ${size}. ${phones ? plural(phones, 'phone issue') : ''}`); forget(is.head);
   };
   is.fill();
   add(el, () => { const o = trayLight() * (1 - is.on); if (o < .02 || !is.tray) return null; el.tabIndex = at.mode === 'home' ? 0 : -1; return { x: sx(is.tray.x), y: sy(is.tray.y), k: cam.s / home.s, w: is.tray.px.w, h: is.tray.px.h, o }; });

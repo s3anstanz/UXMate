@@ -1,5 +1,5 @@
 import { randomBytes } from 'node:crypto';
-import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { basename, join, resolve, sep } from 'node:path';
 import { coverage } from './coverage.mjs';
@@ -13,8 +13,8 @@ export { workflowHash };
 export const LENSES = ['ux', 'happy', 'edge', 'accessibility', 'device'];
 
 /** Will this decision send the workflow to testing? */
-export const isTested = d => d?.verdict === 'right' || (d?.verdict === 'bad_ux' && (d.proposal === 'keep_current' || (d.proposal === 'accept' && d.testCurrent)));
-const isSettled = d => ['right', 'not_real'].includes(d?.verdict) || (d?.verdict === 'bad_ux' && ['accept', 'keep_current'].includes(d.proposal));
+export const isTested = d => d?.accurate !== false && (d?.verdict === 'right' || (d?.verdict === 'bad_ux' && (d.proposal === 'keep_current' || (d.proposal === 'accept' && d.testCurrent))));
+const isSettled = d => d?.verdict === 'not_real' || (d?.accurate !== false && (d?.verdict === 'right' || (d?.verdict === 'bad_ux' && ['accept', 'keep_current'].includes(d.proposal))));
 
 /** Screens grouped by shape, each joined to the screen it was first found from. */
 export function buildMap(exploration, workflows = []) {
@@ -99,6 +99,10 @@ export function submit(dir, { action, decisions = {}, edits = {}, added = [], no
   writeState(dir, 'approval', approval);
   remember(dir, state.workflows, known);
   writeBacklog(dir, state.workflows, known);
+  if (base) {
+    appendFileSync(join(stateDir(dir), 'review-feedback.md'), `## Workflow review · ${approval.status} · ${new Date().toISOString()}\n\n${notes}\n\n`);
+    rmSync(join(stateDir(dir), 'review-draft.json'), { force: true });
+  }
   return approval;
 }
 
@@ -147,12 +151,19 @@ const fromBaseline = s => s.screenshot ? { ...s, screenshot: `baseline/${s.scree
 function boardData(dir) {
   const { workflows } = readState(dir, 'workflows');
   const memory = loadMemory(dir), decisions = carriedDecisions(dir);
+  const draft = hasState(dir, 'review-draft') ? readState(dir, 'review-draft') : null;
   const previous = Object.fromEntries(workflows.filter(w => memory.verdicts[w.id] && !decisions[w.id]).map(w => [w.id, memory.verdicts[w.id]]));
   const last = new Map((hasState(dir, 'baseline/workflows') ? readState(dir, 'baseline/workflows').workflows : []).map(w => [w.id, w]));
   const compare = Object.fromEntries(workflows.filter(w => last.has(w.id)).map(w => [w.id, { ...compareFlows(last.get(w.id), w), steps: last.get(w.id).steps.map(s => ({ ...fromBaseline(s), ...(s.phone ? { phone: fromBaseline(s.phone) } : {}) })) }]));
   const exploration = hasState(dir, 'exploration') ? readState(dir, 'exploration') : null;
   const shape = url => { try { return shapeOf(url); } catch { return null; } };
   return {
+    draft: draft?.base === workflowHash(workflows) && draft.run === memory.run ? draft : null,
+    run: memory.run,
+    priorChecks: memory.improvements.filter(i => i.acceptedRun < memory.run).flatMap(i => {
+      const w = workflows.find(w => w.id === i.workflowId);
+      return w ? [{ id: w.id, unchanged: i.hash === workflowHash([w]) }] : [];
+    }),
     project: basename(resolve(dir)), workflows, decisions, previous, compare, isFirstRun: !last.size,
     settledBefore: Object.keys(decisions).filter(id => memory.verdicts[id].run < memory.run), improvements: memory.improvements, issues: memory.issues.filter(i => i.status === 'open'), base: workflowHash(workflows), runsPerWorkflow: LENSES.length, phone: PHONE,
     map: exploration ? buildMap(exploration, workflows) : null, limitHit: exploration?.limitHit ?? false,
@@ -173,18 +184,30 @@ export async function startReview(dir) {
   writeReviewMarkdown(dir);
   const token = randomBytes(24).toString('base64url');
   const shotFolders = ['shots', join('baseline', 'shots')].map(f => join(resolve(stateDir(dir)), f) + sep);
-  let finish;
+  let finish, submitted = false;
   const done = new Promise(r => { finish = r; });
   const server = createServer(async (req, res) => {
     const send = (status, body, type = 'text/plain; charset=utf-8') => { res.writeHead(status, { 'content-type': type, 'cache-control': 'no-store', 'referrer-policy': 'no-referrer', 'x-content-type-options': 'nosniff' }); res.end(body); };
     try {
       const url = new URL(req.url, 'http://127.0.0.1');
       if (url.searchParams.get('t') !== token || req.headers.host !== `127.0.0.1:${server.address().port}`) return send(403, 'This link is not valid.');
-      if (req.method === 'POST' && url.pathname === '/submit') {
+      if (req.method === 'POST' && ['/submit', '/save'].includes(url.pathname)) {
+        if (submitted) return send(409, 'This review was already sent.');
         let raw = '';
         for await (const chunk of req) { raw += chunk; if (raw.length > 5e6) return send(413, 'Too much data'); }
         let approval;
-        try { approval = submit(dir, JSON.parse(raw)); } catch (e) { return send(409, e.message); }
+        try {
+          const data = JSON.parse(raw);
+          if (submitted || data.base !== workflowHash(readState(dir, 'workflows').workflows) || data.run !== loadMemory(dir).run)
+            return send(409, 'The workflows changed. Reload it to review the current version.');
+          if (url.pathname === '/save') {
+            const savedAt = new Date().toISOString();
+            writeState(dir, 'review-draft', { base: data.base, run: data.run, savedAt, state: data.state });
+            return send(200, JSON.stringify({ savedAt }), 'application/json');
+          }
+          approval = submit(dir, data);
+          submitted = true;
+        } catch (e) { return send(409, e.message); }
         send(200, JSON.stringify({ status: approval.status }), 'application/json');
         return finish(approval);
       }
