@@ -14,28 +14,43 @@ export function report(dir) {
   const { workflows } = readState(dir, 'workflows');
   const findings = listState(dir, 'findings').sort(bySeverity);
   const results = listState(dir, 'results');
-  const confirmed = f => f.reproduction?.reproduced && f.reproduction.by !== f.foundBy;
+  const why = f => {
+    if (!f.reproduction) return 'Nobody has tried to reproduce it';
+    if (!f.reproduction.reproduced) return `Could not be reproduced. ${f.reproduction.notes}`;
+    if (f.reproduction.by.trim() === f.foundBy.trim()) return 'Only its own finder reproduced it';
+    if (!f.evidence.some(e => e.trim())) return 'Missing finding evidence';
+    if (!f.reproduction.notes.trim()) return 'Missing reproduction notes';
+    return '';
+  };
+  const confirmed = f => !why(f);
   const memory = loadMemory(dir);
   const issueOf = f => memory.issues.find(i => i.id === f.issueId);
   const bugs = findings.filter(f => f.kind === 'bug' && confirmed(f) && !issueOf(f));
   const unconfirmed = findings.filter(f => f.kind === 'bug' && !confirmed(f) && issueOf(f)?.status !== 'ignored');
   const ux = findings.filter(f => f.kind === 'ux' && !issueOf(f));
   const seen = i => findings.some(f => f.issueId === i.id && (f.kind === 'ux' || confirmed(f)));
-  const recheck = i => results.find(r => r.assignmentId === `${i.id}--recheck`)?.outcome;
+  const untested = [];
+  const completed = new Map();
+  for (const a of assignments) {
+    const result = results.find(r => r.assignmentId === a.id);
+    if (!result) untested.push({ ...a, reason: 'No result was recorded' });
+    else if (result.outcome === 'blocked') untested.push({ ...a, reason: result.notes.trim() || 'Blocked' });
+    else if (a.lens === 'recheck' && result.outcome === 'passed' && !result.notes.trim()) {
+      untested.push({ ...a, reason: 'Missing recheck observation in notes' });
+    } else completed.set(a.id, result);
+  }
+  const recheck = i => completed.get(`${i.id}--recheck`);
   const ignored = memory.issues.filter(i => i.status === 'ignored' && findings.some(f => f.issueId === i.id));
-  const known = memory.issues.filter(i => i.status !== 'ignored' && (seen(i) || recheck(i) === 'issues')).map(i => ({ ...i, returned: i.status === 'fixed' }));
-  const fixed = memory.issues.filter(i => i.status === 'open' && !seen(i) && recheck(i) === 'passed');
+  const known = memory.issues.filter(i => i.status !== 'ignored' && (seen(i) || recheck(i)?.outcome === 'issues')).map(i => ({ ...i, returned: i.status === 'fixed' }));
+  const fixed = memory.issues.filter(i => i.status === 'open' && !seen(i) && recheck(i)?.outcome === 'passed');
   const improvements = memory.improvements.map(i => {
-    const result = results.find(r => r.assignmentId === `${i.workflowId}--verify` && r.outcome !== 'blocked');
+    const result = completed.get(`${i.workflowId}--verify`);
     return result ? { ...i, status: improvementStatus(i, result), checked: i.checks.map(text => result.checks?.find(c => c.text === text) ?? { text, passed: false, evidence: 'Not checked' }) } : i;
   });
-  const covered = new Set([...findings.map(f => f.assignmentId), ...results.filter(r => r.outcome !== 'blocked').map(r => r.assignmentId)]);
-  const untested = assignments.filter(a => !covered.has(a.id)).map(a => ({ ...a, reason: results.find(r => r.assignmentId === a.id)?.notes || 'No result was recorded' }));
   const out = { bugs, known, fixed, ignored, ux, unconfirmed, untested, improvements };
 
   const name = id => workflows.find(w => w.id === assignments.find(a => a.id === id)?.workflowId)?.title ?? id;
   const nameOf = f => f.assignmentId ? name(f.assignmentId) : workflows.find(w => w.id === f.workflowId)?.title ?? f.workflowId;
-  const why = f => !f.reproduction ? 'Nobody has tried to reproduce it' : f.reproduction.reproduced ? 'Only its own finder reproduced it' : `Could not be reproduced. ${f.reproduction.notes}`;
   const sections = [
     [memory.run > 1 ? 'New bugs' : 'Confirmed bugs', 'Each was reproduced by a second agent.', bugs, () => ''],
     ...(known.length ? [['Still there', 'Known from an earlier run.', known, i => i.returned ? 'Fixed before, now back' : `First seen in run ${i.firstRun}`]] : []),
@@ -45,7 +60,7 @@ export function report(dir) {
   const md = ['# UXMate report', '', `${bugs.length} ${memory.run > 1 ? 'new' : 'confirmed'} bugs, ${known.length ? `${known.length} still there, ` : ''}${fixed.length ? `${fixed.length} fixed, ` : ''}${ux.length} UX findings, ${unconfirmed.length} unconfirmed, ${untested.length} checks not completed.`, ''];
   const lists = [
     ['Improvements you accepted', improvements.flatMap(i => [`${i.title}: ${STATUS[i.status]}`, ...(i.checked ?? []).map(c => `${c.passed ? 'Yes' : 'No'}: ${c.text}. ${c.evidence}`)])],
-    ['Fixed since the last run', fixed.map(i => i.title)], ['Seen but ignored', ignored.map(i => `${i.title}: ${i.reason}`)],
+    ['Fixed since the last run', fixed.map(i => `${i.title}: ${recheck(i).notes}`)], ['Seen but ignored', ignored.map(i => `${i.title}: ${i.reason}`)],
   ].filter(([, items]) => items.length);
   for (const [title, items] of lists) md.push(`## ${title}`, '', ...items.map(i => `- ${i}`), '');
   for (const [title, intro, items, note] of sections) {

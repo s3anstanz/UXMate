@@ -10,7 +10,7 @@ import { flow, proposal, projectWith } from './helpers.mjs';
 
 const d = (verdict, more = {}) => ({ verdict, comment: '', testCurrent: false, ...more });
 const finding = (id, more = {}) => ({ id, assignmentId: 'a--happy', kind: 'bug', title: `Title ${id}`, severity: 'low', steps: ['Open'], expected: 'x', actual: 'y', evidence: [], foundBy: 'qa-1', ...more });
-const confirmed = { reproduction: { by: 'qa-2', reproduced: true, notes: '' } };
+const confirmed = { evidence: ['Screen displayed y'], reproduction: { by: 'qa-2', reproduced: true, notes: 'Saw y after reopening' } };
 
 test('testing is locked until this exact version is approved', () => {
   const dir = projectWith([flow('a')]);
@@ -37,9 +37,12 @@ test('the report separates confirmed, unconfirmed, simulated, and untested', () 
   assign(dir);
   for (const f of [
     finding('low', confirmed), finding('crit', { ...confirmed, severity: 'critical' }), finding('med', { ...confirmed, severity: 'medium' }),
-    finding('self', { reproduction: { by: 'qa-1', reproduced: true, notes: '' } }), finding('nope', { reproduction: { by: 'qa-2', reproduced: false, notes: '' } }), finding('raw'),
+    finding('self', { ...confirmed, reproduction: { ...confirmed.reproduction, by: 'qa-1' } }), finding('nope', { reproduction: { by: 'qa-2', reproduced: false, notes: '' } }), finding('raw'),
     finding('ux', { kind: 'ux', assignmentId: 'a--ux', title: '<b>Got lost</b>' }),
   ]) writeState(dir, `findings/${f.id}`, f);
+  for (const assignmentId of ['a--happy', 'a--ux']) {
+    writeState(dir, `results/${assignmentId}`, { assignmentId, by: 'qa-1', outcome: 'issues', notes: '' });
+  }
   writeState(dir, 'results/a--edge', { assignmentId: 'a--edge', by: 'qa-3', outcome: 'passed', notes: '' });
   const r = report(dir);
   assert.deepEqual(r.bugs.map(f => f.id), ['crit', 'med', 'low']);
@@ -50,4 +53,38 @@ test('the report separates confirmed, unconfirmed, simulated, and untested', () 
   const md = readFileSync(join(dir, '.uxmate', 'report.md'), 'utf8');
   assert.ok(html.includes('Simulated user') && md.includes('Simulated user'));
   assert.ok(!html.includes('<b>Got lost</b>'));
+});
+
+test('confirmation needs evidence and a separate tester observation', () => {
+  const dir = projectWith([flow('a')]);
+  submit(dir, { action: 'approve', decisions: { a: d('right') } });
+  assign(dir);
+  for (const f of [
+    finding('empty', { ...confirmed, evidence: [] }),
+    finding('blank', { ...confirmed, evidence: ['  '] }),
+    finding('silent', { ...confirmed, reproduction: { ...confirmed.reproduction, notes: ' ' } }),
+  ]) writeState(dir, `findings/${f.id}`, f);
+  const r = report(dir);
+  assert.equal(r.bugs.length, 0);
+  assert.equal(r.unconfirmed.length, 3);
+  for (const ext of ['md', 'html']) {
+    const text = readFileSync(join(dir, '.uxmate', 'report.' + ext), 'utf8');
+    assert.match(text, /Missing finding evidence/);
+    assert.match(text, /Missing reproduction notes/);
+  }
+});
+
+test('findings cannot hide blocked or missing results', () => {
+  const dir = projectWith([flow('a')]);
+  submit(dir, { action: 'approve', decisions: { a: d('right') } });
+  assign(dir);
+  writeState(dir, 'findings/partial', finding('partial', confirmed));
+  assert.equal(report(dir).untested.length, 5);
+  writeState(dir, 'results/a--happy', { assignmentId: 'a--happy', by: 'qa-1', outcome: 'blocked', notes: 'Stopped at checkout' });
+  const r = report(dir);
+  assert.equal(r.bugs.length, 1);
+  assert.equal(r.untested.length, 5);
+  for (const ext of ['md', 'html']) {
+    assert.match(readFileSync(join(dir, '.uxmate', 'report.' + ext), 'utf8'), /Stopped at checkout/);
+  }
 });

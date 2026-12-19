@@ -13,7 +13,7 @@ import { hasState, readState, writeState } from '../skills/uxmate/scripts/lib/st
 import { flow, step, proposal, projectWith } from './helpers.mjs';
 
 const d = (verdict, more = {}) => ({ verdict, comment: '', testCurrent: false, ...more });
-const bug = (id, more = {}) => ({ id, assignmentId: 'a--happy', kind: 'bug', title: `Bug ${id}`, severity: 'high', steps: ['Open'], expected: 'x', actual: 'y', evidence: [], foundBy: 'qa-1', reproduction: { by: 'qa-2', reproduced: true, notes: '' }, ...more });
+const bug = (id, more = {}) => ({ id, assignmentId: 'a--happy', kind: 'bug', title: `Bug ${id}`, severity: 'high', steps: ['Open'], expected: 'x', actual: 'y', evidence: ['Screen displayed y'], foundBy: 'qa-1', reproduction: { by: 'qa-2', reproduced: true, notes: 'Saw y after reopening' }, ...more });
 const result = (dir, assignmentId, outcome, more = {}) => writeState(dir, `results/${assignmentId}`, { assignmentId, by: 'qa-3', outcome, notes: '', ...more });
 const checked = { ...proposal, checks: ['Creating a task takes one page', 'A message confirms the save'] };
 
@@ -61,7 +61,7 @@ test('the next report shows what is new, still there, fixed, and ignored', () =>
   ignoreIssue(dir, i3, 'Known browser quirk');
   const jobs = nextRun(dir, {});
   assert.deepEqual(jobs.filter(j => j.lens === 'recheck').map(j => j.issueId), [i1, i2, i4]);
-  result(dir, `${i1}--recheck`, 'passed');
+  result(dir, `${i1}--recheck`, 'passed', { notes: 'Reopened and saw x' });
   result(dir, `${i2}--recheck`, 'issues');
   writeState(dir, 'findings/n1', bug('n1', { title: 'Brand new' }));
   writeState(dir, 'findings/n3', bug('n3', { issueId: i3 }));
@@ -76,7 +76,7 @@ test('the next report shows what is new, still there, fixed, and ignored', () =>
 test('a fixed issue that returns is reported as back', () => {
   const dir = firstRun([flow('a')], { a: d('right') }, [bug('b1')]);
   const [{ id }] = readState(dir, 'memory').issues;
-  nextRun(dir, {}); result(dir, `${id}--recheck`, 'passed'); finish(dir);
+  nextRun(dir, {}); result(dir, `${id}--recheck`, 'passed', { notes: 'Reopened and saw x' }); finish(dir);
   nextRun(dir, {}); writeState(dir, 'findings/x', bug('x', { issueId: id }));
   const r = report(dir);
   assert.deepEqual(r.known.map(i => [i.id, i.returned]), [[id, true]]);
@@ -190,4 +190,17 @@ test('the board says whether an accepted improvement was built', async t => {
   const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, reducedMotion: 'reduce' });
   await page.goto(review.url);
   await page.locator('#labels .place').getByText('Improvement partly built').waitFor();
+});
+
+test('passing a recheck without observations leaves the issue open after finish', () => {
+  const dir = firstRun([flow('a')], { a: d('right') }, [bug('b1')]);
+  const job = nextRun(dir, {}).find(j => j.lens === 'recheck');
+  for (const notes of ['', '   ']) {
+    result(dir, job.id, 'passed', { notes });
+    const r = report(dir);
+    assert.equal(r.fixed.length, 0);
+    assert.match(r.untested.find(a => a.id === job.id).reason, /observation/);
+  }
+  assert.equal(finish(dir).untested, 6);
+  assert.equal(readState(dir, 'memory').issues[0].status, 'open');
 });

@@ -1,6 +1,6 @@
 # Testers
 
-Each assignment has a workflow and a lens. A tester writes `results/<assignment id>.json` every time, and one file in `findings/` for each problem. Save evidence screenshots in `.uxmate/shots/findings/`.
+Each assignment has a workflow and a lens. A tester writes `results/<assignment id>.json` every time, and one file in `findings/` for each problem. Always submit a result even if you filed a finding. If you could not finish, use `blocked` and explain where you stopped in `notes`. Save evidence screenshots in `.uxmate/shots/findings/`.
 
 Start every assignment from a clean session. Use your own browser tool, or write steps and run `uxmate walk`.
 
@@ -16,13 +16,13 @@ Start every assignment from a clean session. Use your own browser tool, or write
 
 **`device`.** Repeat at 375, 768, and 1440 pixels wide, in light and dark. Look for sideways scrolling, covered controls, and targets under 24 pixels.
 
-**`recheck`.** Repeat the steps of the known issue named in `issueId`. `passed` means it is fixed, `issues` means it is still there.
+**`recheck`.** Repeat the steps of the known issue named in `issueId`. Record what you observed in `notes`, such as “Reopened the task and the new notes persisted.” A pass without an observation leaves the issue open. `passed` means it is fixed, `issues` means it is still there.
 
 **`verify`.** An improvement was accepted earlier. Test each of its `checks` from `uxmate memory` in the running app. Copy the text exactly into your result.
 
 ## Reproduce every bug
 
-Give a different tester only the steps and the expected result. Do not share the first tester's explanation. They start clean and fill in `reproduction`. If it fails, they say why in `notes`: tool artifact, environment, or unclear. Many bugs reported by AI testers turn out to be false, so this step is not optional.
+Include at least one concrete observation or screenshot path in the finding’s `evidence`. Give a different tester only the steps and the expected result. Do not share the first tester's explanation. They start clean and fill in `reproduction`, including what they observed in `notes` even on success. If it fails, they say why in `notes`: tool artifact, environment, or unclear. Many bugs reported by AI testers turn out to be false, so this step is not optional.
 
 Try an unreliable result three times. Report it with the count, such as "2 of 3 tries".
 
