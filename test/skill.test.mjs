@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync } from 'node:fs';
+import { cpSync, existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { tempDir } from './helpers.mjs';
@@ -10,7 +10,6 @@ const root = fileURLToPath(new URL('..', import.meta.url));
 const skill = join(root, 'skills', 'uxmate');
 const read = f => readFileSync(join(skill, f), 'utf8');
 const refs = readdirSync(join(skill, 'references'));
-const install = (args, env = {}) => spawnSync(process.execPath, [join(root, 'install.mjs'), ...args], { encoding: 'utf8', env: { ...process.env, ...env } });
 
 test('frontmatter follows the open format', () => {
   const front = /^---\n([\s\S]*?)\n---\n/.exec(read('SKILL.md'))[1];
@@ -35,31 +34,12 @@ test('instructions do not depend on one vendor\'s tools', () => {
   for (const f of ['SKILL.md', ...refs.map(r => `references/${r}`)]) assert.ok(!/mcp__|TodoWrite|AskUserQuestion|subagent_type/.test(read(f)), f);
 });
 
-test('installs for a project, is safe to repeat, and will not overwrite local changes', () => {
-  const dir = tempDir();
-  assert.equal(install(['--project', dir]).status, 0);
-  for (const f of ['.agents', '.claude']) assert.ok(existsSync(join(dir, f, 'skills', 'uxmate', 'scripts', 'uxmate.mjs')));
-  assert.equal(install(['--project', dir]).status, 0);
-  const file = join(dir, '.agents', 'skills', 'uxmate', 'SKILL.md');
-  appendFileSync(file, 'my note');
-  const refused = install(['--project', dir]);
-  assert.equal(refused.status, 1);
-  assert.match(refused.stderr, /--force/);
-  assert.ok(read('SKILL.md') !== readFileSync(file, 'utf8'));
-  assert.equal(install(['--project', dir, '--force']).status, 0);
-  assert.equal(readFileSync(file, 'utf8'), read('SKILL.md'));
-});
-
-test('installs for a user, and the installed copy runs', () => {
-  const home = tempDir();
-  assert.equal(install(['--user'], { HOME: home }).status, 0);
-  const uxmate = join(home, '.claude', 'skills', 'uxmate', 'scripts', 'uxmate.mjs');
-  assert.match(execFileSync(process.execPath, [uxmate, 'help'], { encoding: 'utf8' }), /uxmate review/);
-  assert.equal(install([]).status, 1);
-  assert.equal(install(['--project', join(home, 'nope')]).status, 1);
-  mkdirSync(join(home, 'empty'));
-  const doctor = spawnSync(process.execPath, [uxmate, 'doctor'], { cwd: join(home, 'empty'), encoding: 'utf8' });
-  assert.match(doctor.stderr, /npm install --prefix/);
+test('a copy of the skill folder runs on its own, and says how to add Playwright', () => {
+  const dir = tempDir(), copy = join(dir, 'skill');
+  cpSync(skill, copy, { recursive: true, filter: f => !f.includes('node_modules') });
+  const run = (...args) => spawnSync(process.execPath, [join(copy, 'scripts', 'uxmate.mjs'), ...args], { cwd: dir, encoding: 'utf8' });
+  assert.match(run('help').stdout, /uxmate review/);
+  assert.match(run('doctor').stderr, /npm install --prefix/);
 });
 
 test('the README only mentions commands and files that exist', () => {

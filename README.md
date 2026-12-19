@@ -22,35 +22,19 @@ Run it again later and it remembers your verdicts and known issues, shows before
 
 ## Install
 
-You need Node 20 or newer, and Chrome or Playwright's Chromium.
-
-Paste this into your coding agent:
-
-> Install the uxmate skill from https://github.com/s3anstanz/UXMate for every project on my computer.
-
-Or do it yourself. First get the code:
-
 ```bash
-git clone https://github.com/s3anstanz/UXMate.git && cd UXMate
+npx skills add s3anstanz/UXMate
 ```
 
-Then install it for one project:
+Or paste this into your coding agent:
 
-```bash
-node install.mjs --project /path/to/your/app
-```
+> Install the uxmate skill from https://github.com/s3anstanz/UXMate
 
-Or for every project on your computer:
-
-```bash
-node install.mjs --user
-```
-
-This copies the skill to `.agents/skills` and `.claude/skills`. If Playwright is missing, the first run shows the command that installs it and your agent asks before running it.
+You need Node 22.20 or newer, and Chrome. Your agent sets up the rest the first time you use it, and asks first.
 
 ## Use
 
-Open your app's project in your coding agent and ask:
+Open your app's project in your coding agent and say:
 
 > Use UXMate to audit this app.
 

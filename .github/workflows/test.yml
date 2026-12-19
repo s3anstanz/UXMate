@@ -21,7 +21,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { os: ubuntu-latest, node: 20 } # the oldest version UXMate supports
+          - { os: ubuntu-latest, node: 22 } # the oldest version UXMate supports
           - { os: ubuntu-latest, node: 24 }
           - { os: macos-latest, node: 24 }
     runs-on: ${{ matrix.os }}
@@ -37,7 +37,7 @@ jobs:
       - run: npx playwright install --with-deps chromium
       - run: npm test
 
-  # What a new user does: install the skill into a project, then open and explore an app with it.
+  # What a new user does: install the skill with the README's command, then open and explore an app with it.
   install:
     name: Fresh install
     runs-on: ubuntu-latest
@@ -50,6 +50,8 @@ jobs:
         with:
           node-version: 24
       - run: bash test/fresh-install.sh
+        env:
+          DISABLE_TELEMETRY: 1
 
   # Stops a pull request that adds a package with a known security hole.
   dependencies:
