@@ -114,7 +114,7 @@ npm test
 
 The tests drive a real browser. They include a check that nothing on the board covers, crosses or cuts off anything else, at many window sizes and with deliberately awkward content. Any change to the board has to keep that at zero.
 
-Changes go in through a pull request. The same tests run there on Linux and macOS, along with a check that a fresh install can open and explore an app.
+Changes go in through a pull request. The same tests run there on Linux and macOS, along with a check that a fresh install can open and explore an app. Commit messages and pull request descriptions follow the format in [AGENTS.md](AGENTS.md).
 
 - [How it is designed](docs/design.md)
 - [The skill itself](skills/uxmate/SKILL.md)
