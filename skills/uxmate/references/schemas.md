@@ -1,0 +1,92 @@
+# State files
+
+Everything is in `.uxmate/`. Run `uxmate validate <name>` after writing a file. Ids use letters, numbers, `-`, and `_`. Keep a workflow's id the same from run to run, so its history follows it.
+
+## config.json
+
+```json
+{ "platform": "web", "baseUrl": "http://localhost:3000", "allowedHosts": [], "allowDestructive": false,
+  "maxPages": 100, "maxPerRoute": 3, "maxWorkflows": 20,
+  "login": [
+    { "type": "goto", "url": "/login" },
+    { "type": "fill", "role": "textbox", "name": "Email", "value": "$UXMATE_EMAIL" },
+    { "type": "fill", "role": "textbox", "name": "Password", "value": "$UXMATE_PASSWORD" },
+    { "type": "click", "role": "button", "name": "Sign in" } ] }
+```
+
+`login` is optional and runs before exploring and before each walk. Add `"phone": false` when the app is not meant for phones. Otherwise every page and step is recorded on a desktop and in a phone-size window.
+
+## inventory.json
+
+```json
+{ "items": [ { "id": "task-detail", "kind": "route", "name": "Task detail", "path": "/tasks/:id", "source": "src/routes.ts:14" } ] }
+```
+
+`kind` is `route`, `screen`, `component`, `form`, `role`, or `state`. Give every route a `path`.
+
+## proposals/<researcher>.json
+
+```json
+{ "persona": "code", "workflows": [ ] }
+```
+
+Workflows use the format below. Leave out `foundBy` and use an empty `dissent` list. The judge fills in both.
+
+## workflows.json
+
+```json
+{ "workflows": [ {
+  "id": "create-task", "title": "Create a task", "persona": "New user", "goal": "Write down something to do",
+  "score": 9, "confidence": "high", "foundBy": ["code", "live", "docs"],
+  "evidence": ["Main button on the first screen", "Writes a task (src/tasks.ts:40)"], "dissent": [],
+  "steps": [
+    { "id": "list", "label": "Open the task list", "action": { "type": "goto", "url": "/tasks" },
+      "friction": [], "next": [ { "to": "title", "label": "clicks New task" } ] },
+    { "id": "title", "label": "Start a new task", "action": { "type": "click", "role": "link", "name": "New task" },
+      "friction": [ { "problem": "The field has no label", "why": "Nothing says what to type", "severity": "high",
+        "evidence": "The textbox has no name", "verified": true, "at": { "role": "textbox", "name": "" } } ],
+      "next": [] } ] } ] }
+```
+
+- `action` is what the user does to *arrive* at the step: `goto`, `click`, `fill`, `press`, or `swipe`. Use the exact visible name of the control.
+- `next` lists the ways onward, with the usual one first. Others become side paths.
+- `score` runs from 0 to 10 for importance. `confidence` is the strength of the evidence, not how sure you feel.
+- `at` is optional. It names the control with the problem, so the pin lands on it. It can also be a `heading`, an `alert`, a `dialog`, or plain words: `{ "role": "text", "name": "3 open tasks" }`. When something is missing, point at the closest thing on screen, or leave it out.
+- `only` is optional on friction: `"phone"` or `"desktop"`, when the other size does not have the problem. The board then shows it on the screen it happens on.
+- `phoneFirst` is optional on a step: a list of actions a phone needs before `action`, such as `[{ "type": "click", "role": "button", "name": "Menu" }]`.
+- For a key press, use `{ "type": "press", "value": "Enter" }`. For a control with no name, use its role and `"name": ""`.
+- For `fill`, `name` is the field's label and `value` is what to type. `$NAME` values are read from the environment in workflows too.
+- If you only have the words on a page and not the kind of control, use your best guess and say so in `evidence`. The walk will show whether it was right.
+- Never write `screenshot`, `url`, `ms`, `fields`, `required`, `missed`, `phone`, or any `box` or `phoneBox`. The walk fills them in.
+
+## A proposal, inside a workflow
+
+```json
+"proposal": { "rationale": "Only the title is required, so it fits on one page.",
+  "tradeoffs": ["There is no review page"],
+  "checks": ["Creating a task takes one page", "A message confirms the save"],
+  "steps": [ { "id": "form", "label": "Fill in one short form", "friction": [], "next": [],
+    "wireframe": { "title": "New task", "elements": [
+      { "type": "input", "label": "Title" }, { "type": "button", "label": "Create task", "changed": true } ] } } ] }
+```
+
+Element types are `heading`, `text`, `input`, `button`, `list`, `image`, `nav`, and `message`.
+
+## findings/<id>.json
+
+```json
+{ "id": "blank-title", "assignmentId": "create-task--edge", "kind": "bug", "title": "A title of only spaces is accepted",
+  "severity": "medium", "steps": ["Open /tasks/new", "Type three spaces", "Finish the form"],
+  "expected": "A message asking for a title", "actual": "A blank task appears", "evidence": ["shots/findings/blank-title.png"],
+  "foundBy": "tester-3", "reproduction": { "by": "checker-1", "reproduced": true, "notes": "" } }
+```
+
+`kind` is `bug` or `ux`. Add `issueId` when it matches a known issue in `uxmate memory`. Leave `reproduction` out until a different tester has tried.
+
+## results/<assignment id>.json
+
+```json
+{ "assignmentId": "create-task--happy", "by": "tester-1", "outcome": "passed", "notes": "" }
+```
+
+`outcome` is `passed`, `issues`, or `blocked`. Every assignment needs one. For a `verify` assignment add `"checks": [ { "text": "<copied exactly>", "passed": true, "evidence": "<what you saw>" } ]`.

@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>UXMate</title>
+<link rel="icon" href="data:,">
+<style>/* @include style.css */</style>
+</head>
+<body>
+<a class="skip" href="#list" id="skip">Read everything as a list</a>
+<header id="top"></header>
+<main id="stage" tabindex="-1" aria-label="Workflows">
+  <canvas id="canvas" aria-hidden="true"></canvas>
+  <div id="labels"></div>
+  <div id="race"></div>
+  <div id="float"></div>
+</main>
+<footer id="dock"></footer>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs id="lenses"></defs></svg>
+<div id="gauge" aria-hidden="true"></div>
+<div id="say" class="sr" role="status" aria-live="polite"></div>
+<dialog id="dialog"></dialog>
+<script>/* @include layout.js */</script>
+<script type="module">
+/* @include shared */
+/* @include race.js */
+/* @include base.js */
+/* @include stage.js */
+/* @include app.js */
+</script>
+</body>
+</html>

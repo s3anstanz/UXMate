@@ -1,0 +1,94 @@
+import { mkdirSync, rmSync } from 'node:fs';
+import { join } from 'node:path';
+import { openWeb } from './drivers/web.mjs';
+import { hasState, readState, stateDir, writeState } from './state.mjs';
+import { isAllowed, isRiskyLink } from './safety.mjs';
+
+const ID_PART = /^(\d+|[0-9a-f]{8}-[0-9a-f-]{27}|[0-9a-f]{16,}|\d{4}-\d{2}-\d{2})$/i;
+
+/** Pages that differ only by an id or a query value share a shape. */
+export function shapeOf(url) {
+  const u = new URL(url);
+  const path = u.pathname.split('/').map(p => ID_PART.test(p) ? ':id' : p).join('/');
+  return [path, [...new Set(u.searchParams.keys())].sort().join('&'), u.hash].join('?');
+}
+
+/** Same page, same key. Plain anchors are dropped; "#/route" addresses are kept. */
+export function normalise(url, base) {
+  const u = new URL(url, base);
+  if (!/^#!?\//.test(u.hash)) u.hash = '';
+  if (u.pathname.length > 1) u.pathname = u.pathname.replace(/\/+$/, '') || '/';
+  return u.href;
+}
+
+/** Opens the same pages again at phone size. */
+async function photographOnPhone(dir, config, pages) {
+  const driver = await openWeb(dir, config, { phone: true }), folder = join(stateDir(dir), 'shots', 'pages', 'phone');
+  mkdirSync(folder, { recursive: true });
+  try {
+    await driver.start();
+    for (const action of config.login ?? []) await driver.act(action);
+    for (const p of pages) {
+      const file = p.screenshot.split('/').at(-1);
+      try { await driver.goto(p.url); } catch (e) { p.phone = { missed: e.message }; continue; }
+      await driver.screenshot(join(folder, file));
+      const wide = await driver.wide();
+      p.phone = { screenshot: `shots/pages/phone/${file}`, ...(wide ? { wide } : {}) };
+    }
+  } finally { await driver.close(); }
+}
+
+export async function crawl(dir, config, { seeds = [] } = {}) {
+  const driver = await openWeb(dir, config);
+  const shots = join(stateDir(dir), 'shots', 'pages');
+  const pages = [], skipped = [], seen = new Set(), perShape = new Map();
+  let limitHit = false;
+  const skip = (url, reason) => skipped.push({ url, reason });
+  const queue = [];
+  const offer = (href, text = '', forced = false) => {
+    let url;
+    try { url = normalise(href, config.baseUrl); } catch { return; }
+    if (!/^https?:/.test(url) || seen.has(url)) return;
+    seen.add(url);
+    if (!isAllowed(url, config)) return skip(url, `${new URL(url).host} is not an allowed host`);
+    if (isRiskyLink(url, text)) return skip(url, 'Risky link: it could sign out, delete, or buy something');
+    const shape = shapeOf(url), n = perShape.get(shape) ?? 0;
+    if (!forced && n >= config.maxPerRoute) { limitHit = true; return skip(url, `Limit: already opened ${n} pages like this one`); }
+    perShape.set(shape, n + 1);
+    queue.push(url);
+  };
+
+  try {
+    await driver.start();
+    for (const action of config.login ?? []) await driver.act(action);
+    rmSync(shots, { recursive: true, force: true });
+    mkdirSync(shots, { recursive: true });
+    offer(config.baseUrl, '', true);
+    for (const s of seeds) offer(s, '', true);
+
+    while (queue.length) {
+      const url = queue.shift();
+      if (pages.length >= config.maxPages) { limitHit = true; skip(url, `Limit: ${config.maxPages} pages already opened`); continue; }
+      driver.logs();
+      try { await driver.goto(url); } catch (e) { skip(url, e.message); continue; }
+      const landed = normalise(driver.location(), config.baseUrl);
+      if (landed !== url) {
+        if (pages.some(p => p.url === landed)) continue;
+        seen.add(landed);
+      }
+      const screenshot = `shots/pages/${String(pages.length + 1).padStart(3, '0')}.png`;
+      await driver.screenshot(join(stateDir(dir), screenshot));
+      const tree = await driver.tree();
+      const links = tree.filter(c => c.href).map(c => ({ url: normalise(c.href, config.baseUrl), text: c.name }));
+      pages.push({ url: landed, title: await driver.title(), screenshot, controls: tree.map(({ role, name }) => ({ role, name })), links, ...driver.logs() });
+      for (const l of links) offer(l.url, l.text);
+    }
+  } finally { await driver.close(); }
+
+  if (config.phone !== false && pages.length) await photographOnPhone(dir, config, pages);
+
+  const marks = hasState(dir, 'exploration') ? readState(dir, 'exploration').marks : [];
+  const result = { pages, skipped, limitHit, marks };
+  writeState(dir, 'exploration', result);
+  return result;
+}

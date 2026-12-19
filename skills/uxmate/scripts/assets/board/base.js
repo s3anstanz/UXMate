@@ -1,0 +1,125 @@
+// The board's data, small helpers, and pictures. Shared helpers (editSteps, isTested, isSettled) come from the server.
+const $ = s => document.querySelector(s), root = document.documentElement;
+const token = new URLSearchParams(location.search).get('t');
+const link = path => `/${path.split('/').map(encodeURIComponent).join('/')}?t=${encodeURIComponent(token)}`;
+const B = await fetch(link('data')).then(async r => r.ok ? r.json() : Promise.reject(new Error(await r.text()))).catch(e => {
+  $('#stage').append(Object.assign(document.createElement('p'), { className: 'broken', textContent: `The board could not load. ${e.message}` }));
+  throw e;
+});
+const still = matchMedia('(prefers-reduced-motion: reduce)');
+const plural = (n, one, many = one + 's') => `${n} ${n === 1 ? one : many}`;
+const lerp = (a, b, t) => a + (b - a) * t, clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const dot = s => /[.!?…]$/.test(s.trim()) ? s.trim() : `${s.trim()}.`;
+const centre = b => b && (b.length > 2 ? [b[0] + b[2] / 2, b[1] + b[3] / 2] : b);
+
+// Everything from the audited app goes in as text, never as HTML.
+function h(tag, props = {}, ...kids) {
+  const el = document.createElement(tag);
+  for (const [k, v] of Object.entries(props)) {
+    if (v === undefined || v === false || v === null) continue;
+    if (k.startsWith('on')) el.addEventListener(k.slice(2), v);
+    else if (k === 'value' || k === 'checked') el[k] = v;
+    else el.setAttribute(k, v === true ? '' : v);
+  }
+  el.append(...kids.flat(9).filter(k => k !== null && k !== undefined && k !== false));
+  return el;
+}
+const ICON = {
+  right: 'M4 12.5l5.2 5.2L20 6.5', bad_ux: 'M12 3.5L22 20.5H2L12 3.5M12 10v4.5M12 17.4v.1', not_real: 'M12 3a9 9 0 0 1 4.5 1.2M20 8a9 9 0 0 1 .7 5.5M18 18.600a9 9 0 0 1-5 2.300M8 20a9 9 0 0 1-4-4M3.200 11a9 9 0 0 1 2.800-5.600M9.500 9.500l5 5M14.500 9.500l-5 5',
+  desktop: 'M3 5h18v11H3zM9 20h6M12 16v4', phone: 'M8 3h8a1.500 1.500 0 0 1 1.500 1.500v15a1.500 1.500 0 0 1-1.500 1.500H8a1.500 1.500 0 0 1-1.500-1.500v-15A1.500 1.500 0 0 1 8 3M11 18h2',
+  home: 'M3 8V4h5M21 8V4h-5M3 16v4h5M21 16v4h-5M9 10h6v4H9z', theme: 'M12 3a9 9 0 1 0 0 18zM12 3a9 9 0 0 1 0 18', down: 'M6 9.500l6 6 6-6', prev: 'M15 5l-7 7 7 7', next: 'M9 5l7 7-7 7', play: 'M7 4.500l12 7.500-12 7.500z', pause: 'M8 5v14M16 5v14',
+};
+function icon(name) {
+  const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg'), p = document.createElementNS(s.namespaceURI, 'path');
+  s.setAttribute('class', 'i'); s.setAttribute('viewBox', '0 0 24 24'); s.setAttribute('aria-hidden', 'true'); p.setAttribute('d', ICON[name]); s.append(p); return s;
+}
+const key = k => h('kbd', { 'aria-hidden': 'true' }, k);
+
+// --- state ----------------------------------------------------------------
+// What the person has done so far: kept in this browser until it is sent.
+const store = `uxmate-${B.base}`;
+const X = { decisions: B.decisions ?? {}, edits: {}, added: [], drafts: {} };
+try { Object.assign(X, JSON.parse(localStorage.getItem(store)) ?? {}); } catch {}
+const D = X.decisions, drafts = X.drafts;
+const save = () => { try { localStorage.setItem(store, JSON.stringify(X)); } catch {} };
+// Desktop or phone: which size of screen the whole board is showing.
+const hasPhone = B.workflows.some(w => w.steps.some(s => s.phone)) || !!B.map?.nodes.some(n => n.phone);
+let device = 'desktop'; try { if (hasPhone && localStorage.getItem('uxmate-device') === 'phone') device = 'phone'; } catch {}
+root.dataset.device = device;
+/** A step as it looks at the current size. Problems that only the other size has are left out. */
+function seen(s) {
+  if (!hasPhone) return s;
+  const friction = s.friction.filter(f => !f.only || f.only === device); if (device === 'desktop') return { ...s, friction };
+  return { ...s, screenshot: s.phone?.screenshot, url: s.phone?.url, ms: s.phone?.ms, missed: s.phone ? s.phone.missed : 'No phone screenshot yet', wide: s.phone?.wide, friction: friction.map(f => ({ ...f, box: f.phoneBox })), ...(s.action ? { action: { ...s.action, box: s.action.phoneBox } } : {}) };
+}
+const onlyThere = list => list.reduce((n, w) => n + w.all.reduce((m, s) => m + s.friction.filter(f => f.only && f.only !== 'desktop').length, 0), 0);
+const WF = [], byId = new Map();
+function refresh() {
+  const edited = w => { const e = X.edits[w.id]; return e ? { ...w, title: e.title?.trim() || w.title, goal: e.goal?.trim() || w.goal, steps: e.steps ? editSteps(w.steps, e.steps.filter(s => s.label.trim())) : w.steps } : w; };
+  const added = X.added.map(a => ({ id: a.id, title: a.title, goal: a.goal || a.title, persona: 'Added by you', score: -1, confidence: 'high', evidence: ['You added this'], dissent: [], added: true, steps: editSteps([], a.steps.filter(s => s.trim()).map(label => ({ label }))) }));
+  const sized = w => ({ ...w, all: w.steps, steps: w.steps.map(seen) });
+  WF.splice(0, Infinity, ...B.workflows.map(edited).sort((a, b) => (b.score ?? 0) - (a.score ?? 0)), ...added);
+  WF.forEach((w, i) => { WF[i] = sized(w); });
+  byId.clear(); WF.forEach(w => byId.set(w.id, w)); added.forEach(w => { D[w.id] = { verdict: 'right', comment: '', testCurrent: false }; });
+}
+refresh();
+const SAID = { right: 'Seems right', bad_ux: 'Bad UX', not_real: 'Not a real workflow' };
+const at = { mode: 'home', wf: null, key: null, note: 0, walking: false, paused: false, ring: 1, hurt: null, pointer: null, lit: null, done: null, problem: '' };
+const past = [], walked = new Set();
+const settled = isSettled, tested = isTested;
+const judged = d => settled(d) || d?.proposal === 'retry';
+const todo = from => { const i = WF.findIndex(w => w.id === from); return WF.slice(i + 1).concat(WF.slice(0, i + 1)).find(w => w.id !== from && !judged(D[w.id])) ?? null; };
+const troubles = w => w.steps.reduce((n, s) => n + s.friction.length, 0);
+let keysOn = true;
+
+const pages = B.map?.nodes ?? [], cover = { reached: [], blocked: [], unreached: [], undocumented: [], ...B.coverage }, gapsIn = () => [...cover.blocked, ...cover.unreached];
+const ends = pages.map(n => /( [·|–—-] [^·|–—]+)$/.exec(n.title)?.[1]).filter(Boolean);
+const tail = ends.length > 1 && new Set(ends).size === 1 ? ends[0] : '';
+const pageTitle = n => tail && n.title.endsWith(tail) ? n.title.slice(0, -tail.length) : n.title;
+const pageShot = n => device === 'phone' ? n.phone?.screenshot : n.screenshot;
+
+// --- pictures, with smaller copies so far views stay sharp and cheap --------
+const pics = new Map(), ROUND = .022;
+function rounded(img, w, ht) { const c = document.createElement('canvas'); c.width = w; c.height = ht; const g = c.getContext('2d'); g.beginPath(); g.roundRect(0, 0, w, ht, Math.max(w, ht) * ROUND); g.clip(); g.drawImage(img, 0, 0); return c; }
+function loadPic(src) {
+  if (!src || pics.has(src)) return pics.get(src)?.ready;
+  const img = new Image(), p = { w: 1024, h: 700, mips: [] };
+  pics.set(src, p);
+  return p.ready = new Promise(done => {
+    img.onload = () => {
+      p.w = img.naturalWidth; p.h = img.naturalHeight; p.mips = [rounded(img, p.w, p.h)];
+      let last = p.mips[0], w = p.w, ht = p.h;
+      while (w > 90) { w = Math.round(w / 2); ht = Math.round(ht / 2); const c = document.createElement('canvas'); c.width = w; c.height = ht; const g = c.getContext('2d'); g.imageSmoothingQuality = 'high'; g.drawImage(last, 0, 0, w, ht); p.mips.push(c); last = c; }
+      done();
+    };
+    img.onerror = done; img.src = link(src);
+  });
+}
+// A step with no screenshot takes the shape of the others.
+let usual = 1024 / 700;
+function findUsual() { const srcs = [...WF.flatMap(w => w.steps.map(s => s.screenshot)), ...pages.map(pageShot)], p = srcs.map(s => pics.get(s)).find(p => p?.mips.length); usual = p ? p.w / p.h : device === 'phone' ? B.phone.width / B.phone.height : 1024 / 700; }
+const sources = () => [...WF.flatMap(w => w.steps.map(s => s.screenshot)), ...pages.map(pageShot), ...Object.values(B.compare ?? {}).flatMap(c => c.steps.map(s => seen(s).screenshot))].filter(Boolean);
+const aspectOf = src => { const p = pics.get(src); return p?.mips.length ? p.w / p.h : usual; };
+
+// --- since the last run ------------------------------------------------------
+const CHANGE = { added: 'New step', changed: 'Changed', moved: 'Moved', looks: 'Looks different' };
+const changes = new Map();
+const sample = src => { const p = pics.get(src); if (!p?.mips.length) return null; const c = document.createElement('canvas'); c.width = 64; c.height = 44; const g = c.getContext('2d', { willReadFrequently: true }); g.drawImage(p.mips.at(-1), 0, 0, 64, 44); return g.getImageData(0, 0, 64, 44).data; };
+function looksDifferent(a, b) {
+  const x = sample(a), y = sample(b); if (!x || !y) return false;
+  let n = 0; for (let i = 0; i < x.length; i += 4) if (Math.abs(x[i] - y[i]) + Math.abs(x[i + 1] - y[i + 1]) + Math.abs(x[i + 2] - y[i + 2]) > 60) n++;
+  return n > x.length / 4 * .01;
+}
+function findChanges() {
+  changes.clear();
+  for (const w of B.workflows) {
+    const c = B.compare?.[w.id]; if (!c) continue;
+    const before = c.steps.map(seen), old = new Map(before.map(s => [s.id, s])), steps = {};
+    for (const s of w.steps) { const k = c.now[s.id]; steps[s.id] = k !== 'same' ? k : looksDifferent(old.get(c.matches[s.id])?.screenshot, seen(s).screenshot) ? 'looks' : null; }
+    const gone = before.filter(s => c.before[s.id]), n = k => Object.values(steps).filter(v => v === k).length;
+    const words = [n('added') && `${plural(n('added'), 'step')} added`, gone.length && `${n('added') ? gone.length : plural(gone.length, 'step')} removed`, n('changed') && `${n('changed')} changed`, n('moved') && `${n('moved')} moved`, n('looks') && `${n('looks')} ${n('looks') === 1 ? 'looks' : 'look'} different`].filter(Boolean);
+    if (words.length) changes.set(w.id, { steps, gone, old: before, text: `Since the last run: ${words.join(', ')}` });
+  }
+}
+const BUILT = { accepted: 'Improvement not checked yet', built: 'Improvement built', partly_built: 'Improvement partly built', not_built: 'Improvement not built yet', regressed: 'Improvement undone since' };
+const improvement = id => B.improvements?.find(i => i.workflowId === id);

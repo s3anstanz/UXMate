@@ -1,0 +1,18 @@
+{
+  "note": "Answer key. Never copy this file into an app being audited.",
+  "bugs": [
+    { "id": "lost-edit", "page": "/tasks/:id", "lens": "happy", "what": "Edited notes are not saved, though the title is" },
+    { "id": "blank-title", "page": "/tasks/new", "lens": "edge", "what": "A title of only spaces is accepted" },
+    { "id": "double-submit", "page": "/tasks/new/review", "lens": "edge", "what": "Clicking Create twice quickly makes two tasks" },
+    { "id": "wrong-count", "page": "/tasks", "lens": "happy", "what": "The open-task count includes finished tasks" },
+    { "id": "unlabeled-search", "page": "/tasks", "lens": "accessibility", "what": "The search box has no label" },
+    { "id": "keyboard-trap", "page": "/tasks", "lens": "accessibility", "what": "The Shortcuts dialog cannot be closed by keyboard" },
+    { "id": "mobile-overflow", "page": "/settings", "lens": "device", "what": "Settings overflow sideways on a phone" },
+    { "id": "calendar-error", "page": "/calendar", "lens": "happy", "what": "The calendar throws a script error" }
+  ],
+  "ux": [
+    { "id": "long-create", "page": "/tasks/new", "what": "Creating a task takes three pages for one required field" },
+    { "id": "silent-save", "page": "/tasks/:id", "what": "Nothing confirms that a save worked" },
+    { "id": "vague-error", "page": "/login", "what": "A failed sign-in only says 'Error 1'" }
+  ]
+}

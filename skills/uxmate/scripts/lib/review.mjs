@@ -1,0 +1,205 @@
+import { randomBytes } from 'node:crypto';
+import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { createServer } from 'node:http';
+import { basename, join, resolve, sep } from 'node:path';
+import { coverage } from './coverage.mjs';
+import { shapeOf } from './crawl.mjs';
+import { PHONE } from './drivers/web.mjs';
+import { compareFlows } from './compare.mjs';
+import { carriedDecisions, loadMemory, remember } from './memory.mjs';
+import { hasState, readState, stateDir, workflowHash, writeState } from './state.mjs';
+
+export { workflowHash };
+export const LENSES = ['ux', 'happy', 'edge', 'accessibility', 'device'];
+
+/** Will this decision send the workflow to testing? */
+export const isTested = d => d?.verdict === 'right' || (d?.verdict === 'bad_ux' && (d.proposal === 'keep_current' || (d.proposal === 'accept' && d.testCurrent)));
+const isSettled = d => ['right', 'not_real'].includes(d?.verdict) || (d?.verdict === 'bad_ux' && ['accept', 'keep_current'].includes(d.proposal));
+
+/** Screens grouped by shape, each joined to the screen it was first found from. */
+export function buildMap(exploration, workflows = []) {
+  const nodes = new Map(), byUrl = new Map();
+  for (const p of exploration.pages) {
+    const id = shapeOf(p.url);
+    byUrl.set(p.url, id);
+    if (nodes.has(id)) nodes.get(id).count++;
+    else nodes.set(id, { id, title: p.title || p.url, url: p.url, screenshot: p.screenshot, phone: p.phone, depth: 0, count: 1, parent: null });
+  }
+  const first = exploration.pages[0] && byUrl.get(exploration.pages[0].url);
+  const placed = new Set(first ? [first] : []);
+  for (const queue = [...placed]; queue.length;) {
+    const id = queue.shift();
+    for (const p of exploration.pages.filter(p => byUrl.get(p.url) === id)) for (const l of p.links) {
+      const to = byUrl.get(l.url);
+      if (!to || placed.has(to)) continue;
+      placed.add(to);
+      Object.assign(nodes.get(to), { parent: id, depth: nodes.get(id).depth + 1 });
+      queue.push(to);
+    }
+  }
+  for (const n of nodes.values()) if (!placed.has(n.id)) Object.assign(n, { unlinked: true, depth: 1 });
+  for (const w of workflows) for (const s of w.steps) {
+    const id = s.url && shapeOf(s.url);
+    if (id && nodes.has(id) && !nodes.get(id).phone?.screenshot && s.phone?.screenshot) nodes.get(id).phone = s.phone;
+    if (!id || nodes.has(id)) continue;
+    const before = w.steps.find(x => x.url && x.next.some(n => n.to === s.id));
+    const parent = before ? nodes.get(shapeOf(before.url)) : undefined;
+    nodes.set(id, { id, title: s.label, url: s.url, screenshot: s.screenshot ?? '', phone: s.phone, depth: parent ? parent.depth + 1 : 1, count: 1, parent: parent?.id ?? null });
+  }
+  return { nodes: [...nodes.values()] };
+}
+
+// Also runs inside the board page, so it must not use anything from this file.
+function editSteps(steps, wanted) {
+  const keep = new Set(wanted.map(w => w.id));
+  const old = new Map(steps.map(s => [s.id, s]));
+  const onward = (next, trail = []) => next.flatMap(n => keep.has(n.to) ? [n]
+    : trail.includes(n.to) ? [] : onward(old.get(n.to)?.next ?? [], [...trail, n.to]).map(m => ({ to: m.to, label: n.label })));
+  const out = wanted.filter(w => old.has(w.id)).map(w => ({ ...old.get(w.id), label: w.label, next: onward(old.get(w.id).next) }));
+  for (const w of wanted.filter(w => !old.has(w.id))) {
+    const ids = new Set(out.map(s => s.id));
+    let n = out.length + 1;
+    while (ids.has(`step-${n}`)) n++;
+    const last = out.findLast(s => !s.next.length);
+    if (last) last.next = [{ to: `step-${n}`, label: '' }];
+    out.push({ id: `step-${n}`, label: w.label, friction: [], next: [] });
+  }
+  return out;
+}
+
+const slug = s => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40) || 'workflow';
+
+/** Records a person's reactions. `base` guards against answering an out-of-date board. */
+export function submit(dir, { action, decisions = {}, edits = {}, added = [], notes = '', base }) {
+  const state = readState(dir, 'workflows');
+  if (base && base !== workflowHash(state.workflows)) throw new Error('The workflows changed after this board was opened. Reload it to see the latest version.');
+  for (const w of state.workflows) {
+    const e = edits[w.id];
+    if (!e) continue;
+    if (e.title?.trim()) w.title = e.title.trim();
+    if (e.goal?.trim()) w.goal = e.goal.trim();
+    if (e.steps) w.steps = editSteps(w.steps, e.steps.filter(s => s.label?.trim()));
+  }
+  for (const a of added) {
+    let id = slug(a.title), n = 2;
+    while (state.workflows.some(w => w.id === id)) id = `${slug(a.title)}-${n++}`;
+    state.workflows.push({ id, title: a.title, goal: a.goal || a.title, persona: a.persona || 'Added by reviewer', score: 10, confidence: 'high', evidence: ['Added by the reviewer'], dissent: [], steps: editSteps([], a.steps.filter(s => s.trim()).map(label => ({ label }))) });
+    decisions[id] = { verdict: 'right', comment: '', testCurrent: false };
+  }
+  const known = Object.fromEntries(Object.entries(decisions).filter(([id]) => state.workflows.some(w => w.id === id)));
+  for (const w of state.workflows) if (known[w.id]?.proposal === 'accept' && !w.proposal) throw new Error(`"${w.title}" has no proposal to accept`);
+  if (action === 'approve') {
+    const open = state.workflows.filter(w => !isSettled(known[w.id]));
+    if (open.length) throw new Error(`Still needs a decision: ${open.map(w => w.title).join(', ')}`);
+  }
+  const approval = {
+    status: action === 'approve' ? 'approved' : 'changes_requested', hash: workflowHash(state.workflows), notes, decisions: known,
+  };
+  writeState(dir, 'workflows', state);
+  writeState(dir, 'approval', approval);
+  remember(dir, state.workflows, known);
+  writeBacklog(dir, state.workflows, known);
+  return approval;
+}
+
+const numbered = steps => steps.map((s, i) => `${i + 1}. ${s.label}`).join('\n');
+function writeBacklog(dir, workflows, decisions) {
+  const accepted = workflows.filter(w => decisions[w.id]?.proposal === 'accept');
+  const file = join(stateDir(dir), 'ux-backlog.md');
+  if (!accepted.length) return rmSync(file, { force: true });
+  writeFileSync(file, `# UX backlog\n\nImprovements accepted on the workflow board, ready to build.\n\n${accepted.map(w => `## ${w.title}
+
+**Goal:** ${w.goal}
+
+**What bothered the reviewer:** ${decisions[w.id].comment || 'No comment left'}
+
+**Why this change:** ${w.proposal.rationale}
+
+### Now
+
+${numbered(w.steps)}
+
+### Proposed
+
+${numbered(w.proposal.steps)}
+
+### Trade-offs
+
+${w.proposal.tradeoffs.map(t => `- ${t}`).join('\n') || '- None noted'}
+`).join('\n')}`);
+}
+
+export function writeReviewMarkdown(dir) {
+  const { workflows } = readState(dir, 'workflows');
+  writeFileSync(join(stateDir(dir), 'review.md'), `# Workflows to review\n\n${workflows.map(w => `## ${w.title} (\`${w.id}\`)
+
+${w.persona}: ${w.goal}
+
+${w.steps.map((s, i) => `${i + 1}. ${s.label}${s.friction.map(f => `\n   - Friction (${f.severity}${f.only ? `, ${f.only} only` : ''}): ${f.problem}. ${f.why}`).join('')}`).join('\n')}
+${w.proposal ? `\n**Proposed:** ${w.proposal.rationale}\n\n${numbered(w.proposal.steps)}\n` : ''}`).join('\n')}`);
+}
+
+export const walkedUrls = workflows => workflows.flatMap(w => w.steps.map(s => s.url).filter(Boolean));
+
+const fromBaseline = s => s.screenshot ? { ...s, screenshot: `baseline/${s.screenshot}` } : s;
+
+/** What the board shows. Verdicts carry over only while a workflow is unchanged. */
+function boardData(dir) {
+  const { workflows } = readState(dir, 'workflows');
+  const memory = loadMemory(dir), decisions = carriedDecisions(dir);
+  const previous = Object.fromEntries(workflows.filter(w => memory.verdicts[w.id] && !decisions[w.id]).map(w => [w.id, memory.verdicts[w.id]]));
+  const last = new Map((hasState(dir, 'baseline/workflows') ? readState(dir, 'baseline/workflows').workflows : []).map(w => [w.id, w]));
+  const compare = Object.fromEntries(workflows.filter(w => last.has(w.id)).map(w => [w.id, { ...compareFlows(last.get(w.id), w), steps: last.get(w.id).steps.map(s => ({ ...fromBaseline(s), ...(s.phone ? { phone: fromBaseline(s.phone) } : {}) })) }]));
+  const exploration = hasState(dir, 'exploration') ? readState(dir, 'exploration') : null;
+  const shape = url => { try { return shapeOf(url); } catch { return null; } };
+  return {
+    project: basename(resolve(dir)), workflows, decisions, previous, compare, isFirstRun: !last.size,
+    settledBefore: Object.keys(decisions).filter(id => memory.verdicts[id].run < memory.run), improvements: memory.improvements, issues: memory.issues.filter(i => i.status === 'open'), base: workflowHash(workflows), runsPerWorkflow: LENSES.length, phone: PHONE,
+    map: exploration ? buildMap(exploration, workflows) : null, limitHit: exploration?.limitHit ?? false,
+    paths: Object.fromEntries(workflows.map(w => [w.id, [...new Set(w.steps.map(s => s.url && shape(s.url)).filter(Boolean))]])),
+    coverage: exploration && hasState(dir, 'inventory') ? coverage(readState(dir, 'inventory'), exploration, walkedUrls(workflows)) : null,
+  };
+}
+
+/** The whole board as one page, so it needs nothing from the network. */
+function boardPage() {
+  const read = name => readFileSync(new URL(`../assets/board/${name}`, import.meta.url), 'utf8');
+  const shared = `${editSteps}\n${isTested.toString().replace(/^/, 'const isTested = ')};\n${isSettled.toString().replace(/^/, 'const isSettled = ')};`;
+  return read('index.html').replace(/\/\* @include (\S+) \*\//g, (_, name) => name === 'shared' ? shared : read(name));
+}
+
+export async function startReview(dir) {
+  boardData(dir); // fail early, before opening a page
+  writeReviewMarkdown(dir);
+  const token = randomBytes(24).toString('base64url');
+  const shotFolders = ['shots', join('baseline', 'shots')].map(f => join(resolve(stateDir(dir)), f) + sep);
+  let finish;
+  const done = new Promise(r => { finish = r; });
+  const server = createServer(async (req, res) => {
+    const send = (status, body, type = 'text/plain; charset=utf-8') => { res.writeHead(status, { 'content-type': type, 'cache-control': 'no-store', 'referrer-policy': 'no-referrer', 'x-content-type-options': 'nosniff' }); res.end(body); };
+    try {
+      const url = new URL(req.url, 'http://127.0.0.1');
+      if (url.searchParams.get('t') !== token || req.headers.host !== `127.0.0.1:${server.address().port}`) return send(403, 'This link is not valid.');
+      if (req.method === 'POST' && url.pathname === '/submit') {
+        let raw = '';
+        for await (const chunk of req) { raw += chunk; if (raw.length > 5e6) return send(413, 'Too much data'); }
+        let approval;
+        try { approval = submit(dir, JSON.parse(raw)); } catch (e) { return send(409, e.message); }
+        send(200, JSON.stringify({ status: approval.status }), 'application/json');
+        return finish(approval);
+      }
+      if (url.pathname === '/') return send(200, boardPage(), 'text/html; charset=utf-8');
+      if (url.pathname === '/data') return send(200, JSON.stringify(boardData(dir)), 'application/json');
+      if (/^\/(baseline\/)?shots\//.test(url.pathname)) {
+        const file = resolve(stateDir(dir), '.' + decodeURIComponent(url.pathname));
+        if (shotFolders.some(f => file.startsWith(f)) && file.endsWith('.png') && existsSync(file)) return send(200, readFileSync(file), 'image/png');
+      }
+      send(404, 'Not found');
+    } catch (e) { send(500, e.message); }
+  });
+  await new Promise((r, j) => { server.once('error', j); server.listen(0, '127.0.0.1', r); });
+  return {
+    url: `http://127.0.0.1:${server.address().port}/?t=${token}`, done,
+    close: () => new Promise(r => { server.close(r); server.closeIdleConnections(); setTimeout(() => server.closeAllConnections(), 300).unref(); }),
+  };
+}

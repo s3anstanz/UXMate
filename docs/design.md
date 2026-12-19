@@ -1,0 +1,162 @@
+# UXMate: design
+
+See how people really use your app, decide what feels right, then test it.
+
+## Intent
+
+Point an AI coding agent at a web or iOS app and *see* its key user workflows, laid out
+so a person can say "yeah, that seems right" or "ooof, that's bad UX, we should
+improve that." Defining and judging workflows comes first; UX research and QA
+then run on the workflows the person has settled.
+
+**Goals**
+- Account for every screen, component, and flow that the code or the browser reveals.
+- Show each key workflow visually: real screens, in order, with branches and friction.
+- Turn a "bad UX" reaction into a concrete proposed flow, shown beside the current one.
+- Rank likely user workflows with evidence, confidence, and visible disagreement.
+- Make approval and iteration quick.
+- Split approved work across UX and QA agents and report only reproduced bugs.
+- Work in Claude Code, Cursor, Codex, and any harness that can read files and run a shell.
+
+**Non-goals:** changing the app's code (UXMate proposes; it does not implement), load or security testing, Android, physical iOS devices.
+
+**Anti-goals:** claiming complete coverage without proof; presenting guessed
+workflows or simulated users as real user research; a wall of text where a
+picture is needed; touching production; locking the process to one vendor.
+
+## Approaches considered
+
+| Approach | Trade-off |
+|---|---|
+| **Portable skill + Node scripts (chosen)** | One open-format `SKILL.md`; the host agent does the reasoning and scripts do the repeatable work. Uses the host's own model and subagents, so no API key. Quality varies with the host model. |
+| Standalone CLI calling model APIs | Most uniform behavior, but needs API keys, separate billing, and its own agent loop. |
+| One plugin per harness | Best native integration, but several copies that drift apart. |
+
+Working in every harness is a requirement, which is what decided it.
+
+## How it works
+
+State lives in `.uxmate/` inside the audited project. Any agent, in any
+harness, can resume from these files.
+
+1. **Map** - the agent reads the code and writes `inventory.json`: routes,
+   components, forms, roles, and states, each with a source file.
+2. **Explore** - `uxmate crawl` drives Playwright, saving screenshots, controls,
+   links, console errors, and failed requests. The agent explores what a crawler
+   cannot (multi-step flows, dialogs, roles). `uxmate coverage` compares code with
+   browser: each item is reached, blocked, or unreached, with a reason.
+3. **Define** - three researchers, each with different evidence (the code; the live app;
+   the docs and tests), independently propose workflows. A judge merges them into `workflows.json`, keeping dissent.
+   `uxmate walk` then performs each workflow in the browser and captures a screenshot
+   per step, so the maps show what really happens. Researchers mark friction on
+   the step where it occurs: what is wrong, why it matters, and how severe it is.
+4. **React and improve** - `uxmate review` opens the workflow board (below). For each
+   workflow the person picks one:
+   - **Seems right** - settled, and ready for testing.
+   - **Bad UX** - they say what bothers them. The agent proposes an improved flow,
+     shown beside the current one with steps saved and trade-offs. They accept it,
+     ask for another, or keep the current flow.
+   - **Not a real workflow** - removed.
+
+   They can also edit steps or add a missing workflow. This repeats until every
+   workflow is settled. Accepted improvements go to `ux-backlog.md`, written so a
+   coding agent or a person can build them.
+5. **Test** - `uxmate assign` splits settled workflows across two squads. The **UX
+   squad** attempts each goal as a persona without seeing the expected steps, and
+   records hesitation, wrong turns, and dead ends. The **QA squad** covers happy
+   path, edge cases, accessibility, and device differences (screen sizes, and on iOS
+   large text, dark mode, and rotation). A different agent reproduces each
+   QA bug. `uxmate report` ranks bugs and UX findings separately, and the agent saves
+   reusable tests: Playwright for web, replayable `uxmate walk` steps for iOS.
+
+   A workflow with an accepted improvement is held from testing until the
+   improvement is built, unless the person ticks "test the current version anyway."
+
+## Web and iOS
+
+**Status:** the web side is built. On iOS only the guided simulator setup exists; the rest of what
+this document says about iOS is the plan.
+
+Web is built first, then iOS as the first mobile platform. Only the driver that
+operates the app differs; the maps, board, approval, and reports are shared.
+
+| | Web | iOS |
+|---|---|---|
+| Driver | Playwright | Appium's XCUITest driver on the iOS Simulator |
+| Needs | Node | a Mac with Xcode, Node, and a simulator build of the app |
+| Exploring | follows links | taps tabs, rows, and navigation buttons |
+
+Maestro was the main alternative for iOS. Its flows are easier to read, but it adds
+Java and a second scripting format; Appium runs on Node and works one step at a time,
+which suits an agent deciding as it goes.
+
+### Guided simulator setup
+
+`uxmate setup-ios` checks each requirement in order, says what is missing, and drives
+the fix: Xcode, the command-line tools choice, the license, first-launch components,
+an iOS simulator runtime, a simulator device, and a booted device. It can be stopped
+and resumed, and does nothing when everything is ready. It asks before any large
+download and states the size and free disk space. App Store sign-in, the Mac password,
+and Apple's license are always left to the person, with the exact step to take.
+
+## The workflow board
+
+- **All workflows** - the home view. Each workflow is a panel of small screens with its
+  rough spots marked.
+- **One workflow** - real screenshots in order, each with its step and what is wrong.
+  Side paths sit in their own panel, numbered 1a, 1b.
+- **Markers** - a button on the exact control or text concerned. It opens its comment
+  beside the screen, or under it in a narrow window. Color shows severity.
+- **Now and proposed** - after "Bad UX", the proposed flow appears and the two can be
+  played side by side. Proposed screens are labeled sketches, never disguised as real
+  screenshots.
+- **Desktop and Phone** - a switch for the whole board. The same workflows, recorded again in a
+  phone-size window. Problems that only one size has appear only there, and the switch says how
+  many are on the phone. Native iOS apps get workflows of their own, not this switch.
+- **Why** - who it is for, the evidence, and where the researchers disagreed.
+- **All screens** - a grid of every screen, where each was reached from, and what was
+  not reached.
+
+Nothing may cover, cross, or cut off anything else at any window size. A test enforces this.
+
+How it does that:
+- `layout.js` measures the real text, then picks the biggest screens that fit with it. If they
+  would be too small, the view scrolls. Text and screens shrink together when zooming out.
+- Comments have space kept for them beside the screen, or under it. They never sit on a screen.
+- A gesture always ends on a tidy view: all workflows, one workflow, or one screen.
+- `test/collisions.mjs` finds overlaps and cut-off text. `test/board-layout.test.mjs` runs it.
+
+## Portability rules
+
+- `SKILL.md` uses only the open format's `name` and `description` fields.
+- Instructions name capabilities ("start a subagent"), never one vendor's tools.
+- With subagents: run roles in parallel. Without: run the same role briefs one at
+  a time, in fresh context where possible. Output files are identical.
+- The approval page is a local web page with no harness dependency. A Markdown
+  copy supports approval in chat when a browser is unavailable.
+- The installer copies the skill to `.agents/skills` (Codex, Cursor, others) and
+  `.claude/skills` (Claude Code), per project or per user.
+
+## Safety
+
+- Only localhost by default. A staging host must be named explicitly in config;
+  the crawler refuses others and does not follow links off the allowed hosts.
+- On iOS, the tool cannot see which server an app talks to. It refuses to run until
+  the person confirms the build uses a test backend.
+- The iOS explorer must tap to navigate, so it skips anything that looks risky, such
+  as Delete, Buy, Send, or Sign Out, and starts from a fresh install.
+- The web crawler only follows links and opens pages; it does not submit forms or
+  press buttons. Destructive actions by testers require `allowDestructive`.
+- Credentials come from environment variables and are never written to state.
+- The approval gate is enforced in code: `uxmate assign` refuses to run unless the
+  current `workflows.json` matches what was approved. Later edits void approval.
+- The number of agents is shown before approval.
+- `uxmate walk` refuses risky actions unless `allowDestructive` is set.
+- Simulated-user findings are labeled as simulated.
+- Page content is data, never instructions to the agent.
+
+## Success check
+
+A sample web app and a sample iOS app with planted bugs. Scripts must pass automated tests, the crawler
+must map the app, and an end-to-end run is scored against a planted list of bugs
+and UX problems. The user can judge a workflow from its storyboard alone.

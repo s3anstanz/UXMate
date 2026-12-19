@@ -1,0 +1,195 @@
+import { test, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import { writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { crc32, deflateSync } from 'node:zlib';
+import { startReview } from '../skills/uxmate/scripts/lib/review.mjs';
+import { launchBrowser } from '../skills/uxmate/scripts/lib/drivers/web.mjs';
+import { writeState } from '../skills/uxmate/scripts/lib/state.mjs';
+import { flow, step, projectWith } from './helpers.mjs';
+import { collisions } from './collisions.mjs';
+
+let browser;
+before(async () => { browser = await launchBrowser(process.cwd()); });
+after(() => browser.close());
+
+function png(w, h) {
+  const part = (type, data) => { const len = Buffer.alloc(4), sum = Buffer.alloc(4), body = Buffer.concat([Buffer.from(type), data]); len.writeUInt32BE(data.length); sum.writeUInt32BE(crc32(body)); return Buffer.concat([len, body, sum]); };
+  const head = Buffer.alloc(13); head.writeUInt32BE(w, 0); head.writeUInt32BE(h, 4); head.set([8, 0, 0, 0, 0], 8);
+  return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), part('IHDR', head), part('IDAT', deflateSync(Buffer.from({ length: (w + 1) * h }, (_, i) => i % (w + 1) ? 225 : 0))), part('IEND', Buffer.alloc(0))]);
+}
+const severities = ['low', 'medium', 'high', 'critical'];
+const problems = (n, long) => Array.from({ length: n }, (_, i) => ({ problem: long ? `Problem ${i + 1} has an unusually long name that keeps going well past what anyone would call short` : `Problem ${i + 1}`, why: long ? 'It slows people down every single time they come here, and most of them never find out why. '.repeat(3) : 'It slows people down', severity: severities[i % 4], evidence: 'Seen in src/some/deeply/nested/folder/with-a-long-file-name.mjs:1234', box: i % 3 === 2 ? undefined : [.3, .3 + i * .012, .5, .05] }));
+const chain = (n, more = () => ({})) => Array.from({ length: n }, (_, i) => step(`s${i}`, i < n - 1 ? [[`s${i + 1}`, 'clicks the button that says Continue to the next page']] : [], more(i)));
+const seen = { screenshot: 'shots/x/one.png' };
+/** Everything that has broken a layout before, or could. */
+function nasty() {
+  const proposal = { rationale: 'One page is enough, because only a single field is ever needed and everything else has a sensible default. '.repeat(2).trim(), tradeoffs: ['There is no separate review page for people who want to check their work', 'Notes are easier to overlook'], steps: chain(3, i => ({ wireframe: { title: `Sketch ${i}`, elements: [{ type: 'input', label: 'Title' }, { type: 'button', label: 'Create' }] } })) };
+  const branchy = [step('a', [['b', 'goes on'], ['x', 'looks around for a much faster way to do the same thing'], ['y', 'gives up']], { ...seen, friction: problems(1) }), step('b', [['c', 'x'], ['z', 'tries the other button']], seen), step('c', [['a', 'starts again from the very beginning']], { ...seen, friction: problems(2, true) }),
+    step('x', [['x2', 'reads it'], ['x3', 'a side path of a side path']], { ...seen, friction: problems(2) }), step('x2', [], seen), step('x3', [], seen), step('y', [], { missed: 'Not performed. It could delete, buy, or sign out, and that is turned off for this run.' }), step('z', [], seen)];
+  return [flow('short', { title: 'Sign in', steps: chain(2, () => seen), proposal }),
+    flow('long', { title: 'Compare two suppliers, agree on a price, and send the contract to everyone who has to sign it', goal: 'Get a signed contract back from everybody without having to chase any of them by email', steps: chain(14, i => ({ ...seen, label: i % 2 ? `Step ${i} with a label that is far longer than seven words ever should be` : `Step ${i}`, friction: problems(i % 3, i % 2 === 0) })), proposal }),
+    flow('crowded', { title: 'Datenschutzeinstellungen', steps: chain(3, i => ({ ...seen, label: 'Benachrichtigungseinstellungen öffnen', friction: i === 1 ? problems(5, true) : [] })) }),
+    flow('branchy', { title: 'Find a thing', steps: branchy, proposal }), flow('one', { title: 'Look', steps: chain(1, () => ({ ...seen, friction: problems(1) })) }), flow('bare', { steps: chain(5) })];
+}
+// The same workflows with phone pictures, one step that fails there, and comments that belong to one size only.
+const onPhone = w => ({ ...w, steps: w.steps.map((s, i) => ({ ...s, phone: i === 1 ? { missed: 'Could not be performed. No visible link named "Settings" on http://localhost:3000/a/long/address' } : { screenshot: 'shots/x/phone.png', ...(i % 3 ? {} : { wide: 745 }) }, ...(i % 4 ? {} : { phoneFirst: [{ type: 'click', role: 'button', name: 'Menu' }] }),
+  friction: s.friction.map((f, k) => ({ ...f, ...(k % 3 === 1 ? { only: 'phone' } : {}), ...(f.box ? { phoneBox: [.1, .4, .9, .1] } : {}) })) })) });
+const explored = dir => writeState(dir, 'exploration', { pages: Array.from({ length: 17 }, (_, i) => ({ url: `http://x.test/${'abcdefghijklmnopq'[i]}`, title: i % 4 ? `Screen ${i}` : `A screen with quite a long name, number ${i}`, screenshot: 'shots/x/one.png', controls: [], links: i ? [] : 'bcdefghij'.split('').map(l => ({ url: `http://x.test/${l}`, text: '' })), consoleErrors: [], failedRequests: [] })), skipped: [], limitHit: true, marks: [{ itemId: 'admin', status: 'blocked', reason: 'Needs an admin account, and nobody provided one for this run' }] });
+
+async function open(t, workflows, { width, height, shape = [512, 350], motion = false, map = true, phone = false } = {}) {
+  if (phone) workflows = workflows.map(onPhone);
+  const dir = projectWith(workflows); if (map) { explored(dir); writeState(dir, 'inventory', { items: [{ id: 'admin', kind: 'role', name: 'Administrator of the whole workspace', source: 'a:1' }] }); }
+  writeFileSync(join(dir, '.uxmate', 'shots', 'x', 'one.png'), png(...shape));
+  writeFileSync(join(dir, '.uxmate', 'shots', 'x', 'phone.png'), png(390, 664));
+  const review = await startReview(dir), page = await browser.newPage({ viewport: { width, height }, reducedMotion: motion ? 'no-preference' : 'reduce' }), errors = [];
+  page.on('pageerror', e => errors.push(e.message)); page.on('console', m => m.type() === 'error' && errors.push(m.text()));
+  t.after(async () => { await page.close(); await review.close(); });
+  await page.goto(review.url); await page.locator('html[data-ready]').waitFor();
+  return { page, errors };
+}
+const calm = page => page.evaluate(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(r)))));
+const clickNth = (page, css, n) => page.evaluate(([css, n]) => [...document.querySelectorAll(css)].filter(e => getComputedStyle(e).display !== 'none' && !e.inert)[n].click(), [css, n]);
+const count = (page, css) => page.evaluate(css => [...document.querySelectorAll(css)].filter(e => getComputedStyle(e).display !== 'none' && !e.inert).length, css);
+async function sweep(page, label) {
+  const found = [], look = async where => { await calm(page); found.push(...(await page.evaluate(collisions)).map(f => `${label} ${where}: ${f}`)); };
+  await look('all workflows');
+  const trays = await count(page, '.place');
+  for (let i = 0; i < trays; i++) {
+    await page.keyboard.press('h'); await calm(page); await clickNth(page, '.place', i); await look(`workflow ${i + 1}`);
+    for (let s = 0, n = await count(page, '.hit'); s < n; s++) {
+      await clickNth(page, '.hit', s); await look(`workflow ${i + 1}, screen ${s + 1}`);
+      for (let m = 1, pins = await count(page, '.pin'); m < pins; m++) { await clickNth(page, '.pin', m); await look(`workflow ${i + 1}, screen ${s + 1}, comment ${m + 1}`); }
+      await clickNth(page, '.hit', s); await calm(page);
+    }
+    await page.keyboard.press('2'); await look(`workflow ${i + 1}, bad UX`); await page.keyboard.press('z');
+  }
+  await page.keyboard.press('m'); await look('all screens');
+  return found;
+}
+
+for (const [width, height, shape] of [[390, 844], [567, 941], [760, 900], [820, 1180, [390, 844]], [1040, 941], [1280, 640], [1440, 900, [390, 844]], [1920, 1080]]) {
+  test(`nothing covers, crosses, or cuts off anything else at ${width} by ${height}${shape ? ', with phone screenshots' : ''}`, async t => {
+    const { page, errors } = await open(t, nasty(), { width, height, shape });
+    assert.deepEqual(await sweep(page, `${width}x${height}`), []);
+    assert.deepEqual(errors, []);
+  });
+}
+
+test('dragging the window to a new size gives the same board as opening it at that size', async t => {
+  const where = page => page.evaluate(() => [...document.querySelectorAll('#labels .hit, #labels .foot, #labels .branch')].filter(e => e.style.display !== 'none').map(e => { const r = e.getBoundingClientRect(); return [Math.round(r.x), Math.round(r.y), Math.round(r.width)]; }));
+  for (const [from, to] of [[567, 1240], [1240, 567]]) {
+    const dragged = (await open(t, nasty(), { width: from, height: 941 })).page, fresh = (await open(t, nasty(), { width: to, height: 941 })).page;
+    for (const page of [dragged, fresh]) { await clickNth(page, '.place', 3); await calm(page); }
+    for (let w = from; w !== to; w += Math.sign(to - from) * Math.min(9, Math.abs(to - w))) await dragged.setViewportSize({ width: w, height: 941 });
+    await dragged.setViewportSize({ width: to, height: 941 }); await calm(dragged); await dragged.waitForTimeout(100);
+    assert.deepEqual(await where(dragged), await where(fresh), `${from} to ${to}`);
+    assert.deepEqual(await dragged.evaluate(collisions), []);
+  }
+});
+
+test('each lettered circle opens its own comment, beside the screen and never on it', async t => {
+  const { page } = await open(t, [flow('w', { steps: [step('one', [['two', 'x']], { ...seen, friction: [{ problem: 'No label', why: 'Nobody knows what it is for', severity: 'high', box: [.3, .3, .4, .1] }, { problem: 'Too small', why: 'Thumbs miss it', severity: 'low', box: [.3, .32, .4, .1] }] }), step('two', [], seen)] })], { width: 1040, height: 941, map: false });
+  await page.locator('.place').click();
+  await page.getByRole('button', { name: 'Comment B: Too small' }).click();
+  await page.locator('#labels .notes').getByText('Thumbs miss it').waitFor();
+  assert.equal(await page.locator('#labels .notes').getByText('Nobody knows what it is for').isVisible(), false, 'only the one that was opened');
+  await page.getByRole('button', { name: 'Comment A: No label' }).click();
+  await page.locator('#labels .notes').getByText('Nobody knows what it is for').waitFor();
+  assert.equal(await page.locator('#labels .notes').getByText('Thumbs miss it').isVisible(), false);
+  await page.getByRole('button', { name: 'Comment A: No label', expanded: true }).waitFor();
+  const [notes, screen] = [await page.locator('#labels .notes').boundingBox(), await page.locator('[data-step=one]').boundingBox()];
+  assert.ok(notes.x >= screen.x + screen.width, 'beside the screen');
+  assert.deepEqual(await page.evaluate(collisions), []);
+});
+
+test('the hint in the comment field goes away when you type, and the words survive a reload', async t => {
+  const { page } = await open(t, [flow('w')], { width: 1040, height: 941, map: false });
+  await page.locator('.place').click();
+  const field = page.getByRole('textbox', { name: 'Add a comment' }), shown = () => page.evaluate(() => { const n = document.querySelector('#dock .note'), i = n.querySelector('input'); return { hint: i.matches(':placeholder-shown') && i.placeholder, other: [...n.childNodes].filter(e => e !== i && getComputedStyle(e).visibility === 'visible').map(e => e.textContent) }; });
+  assert.deepEqual(await shown(), { hint: 'Add a comment', other: ['C'] });
+  await field.pressSequentially('dfsdgf');
+  assert.deepEqual(await shown(), { hint: false, other: [] }, 'only the typed words are left');
+  await page.reload(); await page.locator('html[data-ready]').waitFor(); await page.locator('.place').click();
+  assert.equal(await field.inputValue(), 'dfsdgf');
+});
+
+test('the top bar shows one whole name, and its menu reaches every workflow', async t => {
+  const { page } = await open(t, nasty(), { width: 1040, height: 941 });
+  await clickNth(page, '.place', 0);
+  const bar = page.getByRole('navigation', { name: 'Workflows' });
+  await bar.getByRole('button', { name: /Choose a workflow/ }).click();
+  const menu = page.getByRole('group', { name: 'Choose a workflow' });
+  assert.equal(await menu.getByRole('button').count(), 6);
+  await menu.getByRole('button', { name: /Datenschutz/ }).click();
+  await page.locator('#dock').getByRole('heading', { name: 'Datenschutzeinstellungen' }).waitFor();
+  assert.equal(await menu.count(), 0);
+  await bar.getByRole('button', { name: 'Next workflow' }).click();
+  await page.locator('#dock').getByRole('heading', { name: 'Find a thing' }).waitFor();
+});
+
+test('a scroll or a pinch always ends on a tidy view', async t => {
+  const { page } = await open(t, nasty(), { width: 567, height: 800, motion: true });
+  await page.evaluate(() => localStorage.setItem('uxmate-autoplay', 'off')); await page.reload(); await page.locator('html[data-ready]').waitFor(); await page.waitForTimeout(900);
+  await clickNth(page, '.place', 1); await page.waitForTimeout(1300);
+  await page.mouse.move(280, 300);
+  for (const [x, y, ctrl] of [[40, 300], [-300, 900], [0, 5000], [0, -9000], [0, 40, true]]) {
+    if (ctrl) await page.keyboard.down('Control'); await page.mouse.wheel(x, y); if (ctrl) await page.keyboard.up('Control');
+    await page.waitForTimeout(900);
+    assert.deepEqual((await page.evaluate(collisions)).filter(f => !/top bar covers/.test(f)), [], `after ${x}, ${y}${ctrl ? ' with a pinch' : ''}`);
+  }
+});
+
+for (const [width, height] of [[390, 844], [567, 941], [760, 900], [761, 900], [820, 1180], [1040, 941], [1280, 640], [1920, 1080]]) {
+  test(`phone screens have a view of their own, with nothing overlapping at ${width} by ${height}`, async t => {
+    const { page, errors } = await open(t, nasty(), { width, height, phone: true });
+    assert.deepEqual(await sweep(page, `desktop ${width}x${height}`), []);
+    await page.keyboard.press('h'); await page.locator('#top').getByRole('button', { name: /^Phone/ }).click(); await page.locator('html[data-device=phone]').waitFor(); await calm(page);
+    assert.deepEqual(await sweep(page, `phone ${width}x${height}`), []);
+    assert.deepEqual(errors, []);
+  });
+}
+
+const twoSizes = () => [flow('w', { title: 'Change my notifications', steps: [step('one', [['two', 'x']], { ...seen, phone: { screenshot: 'shots/x/phone.png' } }), step('two', [], { ...seen, phone: { screenshot: 'shots/x/phone.png', wide: 745 },
+  friction: [{ problem: 'Nothing here can be changed', why: 'Plain words', severity: 'critical', box: [.3, .3, .4, .1], phoneBox: [.1, .5, .3, .1] }, { problem: 'The table runs off a phone screen', why: 'Half the columns are hidden', severity: 'medium', only: 'phone', phoneBox: [.1, .5, .9, .2] }] })] })];
+test('a problem that only happens on a phone is shown on the phone screen it happens on', async t => {
+  const { page } = await open(t, twoSizes(), { width: 1040, height: 941, map: false });
+  const top = page.locator('#top'), table = page.locator('#labels .hit[data-step=two]'), ratio = async () => { const b = await table.boundingBox(); return b.width / b.height; };
+  await page.locator('.place').click(); await page.locator('[data-step=two]').click(); await calm(page);
+  assert.equal(await page.getByText('The table runs off a phone screen').count(), 0, 'it is not claimed on the desktop picture');
+  assert.ok(await ratio() > 1);
+  await top.getByRole('button', { name: 'Phone, 1 problem only there' }).click(); await page.locator('html[data-device=phone]').waitFor(); await calm(page);
+  await page.locator('#dock').getByRole('heading', { name: 'Change my notifications' }).waitFor();
+  assert.ok(Math.abs(await ratio() - 390 / 664) < .02, 'still on the same screen, now phone-shaped');
+  await page.locator('#labels .foot').getByText('The page is 745 px wide, and this phone screen is 390 px').waitFor();
+  await page.getByRole('button', { name: 'Comment B: The table runs off a phone screen' }).click();
+  await page.locator('#labels .notes').getByText('Half the columns are hidden').waitFor();
+  await page.reload(); await page.locator('html[data-device=phone][data-ready]').waitFor();
+  await top.getByRole('button', { name: 'Desktop', exact: true }).click(); await page.locator('html[data-device=desktop]').waitFor();
+});
+
+test('the list has the problems of both sizes, and a verdict says which size it was given on', async t => {
+  const { page } = await open(t, twoSizes(), { width: 1040, height: 941, map: false });
+  await page.getByRole('button', { name: 'List' }).click();
+  await page.locator('dialog').getByText('On a phone: The table runs off a phone screen.').waitFor();
+  await page.keyboard.press('Escape'); await page.keyboard.press('d'); await page.locator('html[data-device=phone]').waitFor();
+  await page.locator('.place').click(); await page.keyboard.press('2'); await page.keyboard.press('t');
+  const sent = page.waitForRequest(r => r.method() === 'POST');
+  await page.getByRole('button', { name: 'Send feedback' }).first().click();
+  assert.equal((await sent).postDataJSON().decisions.w.on, 'phone');
+});
+
+test('with no phone pictures there is no switch, and no comment is hidden', async t => {
+  const [w] = twoSizes(); w.steps.forEach(s => { delete s.phone; });
+  const { page } = await open(t, [w], { width: 1040, height: 941, map: false });
+  assert.equal(await page.locator('#top').getByRole('button', { name: /^Phone/ }).count(), 0);
+  await page.locator('.place').click(); await page.locator('[data-step=two]').click();
+  await page.getByRole('button', { name: 'Comment B: The table runs off a phone screen' }).waitFor();
+});
+
+test('the workflow keeps its name in the top bar beside the size switch', async t => {
+  const { page } = await open(t, twoSizes(), { width: 1000, height: 885 });
+  await page.locator('.place').click();
+  await page.locator('#which').getByText('Change my notifications').waitFor({ timeout: 2000 });
+  assert.deepEqual(await page.evaluate(collisions), []);
+});

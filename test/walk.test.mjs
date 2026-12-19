@@ -1,0 +1,228 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { createServer } from 'node:http';
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
+import { join } from 'node:path';
+import { startSampleApp } from '../sample-app/server.mjs';
+import { walk } from '../skills/uxmate/scripts/lib/walk.mjs';
+import { readState, workflowHash, writeState } from '../skills/uxmate/scripts/lib/state.mjs';
+import { tempProject } from './helpers.mjs';
+
+const step = (id, label, action, next = []) => ({ id, label, ...(action ? { action } : {}), friction: [], next: next.map(to => ({ to, label: 'go' })) });
+const flow = (id, steps) => ({ id, title: id, persona: 'New user', goal: 'g', score: 5, confidence: 'high', evidence: [], dissent: [], steps });
+async function setup(t, steps, extra) {
+  const app = await startSampleApp(0);
+  t.after(() => app.close());
+  const dir = tempProject(app.url, extra);
+  writeState(dir, 'workflows', { workflows: [flow('w', steps)] });
+  return { app, dir, saved: () => readState(dir, 'workflows').workflows[0].steps };
+}
+
+test('walks sign-in and create, one screenshot per step, without storing the password', async t => {
+  process.env.UXMATE_PASSWORD = 'sample-only-pw';
+  const { dir, saved } = await setup(t, [
+    step('open', 'Open sign in', { type: 'goto', url: '/login' }, ['email']),
+    step('email', 'Enter email', { type: 'fill', name: 'Email', value: 'demo@example.test' }, ['pw']),
+    step('pw', 'Enter password', { type: 'fill', name: 'Password', value: '$UXMATE_PASSWORD' }, ['in']),
+    step('in', 'Sign in', { type: 'click', role: 'button', name: 'Sign in' }, ['new']),
+    step('new', 'Start a task', { type: 'click', role: 'link', name: 'New task' }, ['title']),
+    step('title', 'Name it', { type: 'fill', name: 'Title', value: 'Buy milk' }),
+  ]);
+  const r = await walk(dir, 'w');
+  assert.deepEqual(r.steps.map(s => s.ok), Array(6).fill(true));
+  for (const s of saved()) {
+    assert.equal(s.screenshot, `shots/w/${s.id}.png`);
+    assert.ok(statSync(join(dir, '.uxmate', s.screenshot)).size > 1000);
+  }
+  for (const f of readdirSync(join(dir, '.uxmate')).filter(f => f.endsWith('.json'))) {
+    assert.ok(!readFileSync(join(dir, '.uxmate', f), 'utf8').includes('sample-only-pw'), f);
+  }
+});
+
+test('walks each branch from the start', async t => {
+  const { dir, app } = await setup(t, [
+    step('home', 'Open tasks', { type: 'goto', url: '/tasks' }, ['a', 'b']),
+    step('a', 'Open a task', { type: 'click', role: 'link', name: 'Book dentist' }),
+    step('b', 'Start a new one', { type: 'click', role: 'link', name: 'New task' }),
+  ]);
+  const r = await walk(dir, 'w', { screens: ['desktop'] });
+  assert.deepEqual(r.steps.map(s => [s.id, s.ok]), [['home', true], ['a', true], ['b', true]]);
+  assert.match(r.steps[1].url, /tasks\/1$/);
+  assert.match(r.steps[2].url, /tasks\/new$/);
+  assert.equal(app.requests.filter(q => q.url === '/tasks').length, 2);
+});
+
+test('a loop back to an earlier step does not walk forever', async t => {
+  const { dir } = await setup(t, [step('x', 'Tasks', { type: 'goto', url: '/tasks' }, ['y']), step('y', 'Settings', { type: 'goto', url: '/settings' }, ['x'])]);
+  assert.deepEqual((await walk(dir, 'w')).steps.map(s => s.ok), [true, true]);
+});
+
+test('a missing button fails its step, names the button, and keeps earlier screenshots', async t => {
+  const { dir, saved } = await setup(t, [
+    step('home', 'Open tasks', { type: 'goto', url: '/tasks' }, ['bad']),
+    step('bad', 'Export', { type: 'click', role: 'button', name: 'Export' }, ['after']),
+    step('after', 'Never reached'),
+  ]);
+  const [home, bad, after] = (await walk(dir, 'w')).steps;
+  assert.ok(home.ok && !bad.ok && !after.ok);
+  assert.match(bad.error, /Export/);
+  assert.match(after.error, /not reached/i);
+  assert.ok(existsSync(join(dir, '.uxmate', saved()[0].screenshot)));
+  assert.equal(saved()[2].screenshot, undefined);
+});
+
+test('a pin can point at a heading, a message, or plain words, not only at controls', async t => {
+  const bad = (problem, at) => ({ problem, why: 'w', severity: 'low', at });
+  const { dir, saved } = await setup(t, [
+    { ...step('home', 'Open tasks', { type: 'goto', url: '/tasks' }), friction: [bad('count', { role: 'text', name: '3 open tasks' }), bad('title', { role: 'heading', name: 'Tasks' }), bad('gone', { role: 'text', name: 'Not on this page' })] },
+  ]);
+  await walk(dir, 'w');
+  const [count, title, gone] = saved()[0].friction;
+  assert.ok(count.box?.[2] > 0 && title.box?.[2] > 0);
+  assert.ok(count.box[1] > title.box[1], 'the count sits below the heading');
+  assert.equal(gone.box, undefined);
+});
+
+test('a key press that opens a slow page is seen on the new page, not the old one', async t => {
+  const { createServer } = await import('node:http');
+  const server = createServer((q, r) => setTimeout(() => { r.setHeader('content-type', 'text/html'); r.end(`<title>t</title><h1>${q.url.includes('q=') ? 'Results' : 'Home'}</h1><form action="/find"><input name="q" aria-label="Find"></form>`); }, q.url.includes('q=') ? 400 : 0));
+  await new Promise(r => server.listen(0, '127.0.0.1', r));
+  t.after(() => { server.close(); server.closeAllConnections(); });
+  const dir = tempProject(`http://127.0.0.1:${server.address().port}`);
+  writeState(dir, 'workflows', { workflows: [flow('w', [step('home', 'Open', { type: 'goto', url: '/' }, ['type']), step('type', 'Type', { type: 'fill', name: 'Find', value: 'milk' }, ['go']),
+    { ...step('go', 'Search', { type: 'press', value: 'Enter' }), friction: [{ problem: 'p', why: 'w', severity: 'low', at: { role: 'heading', name: 'Results' } }] }])] });
+  const r = await walk(dir, 'w');
+  assert.deepEqual(r.steps.map(s => s.error), [undefined, undefined, undefined]);
+  const go = readState(dir, 'workflows').workflows[0].steps[2];
+  assert.match(go.url, /find\?q=milk/);
+  assert.ok(go.friction[0].box, 'the results heading was found');
+  assert.ok(go.ms >= 350, `the wait is counted: ${go.ms}`);
+});
+
+test('a step that was not performed says why in plain words, and forgets it once it works', async t => {
+  const { dir, saved } = await setup(t, [step('open', 'Open task', { type: 'goto', url: '/tasks/1' }, ['del']), step('del', 'Delete', { type: 'click', role: 'link', name: 'Delete task' }, ['after']), step('after', 'See the list')]);
+  const before = workflowHash(readState(dir, 'workflows').workflows);
+  await walk(dir, 'w');
+  assert.equal(saved()[0].missed, undefined);
+  assert.match(saved()[1].missed, /turned off for this run/);
+  assert.match(saved()[2].missed, /earlier step/);
+  assert.equal(workflowHash(readState(dir, 'workflows').workflows), before);
+  writeState(dir, 'config', { ...readState(dir, 'config'), allowDestructive: true });
+  await walk(dir, 'w');
+  assert.equal(saved()[1].missed, undefined);
+});
+
+test('refuses a delete unless allowed', async t => {
+  const steps = [step('open', 'Open task', { type: 'goto', url: '/tasks/1' }, ['del']), step('del', 'Delete', { type: 'click', role: 'link', name: 'Delete task' })];
+  const no = await setup(t, steps);
+  assert.match((await walk(no.dir, 'w')).steps[1].error, /allowDestructive/);
+  assert.ok(!no.app.requests.some(r => r.url.includes('delete')));
+  const yes = await setup(t, steps, { allowDestructive: true });
+  assert.equal((await walk(yes.dir, 'w')).steps[1].ok, true);
+  const direct = await setup(t, [step('del', 'Delete', { type: 'goto', url: '/tasks/1/delete' })]);
+  assert.match((await walk(direct.dir, 'w')).steps[0].error, /allowDestructive/);
+});
+
+test('an unknown workflow lists the ones that exist', async t => {
+  const { dir } = await setup(t, [step('home', 'Open')]);
+  await assert.rejects(walk(dir, 'zzz'), /No workflow "zzz".*\bw\b/s);
+});
+
+test('a walk measures fields and places friction on the real control', async t => {
+  const steps = [step('new', 'New task', { type: 'goto', url: '/tasks/new' })];
+  steps[0].friction = [{ problem: 'p', why: 'w', severity: 'low', at: { name: 'Next' } }, { problem: 'q', why: 'w', severity: 'low', at: { name: 'Nowhere' } }];
+  const { dir, saved } = await setup(t, steps);
+  await walk(dir, 'w');
+  const [s] = saved();
+  assert.deepEqual([s.fields, s.required], [1, 1]);
+  assert.ok(s.ms > 0);
+  assert.match(s.url, /tasks\/new$/);
+  const [x, y, w, h] = s.friction[0].box;
+  assert.ok(x > 0 && y > 0 && w > 0 && h > 0 && x + w < 1 && y + h < 1);
+  assert.equal(s.friction[1].box, undefined);
+});
+
+test('step time is the app\'s, not the time spent waiting for quiet', async t => {
+  const { dir, saved } = await setup(t, [
+    step('fast', 'Tasks', { type: 'goto', url: '/tasks' }, ['r']), step('r', 'Review', { type: 'goto', url: '/tasks/new/review?title=x' }, ['slow']),
+    step('slow', 'Create', { type: 'click', role: 'button', name: 'Create task' }),
+  ]);
+  // A busy computer can only add time, so one clean run in three is proof enough.
+  const runs = [];
+  for (let i = 0; i < 3; i++) {
+    await walk(dir, 'w', { screens: ['desktop'] });
+    const [fast, , slow] = saved();
+    runs.push([fast.ms, slow.ms]);
+    if (fast.ms < 450 && slow.ms >= 450 && slow.ms < 950) return;
+  }
+  assert.fail(`the quick page should take under 450 ms and the slow one 450 to 950, but took ${JSON.stringify(runs)}`);
+});
+
+test('a walk records where each click and field was on the screen before it', async t => {
+  const { dir, saved } = await setup(t, [
+    step('home', 'Open tasks', { type: 'goto', url: '/tasks' }, ['new']),
+    step('new', 'New task', { type: 'click', role: 'link', name: 'New task' }, ['title']),
+    step('title', 'Title', { type: 'fill', name: 'Title', value: 'Milk' }),
+  ]);
+  const before = workflowHash(readState(dir, 'workflows').workflows);
+  await walk(dir, 'w');
+  const [home, click, fill] = saved().map(s => s.action.box);
+  assert.equal(home, undefined);
+  for (const box of [click, fill]) {
+    assert.equal(box.length, 4);
+    assert.ok(box.every(n => n >= 0 && n <= 1));
+  }
+  assert.ok(click[1] > 0.4 && click[0] < 0.4, 'New task is low on the left');
+  assert.ok(fill[2] > click[2], 'a text field is wider than a button');
+  assert.equal(workflowHash(readState(dir, 'workflows').workflows), before);
+});
+
+test('every step is also recorded on a phone, with the same comments found there', async t => {
+  const { dir, saved } = await setup(t, [
+    step('home', 'Open tasks', { type: 'goto', url: '/tasks' }, ['settings']), step('settings', 'Open settings', { type: 'click', role: 'link', name: 'Settings' }),
+  ]);
+  const state = readState(dir, 'workflows');
+  state.workflows[0].steps[1].friction = [{ problem: 'The table runs off a phone screen', why: 'w', severity: 'medium', only: 'phone', at: { role: 'table', name: '' } }];
+  writeState(dir, 'workflows', state);
+  const before = workflowHash(state.workflows), r = await walk(dir, 'w'), [home, settings] = saved();
+  assert.deepEqual([r.steps.map(s => s.ok), r.phone.map(s => s.ok)], [[true, true], [true, true]]);
+  assert.equal(home.phone.screenshot, 'shots/w/phone/home.png');
+  const png = readFileSync(join(dir, '.uxmate', home.phone.screenshot));
+  assert.deepEqual([png.readUInt32BE(16), png.readUInt32BE(20)], [780, 1328], 'a phone-size picture, at twice the pixels so it is sharp');
+  assert.ok(settings.action.phoneBox.every(n => n >= 0 && n <= 1));
+  assert.equal(home.phone.wide, undefined);
+  assert.ok(settings.phone.wide > 600, 'says how wide the page really is');
+  const [x, , w] = settings.friction[0].phoneBox;
+  assert.ok(w > .7 && Math.abs(x + w - 1) < .01, 'the outline runs to the edge where the table is cut off');
+  assert.equal(workflowHash(readState(dir, 'workflows').workflows), before, 'phone pictures do not void an approval');
+});
+
+async function menuApp(t) {
+  const page = (title, body) => `<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><title>${title}</title><style>@media(max-width:600px){nav:not(.open){display:none}}@media(min-width:601px){button{display:none}}</style><button onclick="document.querySelector('nav').classList.add('open')">Menu</button><nav><a href="/about">About</a></nav>${body}`;
+  const app = createServer((q, r) => { r.setHeader('content-type', 'text/html'); r.end(page(q.url, `<h1>${q.url}</h1>`)); });
+  await new Promise(r => app.listen(0, '127.0.0.1', r)); t.after(() => app.close());
+  return `http://127.0.0.1:${app.address().port}`;
+}
+test('a step that only fails on a phone says so, and extra phone taps can get past a menu', async t => {
+  const dir = tempProject(await menuApp(t)), steps = [step('home', 'Home', { type: 'goto', url: '/' }, ['about']), step('about', 'About', { type: 'click', role: 'link', name: 'About' })];
+  const saved = () => readState(dir, 'workflows').workflows[0].steps;
+  writeState(dir, 'workflows', { workflows: [flow('w', steps)] });
+  await walk(dir, 'w');
+  assert.ok(saved()[1].screenshot);
+  assert.match(saved()[1].phone.missed, /No visible link named "About"/);
+  assert.equal(saved()[1].phone.screenshot, undefined);
+  const state = readState(dir, 'workflows');
+  state.workflows[0].steps[1].phoneFirst = [{ type: 'click', role: 'button', name: 'Menu' }];
+  writeState(dir, 'workflows', state);
+  const r = await walk(dir, 'w', { screens: ['phone'] });
+  assert.equal(r.steps, undefined, 'the desktop pictures are left alone');
+  assert.ok(existsSync(join(dir, '.uxmate', saved()[1].screenshot)));
+  assert.equal(saved()[1].phone.missed, undefined);
+  assert.ok(existsSync(join(dir, '.uxmate', saved()[1].phone.screenshot)));
+});
+
+test('a project that is not meant for phones can leave them out', async t => {
+  const { dir, saved } = await setup(t, [step('home', 'Open tasks', { type: 'goto', url: '/tasks' })], { phone: false });
+  assert.equal((await walk(dir, 'w')).phone, undefined);
+  assert.equal(saved()[0].phone, undefined);
+});

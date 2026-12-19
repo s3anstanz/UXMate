@@ -1,0 +1,169 @@
+#!/usr/bin/env node
+import { execFile } from 'node:child_process';
+import { resolve } from 'node:path';
+import { parseArgs } from 'node:util';
+import { assign } from './lib/assign.mjs';
+import { coverage } from './lib/coverage.mjs';
+import { crawl } from './lib/crawl.mjs';
+import { launchBrowser, PHONE } from './lib/drivers/web.mjs';
+import { finish } from './lib/finish.mjs';
+import { carriedDecisions, describeMemory, ignoreIssue } from './lib/memory.mjs';
+import { report } from './lib/report.mjs';
+import { startReview, submit, walkedUrls } from './lib/review.mjs';
+import { checkIos, fixNext, runProgram } from './lib/setup-ios.mjs';
+import { hasState, initProject, readState, writeState } from './lib/state.mjs';
+import { walk } from './lib/walk.mjs';
+
+const HELP = `UXMate
+
+  uxmate init --url <address>            Set up .uxmate/ in this project
+  uxmate doctor                          Check that a browser can start
+  uxmate crawl [--seed <path>]           Explore the app (repeat --seed for pages nothing links to)
+  uxmate mark <item> <status> [--reason] Record an item as reached, blocked, or unreached
+  uxmate coverage                        Compare the code with what was reached
+  uxmate validate <name>                 Check a state file, such as workflows
+  uxmate walk <workflow> | --all         Perform workflows and capture each step, on desktop and phone
+       [--only desktop|phone]
+  uxmate review [--no-open]              Open the workflow board and wait for a person
+  uxmate decide <workflow> <verdict>     Record a decision given in chat: right, bad_ux, not_real
+       [--comment] [--proposal accept|retry|keep_current] [--test-current]
+  uxmate approve                         Approve after every workflow is settled
+  uxmate assign                          Hand out test work for approved workflows
+  uxmate report                          Write report.md and report.html
+  uxmate finish                          Save this run, so the next one can compare with it
+  uxmate memory                          Show past verdicts, known issues, and improvements
+  uxmate setup-ios [--fix] [--yes]       Check this Mac for an iOS simulator, and set one up
+  uxmate ignore <issue> --reason <why>   Stop reporting a known issue
+
+  Add --dir <folder> to work on another project.`;
+
+const { values: opt, positionals: [command = 'help', ...args] } = parseArgs({
+  allowPositionals: true,
+  options: {
+    dir: { type: 'string' }, url: { type: 'string' }, seed: { type: 'string', multiple: true }, reason: { type: 'string' }, all: { type: 'boolean' }, only: { type: 'string' },
+    'no-open': { type: 'boolean' }, comment: { type: 'string' }, proposal: { type: 'string' }, 'test-current': { type: 'boolean' }, help: { type: 'boolean' },
+    fix: { type: 'boolean' }, yes: { type: 'boolean' },
+  },
+});
+const dir = resolve(opt.dir ?? '.');
+const need = (value, what) => { if (!value) throw new Error(`Missing ${what}. Run "uxmate help".`); return value; };
+const say = text => console.log(text);
+
+const commands = {
+  help: () => say(HELP),
+  init() {
+    const url = new URL(need(opt.url, '--url'));
+    initProject(dir, { baseUrl: url.href.replace(/\/$/, '') });
+    say('Ready. Settings are in .uxmate/config.json');
+  },
+  async doctor() {
+    const browser = await launchBrowser(dir);
+    say(`Browser works: ${browser.version()}`);
+    await browser.close();
+  },
+  async crawl() {
+    const x = await crawl(dir, readState(dir, 'config'), { seeds: opt.seed });
+    say(`Opened ${x.pages.length} pages and skipped ${x.skipped.length}.${x.limitHit ? ' A limit was reached, so this is not everything.' : ''}`);
+    for (const s of x.skipped) say(`  skipped ${s.url}: ${s.reason}`);
+    for (const p of x.pages) {
+      if (p.phone?.wide) say(`  too wide for a phone: ${p.url} is ${p.phone.wide} px and the phone shows ${PHONE.width}`);
+      for (const e of [...p.consoleErrors, ...p.failedRequests]) say(`  problem on ${p.url}: ${e}`);
+    }
+  },
+  mark() {
+    const itemId = need(args[0], 'item id'), status = need(args[1], 'status');
+    if (!readState(dir, 'inventory').items.some(i => i.id === itemId)) throw new Error(`No inventory item "${itemId}"`);
+    const x = readState(dir, 'exploration');
+    x.marks = [...x.marks.filter(m => m.itemId !== itemId), { itemId, status, reason: opt.reason ?? '' }];
+    writeState(dir, 'exploration', x);
+    say(`Marked ${itemId} as ${status}`);
+  },
+  coverage() {
+    const c = coverage(readState(dir, 'inventory'), readState(dir, 'exploration'), hasState(dir, 'workflows') ? walkedUrls(readState(dir, 'workflows').workflows) : []);
+    say(`${c.reached.length} reached, ${c.blocked.length} blocked, ${c.unreached.length} unreached`);
+    for (const i of [...c.blocked, ...c.unreached]) say(`  ${i.id} (${i.source}): ${i.reason}`);
+    for (const u of c.undocumented) say(`  not in the inventory: ${u}`);
+  },
+  validate() {
+    readState(dir, need(args[0], 'state file name'));
+    say(`${args[0]}.json is valid`);
+  },
+  async walk() {
+    const ids = opt.all ? readState(dir, 'workflows').workflows.map(w => w.id) : [need(args[0], 'workflow id or --all')];
+    let failed = 0;
+    const only = opt.only;
+    if (only && !['desktop', 'phone'].includes(only)) throw new Error('--only must be desktop or phone');
+    for (const id of ids) {
+      const walked = await walk(dir, id, only ? { screens: [only] } : {});
+      for (const [screen, steps] of [['desktop', walked.steps], ['phone', walked.phone]]) {
+        if (!steps) continue;
+        say(`${id}, ${screen}: ${steps.filter(s => s.ok).length} of ${steps.length} steps worked`);
+        for (const s of steps) {
+          if (!s.ok) { failed++; say(`  ${s.id} failed: ${s.error}`); }
+          if (s.wide) say(`  ${s.id} is too wide: the page is ${s.wide} px and the phone shows ${PHONE.width}`);
+          for (const e of [...(s.consoleErrors ?? []), ...(s.failedRequests ?? [])]) say(`  ${s.id} problem: ${e}`);
+        }
+      }
+    }
+    if (failed) process.exitCode = 2;
+  },
+  async review() {
+    const review = await startReview(dir);
+    say(`Workflow board: ${review.url}\nWaiting for a person to respond...`);
+    if (!opt['no-open']) {
+      const [cmd, ...rest] = { darwin: ['open'], win32: ['explorer'] }[process.platform] ?? ['xdg-open'];
+      execFile(cmd, [...rest, review.url], () => {});
+    }
+    const approval = await review.done;
+    await review.close();
+    say(JSON.stringify({ status: approval.status, decisions: approval.decisions, notes: approval.notes }, null, 2));
+  },
+  decide() {
+    const id = need(args[0], 'workflow id'), verdict = need(args[1], 'verdict');
+    if (!readState(dir, 'workflows').workflows.some(w => w.id === id)) throw new Error(`No workflow "${id}"`);
+    submit(dir, { action: 'feedback', decisions: { ...carriedDecisions(dir), [id]: { verdict, comment: opt.comment ?? '', testCurrent: Boolean(opt['test-current']), ...(opt.proposal ? { proposal: opt.proposal } : {}) } } });
+    say(`Recorded ${verdict} for ${id}`);
+  },
+  approve() {
+    submit(dir, { action: 'approve', decisions: carriedDecisions(dir) });
+    say('Approved. Run "uxmate assign" next.');
+  },
+  assign() {
+    const jobs = assign(dir);
+    say(`${jobs.length} assignments`);
+    for (const j of jobs) say(`  ${j.id}`);
+  },
+  report() {
+    const r = report(dir);
+    say(`${r.bugs.length} new bugs, ${r.known.length} still there, ${r.fixed.length} fixed, ${r.ux.length} new UX findings, ${r.unconfirmed.length} unconfirmed, ${r.untested.length} not tested\nSaved to .uxmate/report.html`);
+    for (const i of r.improvements) say(`  improvement "${i.title}": ${i.status.replace('_', ' ')}`);
+  },
+  finish() {
+    const { run, untested } = finish(dir);
+    say(`Run ${run} is saved. The next board will show what changed since then.${untested ? ` ${untested} checks were not completed.` : ''}`);
+  },
+  async 'setup-ios'() {
+    const r = opt.fix ? await fixNext(runProgram, process.platform, { yes: opt.yes, onStep: say }) : await checkIos();
+    for (const c of r.checks) say(`${c.ok ? 'Ready  ' : 'Missing'}  ${c.detail}`);
+    if (r.ready) return say(`\nThe simulator is ready: ${r.udid}`);
+    const { needs, explain } = r.checks.at(-1).fix;
+    say(`\nNext step: ${explain}`);
+    if (needs === 'nothing') say('Run "uxmate setup-ios --fix" to do this.');
+    if (needs === 'approval') say('This is a large download. If that is fine, run "uxmate setup-ios --fix --yes".');
+    process.exitCode = 2;
+  },
+  memory: () => say(describeMemory(dir)),
+  ignore() {
+    ignoreIssue(dir, need(args[0], 'issue id'), need(opt.reason, '--reason'));
+    say(`Ignoring ${args[0]}`);
+  },
+};
+
+try {
+  if (opt.help) commands.help();
+  else if (!Object.hasOwn(commands, command)) throw new Error(`Unknown command "${command}". Run "uxmate help".`);
+  else await commands[command]();
+} catch (e) {
+  console.error(e.message);
+  process.exitCode = 1;
+}

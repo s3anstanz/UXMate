@@ -1,0 +1,317 @@
+import { test, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import { existsSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { startReview, submit, workflowHash, buildMap } from '../skills/uxmate/scripts/lib/review.mjs';
+import { launchBrowser } from '../skills/uxmate/scripts/lib/drivers/web.mjs';
+import { readState, writeState } from '../skills/uxmate/scripts/lib/state.mjs';
+import { flow, step, proposal, projectWith } from './helpers.mjs';
+
+const right = { verdict: 'right', comment: '', testCurrent: false };
+const bad = { verdict: 'bad_ux', comment: 'Too long', testCurrent: false };
+let browser;
+before(async () => { browser = await launchBrowser(process.cwd()); });
+after(() => browser.close());
+
+async function board(t, workflows, { width = 1280, height = 900, motion = false, setup } = {}) {
+  const dir = projectWith(workflows);
+  setup?.(dir);
+  const review = await startReview(dir);
+  const page = await browser.newPage({ viewport: { width, height }, reducedMotion: motion ? 'no-preference' : 'reduce' });
+  const errors = [];
+  page.on('pageerror', e => errors.push(e.message));
+  page.on('console', m => m.type() === 'error' && errors.push(m.text()));
+  t.after(async () => { await page.close(); await review.close(); });
+  await page.goto(review.url);
+  await page.locator('html[data-ready]').waitFor();
+  return { dir, review, page, errors };
+}
+const shot = n => ({ screenshot: `shots/x/${n}.png` });
+const visit = async (page, name) => { await page.locator('#top').getByRole('button', { name: 'All workflows' }).click(); await page.locator('#labels .place').and(page.getByRole('button', { name })).click(); };
+const friction = [{ problem: 'Extra screen', why: 'Slows people down', severity: 'medium', box: [.2, .3, .4, .1] }];
+
+test('a workflow shows its screens in order with action labels, branches, and friction', async t => {
+  const { page, errors } = await board(t, [flow('w', { steps: [
+    step('one', [['two', 'taps Next'], ['three', 'leaves it blank']], shot('one')),
+    step('two', [], { ...shot('two'), friction }), step('three', [['one', 'tries again']], shot('three'))] })], { width: 1600 });
+  await visit(page, /Flow w/);
+  assert.deepEqual(await page.locator('[data-step]').evaluateAll(es => es.map(e => e.dataset.step)), ['one', 'two', 'three']);
+  await page.locator('#labels .branch').getByText('From step 1: leaves it blank').waitFor();
+  await page.locator('#labels .or').getByText('Or tries again, back to step 1').waitFor();
+  await page.locator('[data-step=one]').click();
+  await page.locator('#labels .then').getByText('Then taps Next').waitFor();
+  await page.locator('[data-step=one]').click();
+  assert.equal(await page.locator('[data-pin]').count(), 1);
+  await page.locator('[data-step=two]').click();
+  await page.locator('#labels .notes').getByText('Slows people down').waitFor();
+  assert.deepEqual(errors, []);
+});
+
+test('the board says whose workflow this is, what to decide, and what each view holds', async t => {
+  for (const width of [1440, 390]) {
+    const { page } = await board(t, [flow('a'), flow('b')], { width, setup: dir => writeState(dir, 'exploration', { pages: [{ url: 'http://x.test/a', title: 'A', screenshot: 'shots/a.png', controls: [], links: [], consoleErrors: [], failedRequests: [] }], skipped: [], limitHit: false, marks: [] }) });
+    const top = page.locator('#top'), dock = page.locator('#dock');
+    await top.getByRole('button', { name: 'All workflows', exact: true }).waitFor();
+    await top.getByRole('button', { name: 'All screens', exact: true }).waitFor();
+    assert.equal(await page.getByText(/whole map|app map/i).count(), 0);
+    await dock.getByText(/How people use/).waitFor();
+    await dock.getByRole('button', { name: /Review first: Flow/ }).click();
+    await dock.getByText(/How people do this in/).waitFor();
+    await dock.getByText('Does this feel right?').waitFor();
+  }
+});
+
+test('critical problems look worse than high ones, and a step that was not performed says why', async t => {
+  const f = (severity, problem) => [{ problem, why: 'w', severity }];
+  const { page } = await board(t, [flow('w', { steps: [step('one', [['two', 'go']], { ...shot('one'), friction: [...f('high', 'H'), ...f('critical', 'C')] }), step('two', [['three', 'go']], { ...shot('two'), friction: f('high', 'H') }), step('three', [], { missed: 'Not performed: deleting is turned off.' })] })], { width: 1440 });
+  await visit(page, /Flow w/);
+  const seen = await page.locator('#dock .stepper .bar button').evaluateAll(bs => bs.map(b => [b.className, getComputedStyle(b).backgroundColor]));
+  assert.deepEqual(seen.map(s => s[0]), ['critical', 'high', '']);
+  assert.equal(new Set(seen.map(s => s[1])).size, 3);
+  await page.locator('#dock .stepper .bar button').nth(2).click();
+  await page.locator('#labels .blank').getByText('deleting is turned off').waitFor();
+});
+
+test('Bad UX races the current flow against the proposed one', async t => {
+  const { page, errors } = await board(t, [flow('w', { proposal })], { motion: true });
+  await visit(page, /Flow w/);
+  await page.getByRole('button', { name: 'Bad UX', exact: true }).click();
+  const race = page.getByRole('region', { name: /race/i });
+  const [now, then] = ['now', 'then'].map(k => race.locator(`[data-lane=${k}]`));
+  await then.getByText('Finished in 1 step').waitFor();
+  await then.locator('[data-wireframe]').getByText('Create').waitFor();
+  assert.equal(await then.locator('img').count(), 0);
+  await race.getByText('One page is enough').waitFor();
+  await now.getByText('Finished in 2 steps').waitFor();
+  await page.keyboard.press('Escape');
+  assert.equal(await race.count(), 0);
+  await page.locator('[data-board=proposed]').first().waitFor();
+  assert.deepEqual(errors, []);
+});
+
+test('playback puts the pointer on the real control, and can be paused', async t => {
+  const steps = [step('one', [['two', 'taps Next']], shot('one')), step('two', [], { ...shot('two'), action: { type: 'click', role: 'button', name: 'Next', box: [.2, .6, .1, .1] } })];
+  const { page } = await board(t, [flow('w', { steps })], { motion: true });
+  // The press lasts under half a second, so the page itself pauses the moment it appears.
+  await page.evaluate(() => new MutationObserver((_, o) => { if (document.querySelector('[data-tap]')) { o.disconnect(); dispatchEvent(new KeyboardEvent('keydown', { key: ' ' })); } }).observe(document.querySelector('#stage'), { childList: true }));
+  await page.keyboard.press('Enter');
+  await page.getByRole('button', { name: 'Resume' }).waitFor();
+  const at = await page.evaluate(() => { const c = document.querySelector('[data-tap]').getBoundingClientRect(), s = document.querySelector('[data-step=one]').getBoundingClientRect(); return [(c.x + c.width / 2 - s.x) / s.width, (c.y + c.height / 2 - s.y) / s.height]; });
+  assert.ok(at[0] > .2 && at[0] < .3 && at[1] > .6 && at[1] < .7, String(at));
+  await page.waitForTimeout(1500);
+  assert.equal(await page.locator('[data-tap]').count(), 1, 'still paused');
+  await page.keyboard.press('Space');
+  await page.getByRole('button', { name: 'Play' }).waitFor();
+});
+
+test('text from the app is never run as HTML', async t => {
+  const evil = '<img src=x onerror=alert(1)>';
+  const { page } = await board(t, [flow('w', { title: evil, goal: evil, evidence: [evil], steps: [step('one', [], { label: evil, friction: [{ problem: evil, why: evil, severity: 'low' }] })],
+    proposal: { rationale: evil, tradeoffs: [evil], steps: [step('p', [], { label: evil, wireframe: { title: evil, elements: [{ type: 'button', label: evil }] } })] } })]);
+  await page.keyboard.press('Enter');
+  await page.keyboard.press('2');
+  await page.keyboard.press('r');
+  await page.getByRole('region', { name: /race/i }).getByText(evil).first().waitFor();
+  await page.keyboard.press('l');
+  assert.ok(await page.getByRole('dialog').getByText(evil).first().isVisible());
+  assert.equal(await page.locator('img[src="x"]').count(), 0);
+});
+
+test('only this machine, with the right token, can read or submit', async t => {
+  const { review, dir } = await board(t, [flow('w')]);
+  const u = new URL(review.url);
+  assert.equal(u.hostname, '127.0.0.1');
+  for (const p of ['/', '/data', '/shots/x/one.png']) assert.equal((await fetch(u.origin + p)).status, 403, p);
+  assert.equal((await fetch(`${u.origin}/submit`, { method: 'POST', body: '{}' })).status, 403);
+  const q = u.search;
+  assert.equal((await fetch(`${u.origin}/shots/x/one.png${q}`)).status, 200);
+  assert.notEqual((await fetch(`${u.origin}/shots/%2e%2e/config.json${q}`)).status, 200);
+  assert.ok(!existsSync(join(dir, '.uxmate', 'approval.json')));
+});
+
+test('approving through the page saves edits, then the approval for exactly that version', async t => {
+  const { page, review, dir } = await board(t, [flow('a'), flow('b')]);
+  await visit(page, /Flow a/);
+  await page.getByRole('button', { name: 'Seems right', exact: true }).click();
+  await page.keyboard.press('z');
+  await page.getByRole('button', { name: 'Edit' }).click();
+  await page.getByLabel('Workflow name').fill('Renamed');
+  await page.getByRole('button', { name: 'Remove step 1' }).click();
+  await page.getByRole('button', { name: 'Done' }).click();
+  await visit(page, /Renamed/);
+  assert.equal(await page.locator('[data-step]').count(), 3);
+  await page.getByRole('button', { name: 'Seems right', exact: true }).click();
+  await page.getByRole('button', { name: /Approve and unleash/ }).click();
+  assert.ok(!existsSync(join(dir, '.uxmate', 'approval.json')), 'not before every workflow is settled');
+  await page.getByRole('heading', { name: 'Flow b' }).waitFor();
+  await page.getByRole('button', { name: 'Not a real workflow', exact: true }).click();
+  await page.getByRole('button', { name: /Approve and unleash/ }).first().click();
+  const result = await review.done;
+  assert.equal(result.status, 'approved');
+  await page.getByRole('heading', { name: 'Unleashed' }).waitFor();
+  const { workflows } = readState(dir, 'workflows');
+  assert.deepEqual([workflows[0].title, workflows[0].steps.map(s => s.id)], ['Renamed', ['two']]);
+  assert.equal(readState(dir, 'approval').hash, workflowHash(workflows));
+});
+
+test('everything can be judged from the keyboard alone', async t => {
+  const { page, review, dir } = await board(t, [flow('a'), flow('b', { proposal }), flow('c')]);
+  const on = name => page.getByRole('heading', { name }).waitFor();
+  await page.keyboard.press('Enter'); await on('Flow a');
+  await page.keyboard.press('1'); await on('Flow b');
+  await page.keyboard.press('2'); await page.keyboard.press('u'); await on('Flow c');
+  await page.keyboard.press('3'); await page.getByRole('button', { name: /Approve and unleash/ }).first().waitFor();
+  await page.keyboard.press('h'); await page.keyboard.press('Enter');
+  await review.done;
+  const { decisions } = readState(dir, 'approval');
+  assert.deepEqual([decisions.a.verdict, decisions.b.proposal, decisions.c.verdict], ['right', 'accept', 'not_real']);
+});
+
+test('Bad UX feedback reaches the agent with the comment', async t => {
+  const { page, review, dir } = await board(t, [flow('a')]);
+  await visit(page, /Flow a/);
+  await page.getByRole('button', { name: 'Bad UX', exact: true }).click();
+  await page.getByLabel(/What bothers you/).fill('Why three screens?');
+  await page.getByRole('button', { name: 'Send feedback' }).click();
+  await review.done;
+  const a = readState(dir, 'approval');
+  assert.equal(a.status, 'changes_requested');
+  assert.deepEqual([a.decisions.a.verdict, a.decisions.a.comment], ['bad_ux', 'Why three screens?']);
+});
+
+test('answers, edits, and additions survive a reload', async t => {
+  const { page } = await board(t, [flow('a'), flow('b')]);
+  await visit(page, /Flow a/);
+  await page.getByRole('button', { name: 'Bad UX', exact: true }).click();
+  await page.getByLabel(/What bothers you/).fill('Too slow');
+  await page.getByRole('button', { name: 'Edit' }).click();
+  await page.getByLabel('Workflow name').fill('Renamed');
+  await page.reload();
+  await page.locator('html[data-ready]').waitFor();
+  await visit(page, /Renamed. Bad UX/);
+  assert.equal(await page.getByLabel(/What bothers you/).inputValue(), 'Too slow');
+});
+
+test('a board that went out of date says so and keeps the answers', async t => {
+  const { page, dir } = await board(t, [flow('a')]);
+  await visit(page, /Flow a/);
+  await page.getByRole('button', { name: 'Bad UX', exact: true }).click();
+  writeState(dir, 'workflows', { workflows: [flow('a', { title: 'Changed' })] });
+  await page.getByRole('button', { name: 'Send feedback' }).click();
+  await page.getByRole('alert').getByText(/Reload it/).waitFor();
+  assert.equal(await page.getByRole('button', { name: 'Bad UX', exact: true }).getAttribute('aria-pressed'), 'true');
+});
+
+test('a person can add a workflow the agents missed', async t => {
+  const { page, review, dir } = await board(t, [flow('a')]);
+  await page.getByRole('button', { name: 'Add a workflow' }).click();
+  await page.getByLabel('What is the user trying to do?').fill('Export my tasks');
+  await page.getByLabel(/Steps/).fill('Open settings\nChoose export');
+  await page.getByRole('button', { name: 'Add workflow', exact: true }).click();
+  await page.getByRole('heading', { name: 'Export my tasks' }).waitFor();
+  await page.getByText('No screenshot yet').filter({ visible: true }).first().waitFor();
+  await visit(page, /Flow a/);
+  await page.getByRole('button', { name: 'Seems right', exact: true }).click();
+  await page.getByRole('button', { name: 'Send feedback' }).click();
+  await review.done;
+  const added = readState(dir, 'workflows').workflows[1];
+  assert.deepEqual([added.title, added.steps.map(s => s.label)], ['Export my tasks', ['Open settings', 'Choose export']]);
+  assert.equal(added.steps[0].next[0].to, added.steps[1].id);
+});
+
+test('an empty board offers a way forward', async t => {
+  const { page, errors } = await board(t, []);
+  await page.getByRole('button', { name: 'Add a workflow' }).first().waitFor();
+  assert.deepEqual(errors, []);
+});
+
+test('phone width has no sideways page scroll, and verdicts stay on screen', async t => {
+  const { page } = await board(t, [flow('a', { proposal })], { width: 375, height: 812 });
+  await page.getByRole('button', { name: /Review first: Flow a/ }).click();
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  for (const name of ['Seems right', 'Bad UX', 'Not a real workflow']) {
+    const b = await page.getByRole('button', { name, exact: true }).boundingBox();
+    assert.ok(b.height >= 44 && b.x >= 0 && b.x + b.width <= 375 && b.y + b.height <= 812, name);
+  }
+});
+
+test('final approval waits until every workflow is settled', () => {
+  const dir = projectWith([flow('a'), flow('b', { proposal })]);
+  const go = decisions => submit(dir, { action: 'approve', decisions });
+  assert.throws(() => go({ a: right }), /Flow b/);
+  assert.throws(() => go({ a: right, b: bad }), /Flow b/);
+  assert.throws(() => go({ a: right, b: { ...bad, proposal: 'retry' } }), /Flow b/);
+  assert.throws(() => go({ a: { ...bad, proposal: 'accept' }, b: right }), /no proposal/i);
+  assert.equal(go({ a: right, b: { ...bad, proposal: 'keep_current' } }).status, 'approved');
+});
+
+test('accepted improvements become a buildable backlog', () => {
+  const dir = projectWith([flow('a', { proposal })]);
+  submit(dir, { action: 'approve', decisions: { a: { ...bad, proposal: 'accept' } } });
+  const md = readFileSync(join(dir, '.uxmate', 'ux-backlog.md'), 'utf8');
+  for (const s of ['Flow a', 'Too long', 'Step one', 'Step short', 'One page is enough', 'Longer form']) assert.ok(md.includes(s), s);
+});
+
+test('removing a step joins up the steps around it', () => {
+  const dir = projectWith([flow('a', { steps: [step('one', [['two', 'x']]), step('two', [['three', 'y']]), step('three')] })]);
+  submit(dir, { action: 'feedback', decisions: {}, edits: { a: { steps: [{ id: 'one', label: 'First' }, { id: 'three', label: 'Last' }] } } });
+  const { steps } = readState(dir, 'workflows').workflows[0];
+  assert.deepEqual(steps.map(s => [s.label, s.next.map(n => n.to)]), [['First', ['three']], ['Last', []]]);
+});
+
+test('feedback on an out-of-date board is refused', () => {
+  const dir = projectWith([flow('a')]);
+  const base = workflowHash(readState(dir, 'workflows').workflows);
+  writeState(dir, 'workflows', { workflows: [flow('a', { goal: 'Changed since' })] });
+  assert.throws(() => submit(dir, { action: 'feedback', decisions: {}, base }), /changed/i);
+});
+
+test('new screenshots do not void an approval, but changed steps do', () => {
+  const w = flow('a');
+  assert.equal(workflowHash([w]), workflowHash([{ ...w, steps: w.steps.map(s => ({ ...s, screenshot: 'shots/a/one.png', url: 'http://localhost/' })) }]));
+  assert.notEqual(workflowHash([w]), workflowHash([{ ...w, steps: w.steps.slice(0, 1) }]));
+});
+
+test('earlier verdicts come back only for workflows that did not change', async () => {
+  const dir = projectWith([flow('a'), flow('b')]);
+  submit(dir, { action: 'feedback', decisions: { a: right, b: right } });
+  writeState(dir, 'workflows', { workflows: [flow('a'), flow('b', { goal: 'New goal' })] });
+  const review = await startReview(dir);
+  const u = new URL(review.url);
+  const data = await (await fetch(`${u.origin}/data${u.search}`)).json();
+  await review.close();
+  assert.deepEqual(Object.keys(data.decisions), ['a']);
+});
+
+test('the app map groups similar pages and follows how each was found', () => {
+  const p = (url, links = []) => ({ url: `http://localhost${url}`, title: url, screenshot: '', controls: [], links: links.map(l => ({ url: `http://localhost${l}`, text: '' })), consoleErrors: [], failedRequests: [] });
+  const map = buildMap({ pages: [p('/', ['/t/1', '/t/2', '/s']), p('/t/1', ['/s', '/deep']), p('/t/2'), p('/s'), p('/deep')], skipped: [], marks: [], limitHit: false });
+  assert.deepEqual(map.nodes.map(n => [n.title, n.depth, n.count]), [['/', 0, 1], ['/t/1', 1, 2], ['/s', 1, 1], ['/deep', 2, 1]]);
+  assert.equal(map.nodes[3].parent, map.nodes[1].id);
+});
+
+test('the app map includes screens only a workflow reached', () => {
+  const home = { url: 'http://localhost/', title: 'Home', screenshot: '', controls: [], links: [], consoleErrors: [], failedRequests: [] };
+  const w = flow('a', { steps: [step('one', [['two', 'x']], { url: 'http://localhost/' }), step('two', [], { url: 'http://localhost/done', screenshot: 'shots/a/two.png' })] });
+  const { nodes } = buildMap({ pages: [home], skipped: [], marks: [], limitHit: false }, [w]);
+  assert.deepEqual(nodes.map(n => [n.title, n.depth, n.parent]), [['Home', 0, null], ['Step two', 1, nodes[0].id]]);
+});
+
+test('side paths are not counted as steps', async t => {
+  const { page } = await board(t, [flow('w', { proposal, steps: [step('one', [['two', 'a'], ['three', 'b']]), step('two'), step('three')] })]);
+  await visit(page, /Flow w/);
+  await page.locator('#dock .stepper .bar button').nth(1).waitFor();
+  assert.equal(await page.locator('#dock .stepper .bar button').count(), 2);
+  await page.locator('#top').getByRole('button', { name: 'All workflows' }).click();
+  await page.locator('#labels .place').getByText('2 steps, 1 side path').waitFor();
+  await visit(page, /Flow w/);
+  await page.keyboard.press('2');
+  await page.locator('#labels .rule', { hasText: 'Proposed' }).getByText('1 fewer').waitFor();
+});
+
+test('the verdict buttons are visible without scrolling', async t => {
+  const { page } = await board(t, [flow('w', { proposal })], { width: 1024, height: 640 });
+  await visit(page, /Flow w/);
+  const b = await page.getByRole('button', { name: 'Bad UX', exact: true }).boundingBox();
+  assert.ok(b.y + b.height <= 640 && b.y > 0);
+});

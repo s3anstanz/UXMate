@@ -1,0 +1,17 @@
+{
+  "name": "uxmate",
+  "version": "0.1.0",
+  "description": "A UX audit and QA skill for any coding agent: map workflows, judge them, then test them",
+  "type": "module",
+  "private": true,
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "test": "node --test test/*.test.mjs",
+    "sample": "node sample-app/server.mjs"
+  },
+  "devDependencies": {
+    "playwright": "^1.66.1"
+  }
+}

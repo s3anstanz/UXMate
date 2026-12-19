@@ -1,0 +1,195 @@
+import { createRequire } from 'node:module';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { isAllowed, resolveValue } from '../safety.mjs';
+
+const SCRIPTS = fileURLToPath(new URL('../..', import.meta.url)).replace(/[\\/]$/, '');
+const INSTALL = `Playwright is not available. Install it beside the skill, leaving the project alone:
+  npm install --prefix "${SCRIPTS}" playwright
+Then run "uxmate doctor" again. It uses Chrome if you have it.`;
+
+function loadPlaywright(dir) {
+  for (const base of [join(dir, 'package.json'), import.meta.url]) {
+    for (const name of ['playwright', '@playwright/test']) {
+      try { return createRequire(base)(name); } catch { /* try the next place */ }
+    }
+  }
+  throw new Error(INSTALL);
+}
+
+export async function launchBrowser(dir) {
+  const { chromium } = loadPlaywright(dir);
+  try { return await chromium.launch(); } catch { /* fall back to installed Chrome */ }
+  try { return await chromium.launch({ channel: 'chrome' }); }
+  catch { throw new Error('No browser found. Run: npx playwright install chromium'); }
+}
+
+const PAGE_CONTROLS = () => {
+  const roleOf = el => {
+    if (el.getAttribute('role')) return el.getAttribute('role');
+    const tag = el.tagName.toLowerCase(), type = (el.type ?? '').toLowerCase();
+    if (tag === 'a') return 'link';
+    if (tag === 'button' || ['submit', 'button', 'reset', 'image'].includes(type)) return 'button';
+    if (tag === 'select') return 'combobox';
+    if (type === 'checkbox' || type === 'radio') return type;
+    return 'textbox';
+  };
+  const nameOf = el => (
+    el.getAttribute('aria-label')
+    || (el.getAttribute('aria-labelledby') ?? '').split(/\s+/).filter(Boolean).map(i => document.getElementById(i)?.textContent ?? '').join(' ')
+    || [...(el.labels ?? [])].map(l => l.innerText).join(' ')
+    || (['A', 'BUTTON'].includes(el.tagName) || el.getAttribute('role') ? el.innerText || el.querySelector('img[alt]')?.alt : '')
+    || (['submit', 'button', 'reset'].includes(el.type) ? el.value : '')
+    || el.placeholder || el.title || '').trim().replace(/\s+/g, ' ').slice(0, 120);
+  return [...document.querySelectorAll('a[href],button,input:not([type=hidden]),select,textarea,[role=button],[role=link],[role=tab],[role=menuitem],[role=checkbox],[role=switch]')]
+    .filter(el => el.checkVisibility())
+    .map(el => {
+      const r = el.getBoundingClientRect();
+      return { role: roleOf(el), name: nameOf(el), frame: [r.x, r.y, r.width, r.height].map(Math.round), ...(el.required || el.getAttribute('aria-required') === 'true' ? { required: true } : {}), ...(el.tagName === 'A' ? { href: el.href } : {}) };
+    });
+};
+
+/** The part of a page an iPhone shows between the browser's own bars. A phone-size window, not a real phone. */
+export const PHONE = { width: 390, height: 664 };
+
+/** Operates a web app. Main-page navigation is confined to allowed hosts, redirects included. */
+export async function openWeb(dir, config, { phone = false, viewport = phone ? PHONE : { width: 1280, height: 800 } } = {}) {
+  if (!config.baseUrl) throw new Error('Set baseUrl first: uxmate init --url http://localhost:3000');
+  if (!isAllowed(config.baseUrl, config)) throw new Error(`${config.baseUrl} is not an allowed host. Add a test host to allowedHosts in .uxmate/config.json`);
+  const browser = await launchBrowser(dir);
+  const context = await browser.newContext({ viewport, serviceWorkers: 'block', ...(phone ? { isMobile: true, hasTouch: true, deviceScaleFactor: 2 } : {}) });
+  const refused = [];
+  let logs = { consoleErrors: [], failedRequests: [] };
+
+  await context.route('**/*', async route => {
+    const request = route.request();
+    if (!request.isNavigationRequest() || request.frame().parentFrame()) return route.continue();
+    const refuse = url => { refused.push(url); return route.abort('blockedbyclient'); };
+    if (!isAllowed(request.url(), config)) return refuse(request.url());
+    let response;
+    try { response = await route.fetch({ maxRedirects: 0 }); } catch { return route.abort('connectionrefused').catch(() => {}); }
+    const location = response.headers().location;
+    if (response.status() >= 300 && response.status() < 400 && location) {
+      const target = new URL(location, request.url()).href;
+      if (!isAllowed(target, config)) return refuse(target);
+    }
+    return route.fulfill({ response }).catch(() => {});
+  });
+
+  const watch = page => {
+    page.on('console', m => { if (m.type() === 'error') logs.consoleErrors.push(m.text()); });
+    page.on('pageerror', e => logs.consoleErrors.push(String(e.message ?? e)));
+    page.on('response', r => { if (r.status() >= 400) logs.failedRequests.push(`${r.status()} ${r.request().method()} ${r.url()}`); });
+    page.on('dialog', d => d.dismiss().catch(() => {}));
+  };
+  context.on('page', watch);
+  const page = await context.newPage();
+  page.setDefaultTimeout(8000);
+
+  // "networkidle" resolves after 500 ms of quiet. Track that so it is not blamed on the app.
+  let waited = 0;
+  const settle = async () => {
+    const began = Date.now();
+    const idle = await page.waitForLoadState('networkidle', { timeout: 3000 }).then(() => true, () => false);
+    waited += idle ? Math.min(500, Date.now() - began) : Date.now() - began;
+  };
+  // A click or key press can start loading a page just after it returns. Wait for that page, so
+  // the next thing read is the new page and not the one being left.
+  const main = page.mainFrame(), moves = { asked: 0, done: 0 };
+  page.on('request', r => { if (r.isNavigationRequest() && r.frame() === main && !r.redirectedFrom()) moves.asked++; });
+  page.on('framenavigated', f => { if (f === main) moves.done = moves.asked; });
+  page.on('requestfailed', r => { if (r.isNavigationRequest() && r.frame() === main) moves.done = moves.asked; });
+  page.on('download', () => { moves.done = moves.asked; });
+  const arrive = async asked => {
+    const began = Date.now();
+    while (moves.asked === asked && Date.now() - began < 100) await page.waitForTimeout(10);
+    if (moves.asked === asked) return void (waited += Date.now() - began);
+    while (moves.done < moves.asked && Date.now() - began < 20000) await page.waitForTimeout(10);
+  };
+  // Chrome treats a checked redirect, and the error page left by a refused one, as a
+  // second navigation that "interrupts" the first. Wait for the former, retry the latter.
+  const openPage = async (url, attempts = 3) => {
+    try { await page.goto(url, { waitUntil: 'load', timeout: 20000 }); }
+    catch (e) {
+      if (!/interrupted by another navigation/.test(e.message)) throw e;
+      if (!/navigation to "chrome-error/.test(e.message)) {
+        await page.waitForURL(u => /^https?:$/.test(u.protocol), { waitUntil: 'load', timeout: 20000 });
+      } else if (attempts > 1) await openPage(url, attempts - 1);
+      else throw e;
+    }
+  };
+  const goto = async url => {
+    const target = new URL(url, config.baseUrl).href;
+    if (!isAllowed(target, config)) throw new Error(`${target} is not an allowed host`);
+    const before = refused.length;
+    try { await openPage(target); }
+    catch (e) {
+      if (refused.length > before) throw new Error(`${refused.at(-1)} is not an allowed host`);
+      if (/ERR_CONNECTION|ERR_NAME|ERR_ADDRESS/.test(e.message)) throw new Error(`Could not reach ${target}. Is the app running?`);
+      throw new Error(`${target} did not load: ${e.message.split('\n')[0]}`);
+    }
+    await settle();
+  };
+  const find = async ({ role, name }) => {
+    const target = page.getByRole(role ?? 'button', name === undefined ? {} : { name, exact: true });
+    const loose = page.getByRole(role ?? 'button', { name });
+    // Password and unusual fields have no textbox role, so fall back to their label.
+    const options = [target, loose, ...(name ? [page.getByLabel(name, { exact: true }), page.getByPlaceholder(name, { exact: true })] : [])];
+    const end = Date.now() + 5000;
+    do {
+      for (const o of options) for (const el of await o.all()) if (await el.isVisible()) return el;
+      await page.waitForTimeout(100);
+    } while (Date.now() < end);
+    throw new Error(`No visible ${role ?? 'button'} named "${name ?? ''}" on ${page.url()}`);
+  };
+
+  // A page with no phone layout is laid out wider than the phone and shrunk to fit, so ask the page.
+  const size = async () => phone ? page.evaluate(() => ({ width: document.documentElement.clientWidth, height: Math.round(document.documentElement.clientWidth * visualViewport.height / visualViewport.width) })) : viewport;
+
+  return {
+    page, refused,
+    start: () => goto(config.baseUrl),
+    goto,
+    /** Performs one action. Returns how long the app took in ms, and where the control was (0 to 1). */
+    async act(action) {
+      const before = refused.length, asked = moves.asked, began = Date.now();
+      waited = 0;
+      let box;
+      const locate = async target => {
+        const el = await find(target), b = await el.boundingBox(), { width, height } = await size();
+        const onScreen = b && b.x >= 0 && b.y >= 0 && b.x + b.width <= width && b.y + b.height <= height;
+        if (onScreen) box = [b.x / width, b.y / height, b.width / width, b.height / height];
+        return el;
+      };
+      if (action.type === 'goto' || action.type === 'launch') await goto(action.url ?? config.baseUrl);
+      else if (action.type === 'click') await (await locate(action)).click();
+      else if (action.type === 'fill') await (await locate({ role: 'textbox', ...action })).fill(resolveValue(action.value));
+      else if (action.type === 'press') await page.keyboard.press(action.value);
+      else if (action.type === 'swipe') await page.mouse.wheel(0, action.value === 'down' ? -600 : 600);
+      else throw new Error(`Unknown action "${action.type}"`);
+      if (['click', 'press'].includes(action.type)) await arrive(asked);
+      await page.waitForLoadState('load').catch(() => {});
+      await settle();
+      if (refused.length > before) throw new Error(`${refused.at(-1)} is not an allowed host`);
+      return { ms: Math.max(1, Date.now() - began - waited), box };
+    },
+    tree: () => page.evaluate(PAGE_CONTROLS),
+    /** Where a heading, message, or piece of text is, as [x, y, width, height]. Controls are in tree(). */
+    async where({ role, name }) {
+      if (!name && (!role || role === 'text')) return undefined;
+      const found = role && role !== 'text' ? page.getByRole(role, name ? { name, exact: true } : {}) : page.getByText(name, { exact: true });
+      for (const el of await found.all().catch(() => [])) {
+        const b = await el.isVisible() && await el.boundingBox();
+        if (b) return [b.x, b.y, b.width, b.height];
+      }
+    },
+    screenshot: path => page.screenshot({ path, timeout: 30000 }), // a busy computer can be slow to draw
+    size,
+    /** How wide the page is, if that is more than the window can show. */
+    async wide() { const w = await page.evaluate(() => document.documentElement.scrollWidth); return w > viewport.width + 1 ? w : undefined; },
+    location: () => page.url(),
+    title: () => page.title(),
+    logs() { const out = logs; logs = { consoleErrors: [], failedRequests: [] }; return out; },
+    close: () => browser.close(),
+  };
+}

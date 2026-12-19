@@ -1,0 +1,166 @@
+import { existsSync, mkdirSync, readFileSync, writeFileSync, renameSync, readdirSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { dirname, join } from 'node:path';
+
+export const stateDir = dir => join(dir, '.uxmate');
+const ID = /^[A-Za-z0-9][\w-]*$/;
+
+// --- small schema checker -------------------------------------------------
+const is = (ok, want) => (v, at, out) => { if (!ok(v)) out.push(`${at} must be ${want}`); };
+const str = is(v => typeof v === 'string', 'text');
+const text = is(v => typeof v === 'string' && v.trim() !== '', 'non-empty text');
+const id = is(v => typeof v === 'string' && ID.test(v), 'an id (letters, numbers, - and _)');
+const num = is(v => Number.isFinite(v), 'a number');
+const count = is(v => Number.isInteger(v) && v > 0, 'a whole number above 0');
+const bool = is(v => typeof v === 'boolean', 'true or false');
+const any = () => {};
+const one = (...xs) => is(v => xs.includes(v), `one of: ${xs.join(', ')}`);
+const list = item => (v, at, out) => Array.isArray(v) ? v.forEach((x, i) => item(x, `${at}[${i}]`, out)) : out.push(`${at} must be a list`);
+const isObj = v => v !== null && typeof v === 'object' && !Array.isArray(v);
+const map = item => (v, at, out) => isObj(v) ? Object.entries(v).forEach(([k, x]) => item(x, `${at}.${k}`, out)) : out.push(`${at} must be an object`);
+const obj = shape => (v, at, out) => {
+  if (!isObj(v)) return void out.push(`${at} must be an object`);
+  for (const [key, check] of Object.entries(shape)) {
+    const name = key.replace('?', '');
+    if (v[name] === undefined) { if (!key.endsWith('?')) out.push(`${at}.${name} is missing`); }
+    else check(v[name], `${at}.${name}`, out);
+  }
+};
+
+const severity = one('critical', 'high', 'medium', 'low');
+const actionShape = obj({ type: one('goto', 'launch', 'click', 'fill', 'press', 'swipe'), 'role?': str, 'name?': str, 'url?': str, 'value?': str, 'box?': list(num), 'phoneBox?': list(num) });
+const NEEDS = { click: 'name', fill: 'value', press: 'value' }, ACTION_KEYS = ['type', 'role', 'name', 'url', 'value', 'box', 'phoneBox'];
+const action = (v, at, out) => {
+  actionShape(v, at, out);
+  if (!isObj(v)) return;
+  if (NEEDS[v.type] && v[NEEDS[v.type]] === undefined) out.push(`${at}: "${v.type}" needs a ${NEEDS[v.type]}`);
+  for (const k of Object.keys(v)) if (!ACTION_KEYS.includes(k)) out.push(`${at}: "${k}" is not used. Use ${ACTION_KEYS.slice(1, 5).join(', ')}`);
+};
+const phone = obj({ 'screenshot?': str, 'url?': str, 'ms?': num, 'missed?': str, 'wide?': num });
+const step = obj({
+  id, label: text, 'action?': action, 'screenshot?': str, 'url?': str, 'ms?': num, 'fields?': num, 'required?': num, 'missed?': str,
+  // "phoneFirst" is what a phone needs before the action, such as opening a menu. The walk fills in "phone".
+  'phoneFirst?': list(action), 'phone?': phone,
+  'wireframe?': obj({ title: str, elements: list(obj({ type: one('heading', 'text', 'input', 'button', 'list', 'image', 'nav', 'message'), label: str, 'changed?': bool })) }),
+  // "only" is for a problem that one size of screen has and the other does not.
+  // "at" names the control the problem is about; "box" is where the walk found it (0 to 1).
+  friction: list(obj({ problem: text, why: text, severity, 'evidence?': str, 'verified?': bool, 'at?': obj({ 'role?': str, name: str }), 'only?': one('phone', 'desktop'), 'box?': list(num), 'phoneBox?': list(num) })),
+  next: list(obj({ to: id, label: str })),
+});
+const workflow = obj({
+  id, title: text, persona: text, goal: text, steps: list(step), score: num,
+  confidence: one('high', 'medium', 'low'), evidence: list(str), dissent: list(str), 'foundBy?': list(str), 'why?': str,
+  'proposal?': obj({ rationale: text, tradeoffs: list(str), steps: list(step), 'checks?': list(text) }),
+});
+
+const schemas = {
+  config: obj({
+    platform: one('web', 'ios'), 'baseUrl?': str, allowedHosts: list(str), allowDestructive: bool, 'phone?': bool,
+    maxPages: count, maxPerRoute: count, maxWorkflows: count, 'login?': list(action),
+    'ios?': obj({ bundleId: text, appPath: text, device: text, testBackendConfirmed: bool }),
+  }),
+  inventory: obj({ items: list(obj({ id, kind: one('route', 'screen', 'component', 'form', 'role', 'state'), name: text, 'path?': str, source: text })) }),
+  exploration: obj({
+    pages: list(obj({ url: text, title: str, screenshot: str, controls: list(any), links: list(any), consoleErrors: list(str), failedRequests: list(str), 'phone?': phone })),
+    skipped: list(obj({ url: str, reason: text })), limitHit: bool,
+    marks: list(obj({ itemId: id, status: one('reached', 'blocked', 'unreached'), reason: str })),
+  }),
+  proposals: obj({ persona: text, workflows: list(workflow) }),
+  workflows: obj({ workflows: list(workflow) }),
+  approval: obj({
+    status: one('approved', 'changes_requested'), hash: text, notes: str,
+    decisions: map(obj({ verdict: one('right', 'bad_ux', 'not_real'), comment: str, 'proposal?': one('accept', 'retry', 'keep_current'), testCurrent: bool, 'on?': one('phone', 'desktop') })),
+  }),
+  assignments: obj({ assignments: list(obj({ id, workflowId: id, lens: one('ux', 'happy', 'edge', 'accessibility', 'device', 'recheck', 'verify'), 'issueId?': id })) }),
+  findings: obj({
+    id, assignmentId: id, kind: one('bug', 'ux'), title: text, severity, steps: list(str), expected: text, actual: text,
+    evidence: list(str), foundBy: text, 'issueId?': id, 'reproduction?': obj({ by: text, reproduced: bool, notes: str }),
+  }),
+  results: obj({ assignmentId: id, by: text, outcome: one('passed', 'issues', 'blocked'), notes: str, 'checks?': list(obj({ text, passed: bool, evidence: str })) }),
+  baseline: obj({ workflows: list(workflow) }),
+  memory: obj({
+    run: count,
+    verdicts: map(obj({ title: text, verdict: one('right', 'bad_ux', 'not_real'), comment: str, 'proposal?': one('accept', 'retry', 'keep_current'), testCurrent: bool, hash: text, run: count })),
+    issues: list(obj({ id, kind: one('bug', 'ux'), title: text, workflowId: id, severity, steps: list(str), expected: text, actual: text, status: one('open', 'fixed', 'ignored'), 'reason?': str, firstRun: count, lastRun: count })),
+    improvements: list(obj({ workflowId: id, title: text, comment: str, rationale: text, checks: list(text), hash: text, acceptedRun: count, status: one('accepted', 'built', 'partly_built', 'not_built', 'regressed') })),
+  }),
+};
+
+const duplicates = xs => xs.filter((x, i) => xs.indexOf(x) !== i);
+function checkSteps(steps, at, out) {
+  const ids = steps.map(s => s.id);
+  for (const d of duplicates(ids)) out.push(`${at} repeats step id "${d}"`);
+  for (const s of steps) for (const n of s.next) if (!ids.includes(n.to)) out.push(`${at} step "${s.id}" leads to "${n.to}", which does not exist`);
+}
+function checkMeaning(kind, data, out) {
+  if (kind === 'workflows' || kind === 'proposals') {
+    for (const d of duplicates(data.workflows.map(w => w.id))) out.push(`workflow id "${d}" is repeated`);
+    for (const w of data.workflows) {
+      checkSteps(w.steps, w.id, out);
+      if (w.proposal) checkSteps(w.proposal.steps, `${w.id} proposal`, out);
+    }
+  }
+  if (kind === 'inventory') for (const d of duplicates(data.items.map(i => i.id))) out.push(`inventory id "${d}" is repeated`);
+  if (kind === 'exploration') for (const m of data.marks) if (m.status !== 'reached' && !m.reason.trim()) out.push(`mark "${m.itemId}" is ${m.status} and needs a reason`);
+}
+
+export function validate(name, data) {
+  const kind = name.split('/')[0];
+  if (!schemas[kind]) return [`Unknown state file "${name}"`];
+  const out = [];
+  schemas[kind](data, kind, out);
+  if (!out.length) checkMeaning(kind, data, out);
+  return out;
+}
+
+// --- files ----------------------------------------------------------------
+function fileFor(dir, name) {
+  const parts = name.split('/');
+  if (parts.length > 2 || !parts.every(p => ID.test(p))) throw new Error(`Invalid state name "${name}"`);
+  return join(stateDir(dir), `${name}.json`);
+}
+export const hasState = (dir, name) => existsSync(fileFor(dir, name));
+
+export function readState(dir, name) {
+  const file = fileFor(dir, name);
+  if (!existsSync(file)) throw new Error(`${name}.json does not exist yet in .uxmate/`);
+  let data;
+  try { data = JSON.parse(readFileSync(file, 'utf8')); }
+  catch (e) { throw new Error(`${name}.json is not valid JSON: ${e.message}`); }
+  const problems = validate(name, data);
+  if (problems.length) throw new Error(`${name}.json has problems:\n- ${problems.join('\n- ')}`);
+  return data;
+}
+
+export function writeState(dir, name, data) {
+  const file = fileFor(dir, name);
+  const problems = validate(name, data);
+  if (problems.length) throw new Error(`${name}.json was not saved:\n- ${problems.join('\n- ')}`);
+  mkdirSync(dirname(file), { recursive: true });
+  writeFileSync(`${file}.tmp`, JSON.stringify(data, null, 2) + '\n');
+  renameSync(`${file}.tmp`, file);
+}
+
+export function listState(dir, folder) {
+  const path = join(stateDir(dir), folder);
+  if (!existsSync(path)) return [];
+  return readdirSync(path).filter(f => f.endsWith('.json')).sort().map(f => readState(dir, `${folder}/${f.slice(0, -5)}`));
+}
+
+export function initProject(dir, settings = {}) {
+  const defaults = { platform: 'web', allowedHosts: [], allowDestructive: false, maxPages: 100, maxPerRoute: 3, maxWorkflows: 20 };
+  const current = hasState(dir, 'config') ? readState(dir, 'config') : {};
+  writeState(dir, 'config', { ...defaults, ...current, ...settings });
+  const ignore = join(dir, '.gitignore');
+  const before = existsSync(ignore) ? readFileSync(ignore, 'utf8') : '';
+  // Memory is worth sharing with a team. Screenshots and results may be private, so they stay out of git.
+  if (!before.split(/\r?\n/).includes('!.uxmate/memory.json')) {
+    writeFileSync(ignore, before + (before && !before.endsWith('\n') ? '\n' : '') + '.uxmate/*\n!.uxmate/memory.json\n');
+  }
+}
+
+// Captured by a walk, so not part of what a person approved.
+const CAPTURED = new Set(['screenshot', 'url', 'ms', 'fields', 'required', 'box', 'missed', 'phone', 'phoneBox']);
+const canonical = v => Array.isArray(v) ? v.map(canonical)
+  : isObj(v) ? Object.fromEntries(Object.keys(v).filter(k => !CAPTURED.has(k)).sort().map(k => [k, canonical(v[k])])) : v;
+export const workflowHash = workflows => createHash('sha256').update(JSON.stringify(canonical(workflows))).digest('hex');

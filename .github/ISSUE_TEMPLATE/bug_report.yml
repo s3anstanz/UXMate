@@ -1,0 +1,36 @@
+name: Bug report
+description: UXMate did something wrong, missed something, or crashed
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting. Screenshots of your app may show private data, so check them before you attach them. Never paste passwords or keys.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what did you expect?
+    validations:
+      required: true
+  - type: input
+    id: agent
+    attributes:
+      label: Coding agent and version
+      placeholder: Claude Code, Codex CLI, Cursor ...
+    validations:
+      required: true
+  - type: dropdown
+    id: stage
+    attributes:
+      label: Where did it go wrong?
+      options: [Installing, Mapping the code, Exploring the app, Defining workflows, The workflow board, Testing, Something else]
+  - type: input
+    id: system
+    attributes:
+      label: Computer, browser and Node version
+      placeholder: macOS 27, Chrome, Node 24. For a board problem, add the window size.
+  - type: textarea
+    id: output
+    attributes:
+      label: Output or steps to see it again
+      render: text

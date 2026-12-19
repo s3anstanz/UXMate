@@ -1,0 +1,69 @@
+import { writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { improvementStatus, loadMemory } from './memory.mjs';
+import { listState, readState, stateDir } from './state.mjs';
+
+const ORDER = ['critical', 'high', 'medium', 'low'];
+const bySeverity = (a, b) => ORDER.indexOf(a.severity) - ORDER.indexOf(b.severity);
+const esc = s => String(s).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
+const LENS = { ux: 'Simulated user', happy: 'Happy path', edge: 'Edge cases', accessibility: 'Accessibility', device: 'Devices', recheck: 'Recheck of a known issue', verify: 'Check that an improvement was built' };
+const STATUS = { accepted: 'Not checked yet', built: 'Built', partly_built: 'Partly built', not_built: 'Not built', regressed: 'Was built, now broken' };
+
+export function report(dir) {
+  const { assignments } = readState(dir, 'assignments');
+  const { workflows } = readState(dir, 'workflows');
+  const findings = listState(dir, 'findings').sort(bySeverity);
+  const results = listState(dir, 'results');
+  const confirmed = f => f.reproduction?.reproduced && f.reproduction.by !== f.foundBy;
+  const memory = loadMemory(dir);
+  const issueOf = f => memory.issues.find(i => i.id === f.issueId);
+  const bugs = findings.filter(f => f.kind === 'bug' && confirmed(f) && !issueOf(f));
+  const unconfirmed = findings.filter(f => f.kind === 'bug' && !confirmed(f) && issueOf(f)?.status !== 'ignored');
+  const ux = findings.filter(f => f.kind === 'ux' && !issueOf(f));
+  const seen = i => findings.some(f => f.issueId === i.id && (f.kind === 'ux' || confirmed(f)));
+  const recheck = i => results.find(r => r.assignmentId === `${i.id}--recheck`)?.outcome;
+  const ignored = memory.issues.filter(i => i.status === 'ignored' && findings.some(f => f.issueId === i.id));
+  const known = memory.issues.filter(i => i.status !== 'ignored' && (seen(i) || recheck(i) === 'issues')).map(i => ({ ...i, returned: i.status === 'fixed' }));
+  const fixed = memory.issues.filter(i => i.status === 'open' && !seen(i) && recheck(i) === 'passed');
+  const improvements = memory.improvements.map(i => {
+    const result = results.find(r => r.assignmentId === `${i.workflowId}--verify` && r.outcome !== 'blocked');
+    return result ? { ...i, status: improvementStatus(i, result), checked: i.checks.map(text => result.checks?.find(c => c.text === text) ?? { text, passed: false, evidence: 'Not checked' }) } : i;
+  });
+  const covered = new Set([...findings.map(f => f.assignmentId), ...results.filter(r => r.outcome !== 'blocked').map(r => r.assignmentId)]);
+  const untested = assignments.filter(a => !covered.has(a.id)).map(a => ({ ...a, reason: results.find(r => r.assignmentId === a.id)?.notes || 'No result was recorded' }));
+  const out = { bugs, known, fixed, ignored, ux, unconfirmed, untested, improvements };
+
+  const name = id => workflows.find(w => w.id === assignments.find(a => a.id === id)?.workflowId)?.title ?? id;
+  const nameOf = f => f.assignmentId ? name(f.assignmentId) : workflows.find(w => w.id === f.workflowId)?.title ?? f.workflowId;
+  const why = f => !f.reproduction ? 'Nobody has tried to reproduce it' : f.reproduction.reproduced ? 'Only its own finder reproduced it' : `Could not be reproduced. ${f.reproduction.notes}`;
+  const sections = [
+    [memory.run > 1 ? 'New bugs' : 'Confirmed bugs', 'Each was reproduced by a second agent.', bugs, () => ''],
+    ...(known.length ? [['Still there', 'Known from an earlier run.', known, i => i.returned ? 'Fixed before, now back' : `First seen in run ${i.firstRun}`]] : []),
+    ['UX findings', 'From simulated users. Treat these as hypotheses to check with real people.', ux, () => 'Simulated user'],
+    ['Unconfirmed', 'Not proven, so not counted as bugs.', unconfirmed, why],
+  ];
+  const md = ['# UXMate report', '', `${bugs.length} ${memory.run > 1 ? 'new' : 'confirmed'} bugs, ${known.length ? `${known.length} still there, ` : ''}${fixed.length ? `${fixed.length} fixed, ` : ''}${ux.length} UX findings, ${unconfirmed.length} unconfirmed, ${untested.length} checks not completed.`, ''];
+  const lists = [
+    ['Improvements you accepted', improvements.flatMap(i => [`${i.title}: ${STATUS[i.status]}`, ...(i.checked ?? []).map(c => `${c.passed ? 'Yes' : 'No'}: ${c.text}. ${c.evidence}`)])],
+    ['Fixed since the last run', fixed.map(i => i.title)], ['Seen but ignored', ignored.map(i => `${i.title}: ${i.reason}`)],
+  ].filter(([, items]) => items.length);
+  for (const [title, items] of lists) md.push(`## ${title}`, '', ...items.map(i => `- ${i}`), '');
+  for (const [title, intro, items, note] of sections) {
+    md.push(`## ${title}`, '', intro, '');
+    if (!items.length) md.push('None.', '');
+    for (const f of items) md.push(`### ${f.title}`, '', `**Severity:** ${f.severity}. **Workflow:** ${nameOf(f)}.${note(f) ? ` **${note(f)}**` : ''}`, '', ...f.steps.map((s, i) => `${i + 1}. ${s}`), '', `- Expected: ${f.expected}`, `- Actual: ${f.actual}`, ...(f.evidence ?? []).map(e => `- Evidence: ${e}`), '');
+  }
+  md.push('## Not tested', '', ...(untested.length ? untested.map(a => `- ${name(a.id)}, ${LENS[a.lens].toLowerCase()}: ${a.reason}`) : ['Everything assigned was tested.']), '');
+  writeFileSync(join(stateDir(dir), 'report.md'), md.join('\n'));
+
+  const card = note => f => `<article><h3>${esc(f.title)}</h3><p class="meta"><b class="${f.severity}">${f.severity}</b> ${esc(nameOf(f))}${note(f) ? ` · ${esc(note(f))}` : ''}</p>
+<ol>${f.steps.map(s => `<li>${esc(s)}</li>`).join('')}</ol><dl><dt>Expected</dt><dd>${esc(f.expected)}</dd><dt>Actual</dt><dd>${esc(f.actual)}</dd></dl>
+${(f.evidence ?? []).map(e => /^shots\/[\w/.-]+\.png$/.test(e) && !e.includes('..') ? `<img src="${esc(e)}" alt="Evidence for ${esc(f.title)}">` : `<p class="meta">${esc(e)}</p>`).join('')}</article>`;
+  writeFileSync(join(stateDir(dir), 'report.html'), `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>UXMate report</title>
+<style>:root{color-scheme:light dark;--bg:light-dark(#e9edf0,#12181c);--card:light-dark(#fff,#1b2329);--ink:light-dark(#16212a,#e6ecf0);--soft:light-dark(#53616c,#9fadb8);--line:light-dark(#cfd7dd,#33404a)}
+body{font:16px/1.55 system-ui,sans-serif;background:var(--bg);color:var(--ink);margin:0}main{max-width:820px;margin:auto;padding:32px 16px 64px}h1{font-size:28px}h2{margin-top:40px}article{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:16px 20px;margin:12px 0;overflow-wrap:anywhere}
+h3{margin:0}.meta{color:var(--soft)}.critical,.high{color:light-dark(#a82f12,#ff9d80)}dt{font-weight:600}dd{margin:0 0 8px}img{max-width:100%;border:1px solid var(--line)}</style>
+<main><h1>UXMate report</h1><p>${md[2]}</p>${lists.map(([title, items]) => `<h2>${title}</h2><ul>${items.map(i => `<li>${esc(i)}</li>`).join('')}</ul>`).join('')}${sections.map(([title, intro, items, note]) => `<h2>${title}</h2><p class="meta">${intro}</p>${items.map(card(note)).join('') || '<p>None.</p>'}`).join('')}
+<h2>Not tested</h2>${untested.length ? `<ul>${untested.map(a => `<li>${esc(name(a.id))}, ${LENS[a.lens].toLowerCase()}: ${esc(a.reason)}</li>`).join('')}</ul>` : '<p>Everything assigned was tested.</p>'}</main></html>`);
+  return out;
+}

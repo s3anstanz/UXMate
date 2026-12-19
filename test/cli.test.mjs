@@ -1,0 +1,55 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { execFile } from 'node:child_process';
+import { readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { readState, writeState } from '../skills/uxmate/scripts/lib/state.mjs';
+import { startSampleApp } from '../sample-app/server.mjs';
+import { flow, projectWith, proposal, tempDir } from './helpers.mjs';
+
+const CLI = new URL('../skills/uxmate/scripts/uxmate.mjs', import.meta.url).pathname.replace(/%20/g, ' ');
+const run = (dir, ...args) => new Promise(r => execFile(process.execPath, [CLI, ...args], { cwd: dir }, (e, out, err) => r({ code: e?.code ?? 0, out, err })));
+
+test('init, crawl, mark and coverage work from the command line', async t => {
+  const app = await startSampleApp(0);
+  t.after(() => app.close());
+  const dir = tempDir();
+  assert.equal((await run(dir, 'init', '--url', app.url)).code, 0);
+  const c = await run(dir, 'crawl', '--seed', '/admin');
+  assert.equal(c.code, 0, c.err);
+  assert.match(c.out, /pages/);
+  writeState(dir, 'inventory', { items: [{ id: 'admin', kind: 'route', name: 'Admin', path: '/admin', source: 's' }, { id: 'beta', kind: 'component', name: 'Beta', source: 's' }] });
+  assert.equal((await run(dir, 'mark', 'beta', 'blocked')).code, 1);
+  assert.equal((await run(dir, 'mark', 'nope', 'reached')).code, 1);
+  assert.equal((await run(dir, 'mark', 'beta', 'blocked', '--reason', 'Flag is off')).code, 0);
+  assert.match((await run(dir, 'coverage')).out, /1 reached, 1 blocked, 0 unreached/);
+});
+
+test('an app that is down exits with an error', async () => {
+  const dir = tempDir();
+  await run(dir, 'init', '--url', 'http://127.0.0.1:9');
+  const r = await run(dir, 'crawl');
+  assert.equal(r.code, 1);
+  assert.match(r.err, /Could not reach/);
+});
+
+test('decisions can be made in chat, and assign stays locked until approve', async () => {
+  const dir = projectWith([flow('a'), flow('b', { proposal })]);
+  assert.equal((await run(dir, 'assign')).code, 1);
+  assert.equal((await run(dir, 'decide', 'a', 'right')).code, 0);
+  assert.match((await run(dir, 'approve')).err, /Flow b/);
+  assert.equal((await run(dir, 'decide', 'b', 'bad_ux', '--comment', 'Slow', '--proposal', 'accept')).code, 0);
+  assert.equal(readState(dir, 'approval').decisions.a.verdict, 'right');
+  assert.equal((await run(dir, 'approve')).code, 0);
+  assert.match((await run(dir, 'assign')).out, /5 assignments/);
+});
+
+test('bad state and unknown commands fail clearly', async () => {
+  const dir = projectWith([flow('a')]);
+  writeFileSync(join(dir, '.uxmate', 'inventory.json'), '{"items":[{}]}');
+  const v = await run(dir, 'validate', 'inventory');
+  assert.equal(v.code, 1);
+  assert.match(v.err, /source is missing/);
+  assert.match((await run(dir, 'dance')).err, /Unknown command/);
+  assert.match((await run(dir, 'help')).out, /uxmate review/);
+});
