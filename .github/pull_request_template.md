@@ -20,7 +20,9 @@
 
 ## Screenshots
 
-<!-- Required for any change users can see. Delete this section otherwise. -->
+<!-- Optional. Include screenshots only when they help reviewers understand
+a significant visual or interaction change. Otherwise, delete this section.
+Never create a separate branch solely to host screenshots. -->
 
 ## Risks and follow-ups
 

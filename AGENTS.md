@@ -84,8 +84,9 @@ Rules:
    bullet starts with an imperative verb.
 5. **Testing:** the commands you ran and their results, plus any manual
    checks. Add new or changed tests by name. If something is untested, say so.
-6. **Screenshots:** required for any change to what a user sees (reports,
-   board, sample app). Delete the section otherwise.
+6. **Screenshots:** optional. Include them only when they help reviewers
+   understand a significant visual or interaction change. Otherwise, delete
+   the section. Never create a separate branch solely to host screenshots.
 7. **Risks and follow-ups:** anything a reviewer should watch, breaking
    changes, or work left for later. Write "None" if there is nothing.
 8. Remove template sections that do not apply rather than leaving them empty,
