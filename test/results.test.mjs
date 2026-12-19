@@ -1,0 +1,285 @@
+import { test, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync, writeFileSync, symlinkSync, unlinkSync } from 'node:fs';
+import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { launchBrowser } from '../skills/uxmate/scripts/lib/drivers/web.mjs';
+import { assign } from '../skills/uxmate/scripts/lib/assign.mjs';
+import { submit } from '../skills/uxmate/scripts/lib/review.mjs';
+import { finish } from '../skills/uxmate/scripts/lib/finish.mjs';
+import { report } from '../skills/uxmate/scripts/lib/report.mjs';
+import { readState, writeState } from '../skills/uxmate/scripts/lib/state.mjs';
+import { flow, projectWith, PNG } from './helpers.mjs';
+
+let browser;
+before(async () => {
+  browser = await launchBrowser(process.cwd());
+});
+after(() => browser.close());
+const approve = (dir) =>
+  submit(dir, { action: 'approve', decisions: { a: { verdict: 'right', comment: '', testCurrent: false } } });
+const file = (dir, path = 'report.html') => join(dir, '.uxmate', path);
+const payload = '</script><script>window.injected=true</script><img src="https://example.org">';
+function fixture() {
+  const dir = projectWith([flow('a')]);
+  approve(dir);
+  assign(dir);
+  const bug = {
+    id: 'lost',
+    title: 'Notes revert',
+    assignmentId: 'a--happy',
+    kind: 'bug',
+    severity: 'high',
+    device: 'Phone',
+    steps: ['Edit notes', 'Reload'],
+    expected: 'New notes',
+    actual: 'Old notes',
+    evidence: ['shots/x/one.png', 'Observed after reload'],
+    foundBy: 'first',
+    reproduction: { by: 'second', reproduced: true, notes: 'Reproduced on phone' },
+  };
+  writeFileSync(file(dir, 'shots/x/one.png'), PNG);
+  writeState(dir, 'findings/lost', bug);
+  writeState(dir, 'findings/slow', {
+    ...bug,
+    id: 'slow',
+    title: 'Too many screens',
+    device: 'Desktop',
+    assignmentId: 'a--ux',
+    kind: 'ux',
+    evidence: ['Three steps'],
+    reproduction: undefined,
+  });
+  writeState(dir, 'findings/raw', {
+    ...bug,
+    id: 'raw',
+    device: undefined,
+    title: payload,
+    evidence: ['shots/missing.png', '../secret.png'],
+    reproduction: undefined,
+  });
+  for (const [lens, outcome] of [
+    ['happy', 'issues'],
+    ['ux', 'issues'],
+    ['edge', 'blocked'],
+  ]) {
+    const assignmentId = 'a--' + lens;
+    writeState(dir, 'results/' + assignmentId, {
+      assignmentId,
+      outcome,
+      by: 'first',
+      notes: outcome === 'blocked' ? 'No fixture' : '',
+    });
+  }
+  report(dir);
+  return dir;
+}
+
+async function open(t, dir, path, colorScheme = 'light') {
+  const p = await browser.newPage({ colorScheme });
+  const errors = [];
+  p.on('pageerror', (e) => errors.push(e.message));
+  p.on('request', (r) => {
+    if (/^https?:/.test(r.url())) errors.push(r.url());
+  });
+  p.setDefaultTimeout(3000);
+  t.after(async () => {
+    await p.close();
+    assert.deepEqual(errors, []);
+  });
+  await p.goto(pathToFileURL(file(dir, path)).href);
+  return p;
+}
+
+test('real report counts, blocker details, device filters, navigation and empty combinations', async (t) => {
+  const p = await open(t, fixture());
+  assert.deepEqual(await p.locator('.stats b').allTextContents(), ['2', '1', '1', '3']);
+  await p.click('#blocked');
+  assert.match(await p.innerText('dialog'), /No fixture/);
+  assert.match(await p.innerText('dialog'), /No result was recorded/);
+  await p.keyboard.press('Escape');
+  await p.click('#next');
+  assert.match(await p.innerText('#detail'), /Too many screens/);
+  await p.click('#previous');
+  await p.selectOption('#device', 'Phone');
+  assert.equal(await p.locator('.item').count(), 1);
+  await p.click('[data-f=ux]');
+  assert.match(await p.innerText('#detail'), /No matching/);
+  await p.selectOption('#device', 'Desktop');
+  await p.click('.actions .primary');
+  assert.match(await p.inputValue('textarea'), /Review this observation/);
+  await p.keyboard.press('Escape');
+  await p.click('#summary');
+  assert.match(await p.inputValue('textarea'), /No fixture/);
+});
+
+test('archived report retains local screenshots and uses the real saved ID for the handoff', async (t) => {
+  const dir = fixture();
+  finish(dir);
+  unlinkSync(file(dir, 'shots/x/one.png'));
+  const p = await open(t, dir, 'runs/1/report.html', 'dark');
+  assert.equal(await p.locator('body.dark').count(), 1);
+  await p.click('#theme');
+  assert.equal(await p.locator('body.dark').count(), 0);
+  await p.click('figure button');
+  assert.equal(await p.locator('dialog img').evaluate((img) => img.naturalWidth), 1);
+  await p.keyboard.press('Escape');
+  await p.evaluate(() => Object.defineProperty(navigator, 'clipboard', { value: undefined }));
+  await p.click('.actions .primary');
+  assert.match(await p.inputValue('textarea'), /Notes revert.*New notes.*Old notes/s);
+  assert.match(await p.innerText('dialog button.primary'), /selected/);
+  await p.keyboard.press('Escape');
+  await p.click('.actions .outline');
+  assert.match(await p.inputValue('textarea'), /uxmate recheck issue-1/);
+  assert.equal(readState(dir, 'memory').issues[0].title, 'Notes revert');
+});
+
+test('hostile text, absent screenshots and symlinks cannot load outside evidence', async (t) => {
+  const dir = fixture();
+  const f = readState(dir, 'findings/raw');
+  writeFileSync(file(dir, 'hidden.png'), PNG);
+  symlinkSync(file(dir, 'hidden.png'), file(dir, 'shots/link.png'));
+  f.evidence.push('shots/link.png', 'shots/../hidden.png', 'https://example.org/image.png');
+  writeState(dir, 'findings/raw', f);
+  report(dir);
+  assert.ok(!readFileSync(file(dir), 'utf8').includes(payload));
+  const p = await open(t, dir);
+  await p.locator('.item').last().click();
+  assert.equal(await p.innerText('#detail h2'), payload);
+  assert.equal(await p.locator('#detail img').count(), 0);
+  assert.match(await p.innerText('#detail'), /Missing|missing/);
+  assert.equal(await p.evaluate(() => window.injected), undefined);
+  assert.equal(await p.locator('#detail').getByText('Copy fix request').count(), 0);
+});
+
+test('partial rechecks and completed fixes stay visible with no new findings', async (t) => {
+  const dir = fixture();
+  finish(dir);
+  approve(dir);
+  const [job] = assign(dir, 'issue-1');
+  writeState(dir, 'results/' + job.id, {
+    assignmentId: job.id,
+    by: 'third',
+    outcome: 'passed',
+    notes: 'Edit persisted on reopen',
+  });
+  report(dir);
+  const p = await open(t, dir);
+  assert.match(await p.innerText('main'), /Partial coverage: issue-1 only/);
+  assert.match(await p.innerText('#history'), /Edit persisted on reopen/);
+  assert.equal(await p.isVisible('.warn'), false);
+  assert.equal(await p.locator('.actions').count(), 0);
+});
+
+test('zero assignments do not imply success', async (t) => {
+  const dir = projectWith([flow('a')]);
+  writeState(dir, 'assignments', { assignments: [] });
+  report(dir);
+  const p = await open(t, dir);
+  assert.match(await p.innerText('#detail'), /No checks assigned/);
+  assert.doesNotMatch(await p.innerText('main'), /NaN|Infinity/);
+});
+
+test('long labels and evidence fit phone, tablet and desktop without horizontal scrolling', async (t) => {
+  const dir = fixture();
+  const f = readState(dir, 'findings/lost');
+  f.title = 'A'.repeat(140);
+  writeState(dir, 'findings/lost', f);
+  report(dir);
+  const p = await open(t, dir);
+  for (const width of [320, 390, 768, 1024, 1440]) {
+    await p.setViewportSize({ width, height: 820 });
+    assert.deepEqual(
+      await p.evaluate(() =>
+        [...document.querySelectorAll('html,.card,.item,.stats,.tabs')]
+          .filter((e) => e.scrollWidth > e.clientWidth + 1)
+          .map((e) => e.className),
+      ),
+      [],
+      'width ' + width,
+    );
+  }
+});
+
+test('keyboard users can inspect evidence, dismiss it and return to the selected item on mobile', async (t) => {
+  const p = await open(t, fixture());
+  await p.setViewportSize({ width: 390, height: 844 });
+  await p.locator('.item').first().focus();
+  await p.keyboard.press('Enter');
+  assert.equal(await p.evaluate(() => document.activeElement.id), 'detail');
+  await p.focus('figure button');
+  await p.keyboard.press('Enter');
+  assert.ok(await p.isVisible('dialog'));
+  await p.keyboard.press('Escape');
+  assert.ok(await p.locator('figure button').evaluate((el) => el === document.activeElement));
+  await p.click('.back');
+  assert.equal(await p.locator('.item:focus').getAttribute('aria-pressed'), 'true');
+});
+
+test('a finding observed on both devices counts once and remains visible under either filter', async (t) => {
+  const dir = fixture();
+  const f = readState(dir, 'findings/lost');
+  writeState(dir, 'findings/lost', { ...f, device: 'Both' });
+  report(dir);
+  const p = await open(t, dir);
+  for (const device of ['Desktop', 'Phone']) {
+    await p.selectOption('#device', device);
+    assert.equal(await p.locator('.item').filter({ hasText: 'Notes revert' }).count(), 1);
+    assert.equal(await p.innerText('[data-f=bug]'), 'Bugs 1');
+  }
+  await p.evaluate(() =>
+    Object.defineProperty(navigator, 'clipboard', {
+      value: {
+        writeText: async (value) => {
+          window.copied = value;
+        },
+      },
+    }),
+  );
+  await p.click('.actions .primary');
+  assert.match(await p.evaluate(() => window.copied), /Notes revert.*Both.*New notes/s);
+  await p.keyboard.press('Escape');
+  await p.click('.actions .outline');
+  assert.doesNotMatch(await p.inputValue('textarea'), /uxmate recheck lost/);
+});
+
+test('a repeat audit shows known bugs, new UX issues, ignored issues and preserved IDs', async (t) => {
+  const dir = fixture();
+  finish(dir);
+  const m = readState(dir, 'memory');
+  m.issues[1].status = 'ignored';
+  m.issues[1].reason = 'Accepted tradeoff';
+  writeState(dir, 'memory', m);
+  approve(dir);
+  assign(dir);
+  const [bug, ux] = m.issues;
+  const finding = {
+    id: 'repeated',
+    assignmentId: 'a--happy',
+    issueId: bug.id,
+    severity: 'high',
+    title: bug.title,
+    kind: 'bug',
+    steps: bug.steps,
+    expected: bug.expected,
+    actual: bug.actual,
+    evidence: ['Still present today'],
+    foundBy: 'qa',
+    reproduction: { reproduced: true, by: 'other', notes: 'Observed again' },
+  };
+  writeState(dir, 'findings/repeated', finding);
+  writeState(dir, 'findings/ignored', { ...finding, id: 'ignored', kind: 'ux', issueId: ux.id });
+  writeState(dir, 'findings/new', {
+    ...finding,
+    id: 'new',
+    issueId: undefined,
+    kind: 'ux',
+    title: 'Unclear label',
+  });
+  finish(dir);
+  const p = await open(t, dir, 'runs/2/report.html');
+  assert.match(await p.innerText('#detail'), /issue-1.*Still there.*Still present today/s);
+  assert.match(await p.innerText('#history'), /Accepted tradeoff/);
+  await p.click('[data-f=ux]');
+  assert.match(await p.innerText('#detail'), /issue-3.*Unclear label/s);
+});

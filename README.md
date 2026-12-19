@@ -28,6 +28,14 @@ Run it again after a release and it remembers your decisions and known issues, s
 4. **You decide.** The board opens in your browser. Click any marker to see what is wrong and the evidence for it, then give each workflow your verdict.
 5. **Test.** Only what you approved is tested. Findings come back as a report you can act on.
 
+## Read your results
+
+Open `.uxmate/report.html` after running `uxmate report`. Start with incomplete checks, then filter findings by type or device. Select a finding to inspect the steps, expected and observed behavior, and screenshot evidence. Keyboard users can tab through the findings and dismiss dialogs with Escape.
+
+Use **Copy fix request** to prepare a prompt for your assistant. **Recheck issue** prepares instructions for a saved bug. Neither action runs code. After `uxmate finish`, open the numbered report under `.uxmate/runs/` for the saved issue IDs. The Markdown report is still available.
+
+The HTML works offline and contains the referenced local screenshots. Review sensitive content before sharing a report or pasting a draft.
+
 ## Follow up on one bug
 
 After an audit, ask “Give me a fix request for issue-1.” UXMate uses the saved steps, expected behavior, observations and a local reference to the original finding. You can ask your coding assistant to implement the change separately.

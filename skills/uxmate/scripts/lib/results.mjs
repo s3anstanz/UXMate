@@ -1,0 +1,85 @@
+import { lstatSync, readFileSync, writeFileSync } from 'node:fs';
+import { basename, join, resolve } from 'node:path';
+import { stateDir } from './state.mjs';
+
+const asset = (name) => readFileSync(new URL('../assets/results/' + name, import.meta.url), 'utf8');
+
+// Snapshot only explicit local screenshot references. The archived HTML must
+// survive a new walk replacing the working shots directory.
+function screenshot(root, path) {
+  if (!/^shots\/(?:[\w-]+\/)*[\w.-]+\.png$/.test(path)) return;
+  try {
+    let file = root;
+    for (const part of path.split('/')) {
+      file = join(file, part);
+      if (lstatSync(file).isSymbolicLink()) return;
+    }
+    if (!lstatSync(file).isFile()) return;
+    const png = readFileSync(file);
+    if (png.subarray(0, 8).toString('hex') === '89504e470d0a1a0a')
+      return 'data:image/png;base64,' + png.toString('base64');
+  } catch {
+    /* Missing evidence remains visible as a path. */
+  }
+}
+
+export function writeResults(
+  dir,
+  { run, target, assignments, issueIds, unconfirmed, findings, sections, lists, untested, nameOf },
+) {
+  const root = stateDir(dir),
+    images = Object.create(null);
+  const rows = sections.flatMap(([label, , items, note]) =>
+    items.map((f) => {
+      const known = !f.assignmentId;
+      const provisional = unconfirmed.includes(f);
+      const saved = known || !!issueIds?.has(f);
+      const id = issueIds?.get(f) ?? f.id;
+      const source = known
+        ? (findings.find((item) => item.issueId === f.id && !unconfirmed.includes(item)) ?? f)
+        : f;
+      const evidence = source.evidence ?? [];
+      for (const value of evidence) {
+        if (value.startsWith('shots/')) images[value] ??= screenshot(root, value);
+      }
+      const device =
+        source.device ??
+        f.device ??
+        (evidence.some((e) => /^shots\/.*\/phone\//.test(e)) ? 'Phone' : 'Unspecified');
+      return {
+        id,
+        saved,
+        label,
+        workflow: nameOf(f),
+        device,
+        title: f.title,
+        severity: f.severity,
+        kind: provisional ? 'unconfirmed' : f.kind,
+        steps: f.steps,
+        expected: f.expected,
+        actual: f.actual,
+        note: note(f),
+        observation: source.reproduction?.notes,
+        evidence,
+      };
+    }),
+  );
+  const data = {
+    scope: target ? `Partial coverage: ${target} only.` : '',
+    project: basename(resolve(dir)),
+    run,
+    total: assignments.length,
+    flows: new Set(assignments.map((a) => a.workflowId)).size,
+    rows,
+    lists,
+    untested,
+    images,
+  };
+  // No raw app text belongs in executable markup, even in a local report.
+  const json = JSON.stringify(data).replaceAll('<', '\\u003c');
+  const html = asset('index.html')
+    .replace('/*STYLE*/', () => asset('style.css'))
+    .replace('/*SCRIPT*/', () => asset('app.js'))
+    .replace('/*DATA*/', () => json);
+  writeFileSync(join(root, 'report.html'), html);
+}
