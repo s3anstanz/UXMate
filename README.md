@@ -40,7 +40,7 @@ Or paste this into your assistant:
 
 > Install the uxmate skill from https://github.com/s3anstanz/UXMate
 
-You need Node 22.20 or newer and Chrome. For iOS apps you also need a Mac with Xcode. Anything else is set up the first time you use it, and you are asked first.
+You need Node 22.20 or newer and Chrome. Anything else is set up the first time you use it, and you are asked first.
 
 Then open your app's project and say:
 
@@ -55,7 +55,7 @@ Everything it records goes in `.uxmate/` inside your project, so the next run, o
 | | Status |
 |---|---|
 | Web apps | Supported, on desktop and at phone size in Chrome. Phone size in Chrome is close to, but not the same as, Safari on a real iPhone. |
-| iOS apps | Early. `uxmate setup-ios` checks your Mac and sets up a dedicated iPhone simulator, so your own simulators are left alone. |
+| iOS apps | Coming soon. Auditing native iOS apps in the iPhone simulator is being built. `uxmate setup-ios` already checks your Mac and sets up a dedicated simulator, so your own simulators are left alone. |
 | Android apps | Not tested yet. |
 | Claude Code | Finds the skill. A full audit is in progress. |
 | Codex CLI | Finds the skill. A full audit has not been run yet. |
