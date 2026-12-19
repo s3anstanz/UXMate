@@ -375,6 +375,8 @@ test('copy and send include saved and typed comment-only feedback, without appro
   await page.getByLabel('Add a comment').fill('Keep <strong>filters</strong>');
   await pressButton(page, 'Review scope');
   assert.equal(await page.locator('dialog strong').count(), 0);
+  const send = await page.getByRole('button', { name: 'Send feedback to agent' }).boundingBox();
+  assert.ok(send.y + send.height < page.viewportSize().height, 'handoff is visible without scrolling');
   await page.evaluate(() => Object.defineProperty(navigator, 'clipboard', { value: { writeText: async s => { window.copied = s; } } }));
   await pressButton(page, 'Copy for chat');
   const copied = await page.evaluate(() => window.copied);

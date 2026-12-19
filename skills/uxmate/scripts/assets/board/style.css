@@ -257,3 +257,4 @@ button.phone-alert { margin-top:6px; }
 .jump:hover { background:var(--fill) }
 .jump[aria-current=true] { background:var(--fill2); color:var(--accent-text) }
 .comment-editor .note.dirty { box-shadow:inset 0 -2px var(--accent) }
+.scope .send:enabled { color:var(--accent-text); box-shadow:inset 0 0 0 1px currentColor }

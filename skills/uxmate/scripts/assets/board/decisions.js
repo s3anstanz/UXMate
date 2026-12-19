@@ -140,6 +140,9 @@ function reviewScope(message) {
   const pending = openCall(), count = runs();
   show('Review test scope', 'sheet scope',
     h('p', { class: 'soft', role: 'status' }, message || (savedAt ? 'Last saved locally at ' + stamp(savedAt) : 'Review your decisions before sending.')),
+    h('p', {}, 'Save a local draft or send all feedback to the waiting agent. Sending includes unsaved comments and leaves tests unapproved.'),
+    h('div', { class: 'opts' }, h('button', { class: 'btn', onclick: () => persist() }, 'Save review'), copyButton(),
+      h('button', { class: 'btn send', disabled: !touched(), onclick: () => finish('feedback') }, 'Send feedback to agent')),
     WF.map(w => h('section', {}, h('h3', {}, w.title), h('p', {}, reviewLabel(w)),
       comment(w.id) ? h('p', {}, drafts[w.id] !== undefined ? 'Unsaved comment · ' : '', comment(w.id)) : null,
       h('p', { class: 'soft' }, plural(checks(w), 'check'), phoneSteps(w).length ? ' · Phone issue' : ''),
@@ -147,9 +150,6 @@ function reviewScope(message) {
     h('h3', {}, plural(count, 'check') + ' selected'),
     h('p', {}, 'Includes user, happy path, edge, accessibility and device checks for selected flows, plus relevant bug and improvement rechecks.'),
     h('p', {}, 'Testing can change test data. It does not authorize source edits.'),
-    h('p', {}, 'Save keeps a local draft. Send returns all feedback, including typed comments, to the waiting agent without approving tests.'),
-    h('div', { class: 'opts' }, h('button', { class: 'btn', onclick: () => persist() }, 'Save review'), copyButton(),
-      h('button', { class: 'btn', disabled: !touched(), onclick: () => finish('feedback') }, 'Send feedback to agent')),
     pending ? h('p', { class: 'soft' }, 'Resolve pending decisions or send feedback for revision before testing.') :
       count ? h('button', { class: 'btn go', onclick: () => finish('approve') }, 'Approve and run ' + plural(count, 'check')) : h('p', {}, 'No checks selected.'));
 }
