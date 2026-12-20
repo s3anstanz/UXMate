@@ -69,12 +69,14 @@ const workflow = obj({
   id, title: text, persona: text, goal: text, 'skipLogin?': bool, steps: list(step), score: num,
   confidence: one('high', 'medium', 'low'), evidence: list(str), dissent: list(str), 'foundBy?': list(str), 'why?': str,
   'proposal?': obj({ rationale: text, tradeoffs: list(str), steps: list(step), 'checks?': list(text) }),
+  // Actions that remove what a walk created, found by its "{unique}" name. Run after each path.
+  'cleanup?': list(action),
 });
 
 const nativePath = list(obj({ action, url: text, viewport: text, title: text }));
 const schemas = {
   config: obj({
-    platform: one('web', 'ios'), 'baseUrl?': str, allowedHosts: list(str), allowDestructive: bool, 'phone?': bool,
+    platform: one('web', 'ios'), 'baseUrl?': str, allowedHosts: list(str), allowDestructive: bool, 'allowCleanup?': bool, 'phone?': bool,
     maxPages: count, maxPerRoute: count, maxWorkflows: count, 'login?': list(action),
     'ios?': obj({ bundleId: text, appPath: text, device: text, testBackendConfirmed: bool,
       'navigation?': list(destination), 'maxActions?': count, 'maxDepth?': count, 'maxDurationSeconds?': count,
@@ -190,7 +192,9 @@ export function initProject(dir, settings = {}) {
   // Memory is worth sharing with a team. Screenshots and results may be private, so they stay out of git.
   if (!before.split(/\r?\n/).includes('!.uxmate/memory.json')) {
     writeFileSync(ignore, before + (before && !before.endsWith('\n') ? '\n' : '') + '.uxmate/*\n!.uxmate/memory.json\n');
+    return { gitignore: true };
   }
+  return { gitignore: false };
 }
 
 // Captured by a walk, so not part of what a person approved.

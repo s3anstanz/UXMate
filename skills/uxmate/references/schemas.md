@@ -14,7 +14,7 @@ Everything is in `.uxmate/`. Run `uxmate validate <name>` after writing a file. 
     { "type": "click", "role": "button", "name": "Sign in" } ] }
 ```
 
-`login` is optional and runs before exploring and before each walk. Add `"phone": false` when the app is not meant for phones. Otherwise every page and step is recorded on a desktop and in a phone-size window.
+`login` is optional and runs before exploring and before each walk. Write secrets as `$NAME`: the person sets `UXMATE_EMAIL` and `UXMATE_PASSWORD` in the terminal that runs `uxmate`, for a test account, and they are never saved. `allowCleanup` is optional: `true` lets a workflow's `cleanup` delete the records that walk created, and nothing else. Add `"phone": false` when the app is not meant for phones. Otherwise every page and step is recorded on a desktop and in a phone-size window.
 
 ## inventory.json
 
@@ -61,6 +61,8 @@ Workflows use the format below. Leave out `foundBy` and use an empty `dissent` l
 - `phoneFirst` is optional on a step: a list of actions a phone needs before `action`, such as `[{ "type": "click", "role": "button", "name": "Menu" }]`.
 - For a key press, use `{ "type": "press", "value": "Enter" }`. For a control with no name, use its role and `"name": ""`.
 - For `fill`, `name` is the field's label and `value` is what to type. `$NAME` values are read from the environment in workflows too.
+- `{unique}` in a `value`, `name` or `url` becomes a tag that is new for every walk, screen and path, such as `uxm3fa9c1d`. Use it in anything a walk creates, such as `"Buy milk {unique}"`, so desktop and phone records, and later walks, do not share names. A later step can click it by the same name.
+- `cleanup` is optional on a workflow: actions run after each path, in the same session, to remove what it created. They must open the record by clicking its `{unique}` name before any delete, and only a click can delete, such as `[{ "type": "goto", "url": "/tasks" }, { "type": "click", "role": "link", "name": "Buy milk {unique}" }, { "type": "click", "role": "link", "name": "Delete task" }]`. A delete there needs `allowCleanup` in `config.json`. Cleanup is skipped for a path that typed nothing with `{unique}`.
 - If you only have the words on a page and not the kind of control, use your best guess and say so in `evidence`. The walk will show whether it was right.
 - Never write `screenshot`, `url`, `ms`, `fields`, `required`, `missed`, `checked`, `phone`, or any `box` or `phoneBox`. The walk fills them in.
 

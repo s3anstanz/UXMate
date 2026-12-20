@@ -12,11 +12,11 @@ import { report } from './lib/report.mjs';
 import { agreements, startReview, submit, walkedUrls } from './lib/review.mjs';
 import { checkIos, fixNext, runProgram } from './lib/setup-ios.mjs';
 import { hasState, initProject, readState, writeState } from './lib/state.mjs';
-import { walk } from './lib/walk.mjs';
+import { UNIQUE, walk } from './lib/walk.mjs';
 
 const HELP = `UXMate
 
-  uxmate init --url <address>            Set up .uxmate/ in this project
+  uxmate init --url <address>            Set up .uxmate/ in this project (adds it to .gitignore)
   uxmate init --ios --app <path> --bundle <id>  Set up a simulator build
   uxmate confirm-backend                 Confirm the current build uses test data
   uxmate walk <id> --approve-actions     Run reviewed iOS actions on a disposable simulator
@@ -67,13 +67,15 @@ const commands = {
       const { inspectBuild } = await import('./lib/drivers/ios-build.mjs');
       const ios = { appPath: need(opt.app,'--app'), bundleId: need(opt.bundle,'--bundle'), device:'iPhone 16', testBackendConfirmed:false, resetStrategy:'reinstall' };
       const build = inspectBuild(dir, ios);
-      initProject(dir, { platform:'ios', ios, login:[], allowDestructive:false });
+      const { gitignore } = initProject(dir, { platform:'ios', ios, login:[], allowDestructive:false });
+      if (gitignore) say('Added ".uxmate/*" and "!.uxmate/memory.json" to .gitignore, so screenshots and results stay out of git and only memory is shared.');
       say(`Simulator build: ${build.app} (${ios.bundleId}, version ${build.version}, SHA-256 ${build.digest}). Verify test data before running uxmate confirm-backend.`);
       return;
     }
     const url = new URL(need(opt.url, '--url'));
-    initProject(dir, { platform: 'web', baseUrl: url.href.replace(/\/$/, '') });
+    const { gitignore } = initProject(dir, { platform: 'web', baseUrl: url.href.replace(/\/$/, '') });
     say('Ready. Settings are in .uxmate/config.json');
+    if (gitignore) say('Added ".uxmate/*" and "!.uxmate/memory.json" to .gitignore, so screenshots and results stay out of git and only memory is shared.');
   },
   async doctor() {
     const browser = await launchBrowser(dir);
@@ -125,7 +127,11 @@ const commands = {
     let failed = 0;
     const only = opt.only;
     if (only && !['desktop', 'phone'].includes(only)) throw new Error('--only must be desktop or phone');
+    const { workflows } = readState(dir, 'workflows');
     for (const id of ids) {
+      const w = workflows.find(x => x.id === id);
+      const fills = w?.steps.some(s => s.action?.type === 'fill' && !/^\$[A-Z_]/.test(s.action.value ?? '') && !s.action.value?.includes(UNIQUE));
+      if (fills && !w.cleanup?.length) say(`${id} types fixed values with no ${UNIQUE} and has no cleanup. If it creates records, every walk adds more with the same names.`);
       const walked = await walk(dir, id, { ...(only ? { screens: [only] } : {}), approveActions: opt['approve-actions'] });
       for (const [screen, steps] of [[walked.platform === 'ios' ? 'iOS' : 'desktop', walked.steps], ['phone', walked.phone]]) {
         if (!steps) continue;
@@ -134,6 +140,9 @@ const commands = {
         const outcome = !o.total ? 'outcome unchecked (add "expect" to steps)' : `${o.passed} of ${o.total} expected outcome${o.total === 1 ? '' : 's'} seen`;
         say(`${id}, ${screen}: ${steps.filter(s => s.ok).length} of ${steps.length} actions completed · ${errors} error${errors === 1 ? '' : 's'} · ${outcome}`);
         if (walked.platform === 'ios' && steps.some(s => s.logsAvailable === false)) say('  Device logs were unavailable for some steps.');
+        const notes = screen === 'phone' ? walked.phoneNotes : walked.desktopNotes;
+        if (notes?.tags.length) say(`  test data is named with ${notes.tags.join(', ')}`);
+        for (const c of notes?.cleanup ?? []) say(c.ok ? `  removed the test data named ${c.tag}` : `  cleanup for ${c.tag} failed: ${c.error}`);
         for (const f of o.failed) { failed++; say(`  ${f.step} expected ${f.expect}. ${f.saw}`); }
         for (const s of steps) {
           if (s.captureOmitted) say(`  ${s.id} screenshot omitted: ${s.captureOmitted}`);
