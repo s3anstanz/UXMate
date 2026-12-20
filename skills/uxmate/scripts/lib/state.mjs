@@ -76,7 +76,8 @@ const schemas = {
     skipped: list(obj({ url: str, reason: text })), limitHit: bool,
     marks: list(obj({ itemId: id, status: one('reached', 'blocked', 'unreached'), reason: str })),
   }),
-  proposals: obj({ persona: text, workflows: list(workflow) }),
+  // "ranBy" says who did this research. "separate" is true only for an agent that saw no other researcher's work.
+  proposals: obj({ persona: text, ranBy: obj({ agent: text, separate: bool }), workflows: list(workflow) }),
   workflows: obj({ workflows: list(workflow) }),
   'review-draft': obj({ base: text, run: count, savedAt: text, state: obj({
     decisions: map(decision), drafts: map(str), accurate: map(bool), comments: map(str),

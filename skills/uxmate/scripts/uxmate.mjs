@@ -9,7 +9,7 @@ import { launchBrowser, PHONE } from './lib/drivers/web.mjs';
 import { finish } from './lib/finish.mjs';
 import { carriedDecisions, describeMemory, ignoreIssue } from './lib/memory.mjs';
 import { report } from './lib/report.mjs';
-import { startReview, submit, walkedUrls } from './lib/review.mjs';
+import { agreements, startReview, submit, walkedUrls } from './lib/review.mjs';
 import { checkIos, fixNext, runProgram } from './lib/setup-ios.mjs';
 import { hasState, initProject, readState, writeState } from './lib/state.mjs';
 import { walk } from './lib/walk.mjs';
@@ -124,6 +124,8 @@ const commands = {
   },
   async review() {
     const review = await startReview(dir);
+    const weak = Object.entries(agreements(dir)).filter(([, a]) => a.independent < a.researchers);
+    if (weak.length) say(`Weak agreement: in ${weak.length} workflow${weak.length === 1 ? '' : 's'}, the researchers who found it were not all separate agents. The board says so. ${weak[0][1].note}`);
     say(`Workflow board: ${review.url}\nWaiting for a person to respond...`);
     if (!opt['no-open']) {
       const [cmd, ...rest] = { darwin: ['open'], win32: ['explorer'] }[process.platform] ?? ['xdg-open'];

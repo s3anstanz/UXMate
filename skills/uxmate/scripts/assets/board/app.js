@@ -322,7 +322,7 @@ function built(w) {
 function openWhy(w) {
   const slow = Math.max(0, ...w.steps.map(s => s.ms ?? 0)), list = items => h('ul', { style: 'padding-left:20px' }, items.map(e => h('li', {}, e)));
   show(w.title, '', h('p', { style: 'margin:14px 0 0;max-width:52ch' }, `${dot(w.persona)} ${dot(w.goal)}`), before(w), narrow() ? h('div', { class: 'opts', style: 'margin-top:14px' }, tools(w, true)) : null,
-    h('h4', {}, 'Why it’s here'), h('p', {}, `${w.foundBy?.length ? `Found by ${w.foundBy.join(', ')}. ` : ''}${{ high: 'The evidence is strong', medium: 'There is some evidence', low: 'The evidence is thin' }[w.confidence]}.`), list(w.evidence),
+    h('h4', {}, 'Why it’s here'), h('p', {}, `${B.agreement?.[w.id] ? `${B.agreement[w.id].note} ` : w.foundBy?.length ? `Found by ${w.foundBy.join(', ')}. ` : ''}${{ high: 'The evidence is strong', medium: 'There is some evidence', low: 'The evidence is thin' }[w.confidence]}.`), list(w.evidence),
     w.dissent.length ? [h('h4', {}, 'Where the researchers disagreed'), list(w.dissent)] : null, slow > 1000 ? h('p', {}, `The slowest step took ${(slow / 1000).toFixed(1)} seconds.`) : null, built(w));
 }
 function openKeys() {

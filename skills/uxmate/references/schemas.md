@@ -27,8 +27,10 @@ Everything is in `.uxmate/`. Run `uxmate validate <name>` after writing a file. 
 ## proposals/<researcher>.json
 
 ```json
-{ "persona": "code", "workflows": [ ] }
+{ "persona": "code", "ranBy": { "agent": "subagent-code", "separate": true }, "workflows": [ ] }
 ```
+
+`ranBy` says who did the research. `agent` names that agent or session. Set `separate` to true only when it ran as its own agent that never saw another researcher's work or reasoning. If one agent played several roles, give each file the same `agent` and set `separate` to false. The board then counts their agreement as one finding, not several.
 
 Workflows use the format below. Leave out `foundBy` and use an empty `dissent` list. The judge fills in both.
 

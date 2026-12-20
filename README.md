@@ -24,7 +24,7 @@ Run it again after a release and it remembers your decisions and known issues, s
 
 1. **Map.** It reads your code and lists every screen, form, role and state.
 2. **Explore.** It opens the running app and records everything it can reach. Anything it could not reach is listed with the reason.
-3. **Define.** Three independent reviewers work out the key workflows from different evidence: the code, the live app, and the docs and tests. A judge merges their answers and keeps any disagreements visible.
+3. **Define.** Three independent reviewers work out the key workflows from different evidence: the code, the live app, and the docs and tests. A judge merges their answers and keeps any disagreements visible. Each reviewer records whether it ran as a separate agent. When one agent played every role, the board says so and counts their agreement as one finding.
 4. **You decide.** The board opens in your browser. Click any marker to see what is wrong and the evidence for it, then give each workflow your verdict.
 5. **Test.** Only what you approved is tested. Findings come back as a report you can act on.
 

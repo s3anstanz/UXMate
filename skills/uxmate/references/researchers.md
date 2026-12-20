@@ -10,6 +10,8 @@ Three researchers propose workflows. They differ in what they can see, because d
 
 Each works alone, does not read the others' files, and writes `proposals/<researcher>.json`. If your harness offers a second model, use it for one of them.
 
+"Found by 3 researchers" only means something when three separate agents did the work. Run each researcher as its own agent when you can, and record how it ran in `ranBy` (see `references/schemas.md`). If one agent played every role, say so with `"separate": false`. The board will then show their agreement as one finding, so it is never presented as stronger than it is.
+
 ## Brief for each
 
 > You are the `<name>` researcher. Using only `<evidence>`, list the workflows real users most likely come here to finish. Aim for 3 to 10. For each, give the goal in the user's words, the steps with exact control names, side paths people commonly hit, and your evidence. Record friction only where you can point to it. Do not pad the list. Return fewer if the evidence is thin.

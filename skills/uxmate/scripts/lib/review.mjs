@@ -2,6 +2,7 @@ import { randomBytes } from 'node:crypto';
 import { appendFileSync, existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { basename, join, resolve, sep } from 'node:path';
+import { agreement, agreementNote, researcherRuns } from './agreement.mjs';
 import { coverage } from './coverage.mjs';
 import { shapeOf } from './crawl.mjs';
 import { PHONE } from './drivers/web.mjs';
@@ -134,13 +135,22 @@ ${w.proposal.tradeoffs.map(t => `- ${t}`).join('\n') || '- None noted'}
 }
 
 export function writeReviewMarkdown(dir) {
-  const { workflows } = readState(dir, 'workflows');
+  const { workflows } = readState(dir, 'workflows'), found = agreements(dir, workflows);
   writeFileSync(join(stateDir(dir), 'review.md'), `# Workflows to review\n\n${workflows.map(w => `## ${w.title} (\`${w.id}\`)
 
 ${w.persona}: ${w.goal}
-
+${found[w.id] ? `\n${found[w.id].note}\n` : ''}
 ${w.steps.map((s, i) => `${i + 1}. ${s.label}${s.friction.map(f => `\n   - Friction (${f.severity}${f.only ? `, ${f.only} only` : ''}): ${f.problem}. ${f.why}`).join('')}`).join('\n')}
 ${w.proposal ? `\n**Proposed:** ${w.proposal.rationale}\n\n${numbered(w.proposal.steps)}\n` : ''}`).join('\n')}`);
+}
+
+/** For each workflow the researchers found, how many independent findings that is, in numbers and in words. */
+export function agreements(dir, workflows = readState(dir, 'workflows').workflows) {
+  const runs = researcherRuns(dir);
+  return Object.fromEntries(workflows.filter(w => w.foundBy?.length).map(w => {
+    const a = agreement(w.foundBy, runs);
+    return [w.id, { ...a, note: agreementNote(a, w.foundBy) }];
+  }));
 }
 
 export const walkedUrls = workflows => workflows.flatMap(w => w.steps.map(s => s.url).filter(Boolean));
@@ -158,6 +168,7 @@ function boardData(dir) {
   const exploration = hasState(dir, 'exploration') ? readState(dir, 'exploration') : null;
   const shape = url => { try { return shapeOf(url); } catch { return null; } };
   return {
+    agreement: agreements(dir, workflows),
     draft: draft?.base === workflowHash(workflows) && draft.run === memory.run ? draft : null,
     run: memory.run,
     priorChecks: memory.improvements.filter(i => i.acceptedRun < memory.run).flatMap(i => {
