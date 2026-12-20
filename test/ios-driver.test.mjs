@@ -18,6 +18,7 @@ const config = {
 };
 const add = { type: 'click', accessibilityIdentifier: 'tasks.add' };
 const active = { bundleId: config.ios.bundleId };
+const key = 'element-6066-11e4-a52e-4f735466cecf';
 
 test('native labels, tab roles, visibility and point frames come from the real source', () => {
   const tree = controls(fixture());
@@ -204,4 +205,50 @@ test('a web walk rejects native-only actions before opening the browser', async 
     workflows: [flow('w', { steps: [step('open', [], { action: { type: 'back' } })] })],
   });
   await assert.rejects(walk(dir, 'w'), /iOS project/);
+});
+
+test('camelCase identifiers on unlabeled controls are checked for risky words', async () => {
+  const root = fixture();
+  root.children[0].rawIdentifier = 'deleteAccount';
+  const api = {
+    source: async () => root,
+    mobile: async () => active,
+    call: async () => assert.fail('Unexpected action'),
+  };
+  const driver = iosDriver(api, config, { approveActions: true });
+  await assert.rejects(
+    driver.act({ type: 'click', accessibilityIdentifier: 'deleteAccount' }),
+    /risky/,
+  );
+});
+
+test('a container locator picks the live element at the chosen frame', async () => {
+  const root = fixture();
+  const open = (id, y) => ({
+    type: 'Other',
+    rawIdentifier: id,
+    rect: { x: 0, y, width: 393, height: 50 },
+    isVisible: '1',
+    children: [
+      { type: 'Button', label: 'Open', rect: { x: 300, y: y + 5, width: 60, height: 40 }, isVisible: '1' },
+    ],
+  });
+  root.children.push(open('toolbar', 400), open('footer', 500));
+  const clicked = [];
+  const api = {
+    source: async () => root,
+    mobile: async () => active,
+    call: async (path) => {
+      if (path === '/elements') return [{ [key]: 'one' }, { [key]: 'two' }];
+      if (path.endsWith('/rect'))
+        return { x: 300, y: path.includes('one') ? 405 : 505, width: 60, height: 40 };
+      if (path.endsWith('/attribute/label')) return 'Open';
+      if (path.endsWith('/enabled')) return true;
+      if (path.endsWith('/click')) return void clicked.push(path);
+      assert.fail('Unexpected call ' + path);
+    },
+  };
+  const driver = iosDriver(api, config, { approveActions: true });
+  await driver.act({ type: 'click', name: 'Open', container: 'footer' });
+  assert.deepEqual(clicked, ['/element/two/click']);
 });

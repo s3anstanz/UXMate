@@ -1,7 +1,7 @@
-import { screenOf, skipReason, matches } from './ios-screen.mjs';
+import { screenOf, skipReason, matches, isRiskyControl } from './ios-screen.mjs';
 import { writeFileSync } from 'node:fs';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { isRiskyName, resolveValue } from '../safety.mjs';
+import { resolveValue } from '../safety.mjs';
 import { startSession } from './appium.mjs';
 import { verifiedBuild } from './ios-build.mjs';
 
@@ -71,8 +71,7 @@ const quote = (value) => JSON.stringify(value);
 const elementKey = 'element-6066-11e4-a52e-4f735466cecf';
 function safeTarget(c) {
   if (!c.enabled) throw Error('iOS target is disabled');
-  if (isRiskyName(c.name) || isRiskyName(c.accessibilityIdentifier))
-    throw Error('Blocked risky iOS control');
+  if (isRiskyControl(c.name, c.accessibilityIdentifier)) throw Error('Blocked risky iOS control');
 }
 
 export function iosDriver(api, config, { approveActions = false } = {}) {
@@ -134,15 +133,25 @@ export function iosDriver(api, config, { approveActions = false } = {}) {
         ? 'name == ' + quote(c.accessibilityIdentifier)
         : 'label == ' + quote(c.name),
     ];
-    const matches = await call('/elements', {
+    let found = await call('/elements', {
       using: '-ios predicate string',
       value: predicate.join(' AND '),
     });
-    if (matches.length !== 1 || !matches[0][elementKey])
+    // The predicate cannot express a container, so keep the live element at the
+    // snapshot frame that the container-scoped locator chose.
+    if (found.length > 1) {
+      const at = [];
+      for (const e of found) {
+        const r = e[elementKey] && (await call('/element/' + e[elementKey] + '/rect'));
+        if (r && [r.x, r.y, r.width, r.height].every((v, i) => Math.abs(v - c.frame[i]) < 1)) at.push(e);
+      }
+      found = at;
+    }
+    if (found.length !== 1 || !found[0][elementKey])
       throw Error('Missing or ambiguous live iOS target');
-    const path = '/element/' + matches[0][elementKey];
+    const path = '/element/' + found[0][elementKey];
     const label = (await call(path + '/attribute/label')) ?? '';
-    if (label !== c.name || isRiskyName(label) || !(await call(path + '/enabled')))
+    if (label !== c.name || isRiskyControl(label) || !(await call(path + '/enabled')))
       throw Error('Unsafe or changed iOS target');
     await foreground();
     const [x, y, w, h] = c.frame,

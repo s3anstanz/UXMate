@@ -9,6 +9,9 @@ const normalize = (s) =>
     .trim();
 const listItem = (c) => c.role === 'row' || c.containers.includes('Cell');
 export const identityOf = (c) => (c.role === 'tab' ? c.name : c.accessibilityIdentifier || c.name);
+// Identifiers such as "deleteAccount" or "account.delete" hide their words from a plain match.
+export const spoken = (s = '') => s.replace(/([a-z])([A-Z])/g, '$1 $2').replace(/[-_.:/]/g, ' ');
+export const isRiskyControl = (...names) => names.some((s) => isRiskyName(spoken(s)));
 
 // Content changes inside a row must not manufacture a new destination. Keep
 // the exact visible controls separately so replay can detect a changed list.
@@ -67,10 +70,8 @@ export function skipReason(c, navigation) {
   if (!c.enabled) return 'Disabled control';
   if (!c.name.trim()) return 'Unlabeled control';
   if (!['tab', 'button', 'row', 'link'].includes(c.role)) return 'Input or state-changing control';
-  const words = [c.name, c.accessibilityIdentifier].map((s) =>
-    s.replace(/([a-z])([A-Z])/g, '$1 $2').replace(/[-_.:/]/g, ' '),
-  );
-  if (words.some((s) => isRiskyName(s) || blocked.test(s)) || /https?:\/\//i.test(c.name))
+  const words = [c.name, c.accessibilityIdentifier].map(spoken);
+  if (isRiskyControl(...words) || words.some((s) => blocked.test(s)) || /https?:\/\//i.test(c.name))
     return 'Risky, external or potentially mutating control';
   if (c.role === 'link') return 'External destination cannot be ruled out';
   if (c.containers.some((s) => ['Alert', 'Sheet', 'Popover', 'ActionSheet'].includes(s)))
