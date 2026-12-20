@@ -5,9 +5,7 @@ import { basename, join, resolve, sep } from 'node:path';
 import { coverage } from './coverage.mjs';
 import { shapeOf } from './crawl.mjs';
 import { PHONE } from './drivers/web.mjs';
-import { likelyChecks } from './assign.mjs';
 import { compareFlows } from './compare.mjs';
-import { describeEstimate, estimate } from './estimate.mjs';
 import { carriedDecisions, loadMemory, remember } from './memory.mjs';
 import { hasState, readState, stateDir, workflowHash, writeState } from './state.mjs';
 
@@ -142,7 +140,7 @@ export function writeReviewMarkdown(dir) {
 ${w.persona}: ${w.goal}
 
 ${w.steps.map((s, i) => `${i + 1}. ${s.label}${s.friction.map(f => `\n   - Friction (${f.severity}${f.only ? `, ${f.only} only` : ''}): ${f.problem}. ${f.why}`).join('')}`).join('\n')}
-${w.proposal ? `\n**Proposed:** ${w.proposal.rationale}\n\n${numbered(w.proposal.steps)}\n` : ''}`).join('\n')}\n## If every workflow is tested\n\n${describeEstimate(estimate(likelyChecks(dir)))}\n`);
+${w.proposal ? `\n**Proposed:** ${w.proposal.rationale}\n\n${numbered(w.proposal.steps)}\n` : ''}`).join('\n')}`);
 }
 
 export const walkedUrls = workflows => workflows.flatMap(w => w.steps.map(s => s.url).filter(Boolean));
@@ -177,9 +175,7 @@ function boardData(dir) {
 /** The whole board as one page, so it needs nothing from the network. */
 function boardPage() {
   const read = name => readFileSync(new URL(`../assets/board/${name}`, import.meta.url), 'utf8');
-  // The time and cost guide, kept in its own scope so its helpers do not clash with the board's.
-  const guide = readFileSync(new URL('./estimate.mjs', import.meta.url), 'utf8').replace(/^export /gm, '');
-  const shared = `${editSteps}\n${isTested.toString().replace(/^/, 'const isTested = ')};\n${isSettled.toString().replace(/^/, 'const isSettled = ')};\nconst { estimate, describeEstimate } = (() => {\n${guide}\nreturn { estimate, describeEstimate };\n})();`;
+  const shared = `${editSteps}\n${isTested.toString().replace(/^/, 'const isTested = ')};\n${isSettled.toString().replace(/^/, 'const isSettled = ')};`;
   return read('index.html').replace(/\/\* @include (\S+) \*\//g, (_, name) => name === 'shared' ? shared : read(name));
 }
 

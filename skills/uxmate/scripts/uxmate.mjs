@@ -2,12 +2,10 @@
 import { execFile } from 'node:child_process';
 import { resolve } from 'node:path';
 import { parseArgs } from 'node:util';
-import { assign, handoff, likelyChecks } from './lib/assign.mjs';
+import { assign, handoff } from './lib/assign.mjs';
 import { coverage } from './lib/coverage.mjs';
 import { crawl } from './lib/crawl.mjs';
-import { describeDrift, drift } from './lib/drift.mjs';
 import { launchBrowser, PHONE } from './lib/drivers/web.mjs';
-import { describeEstimate, estimate } from './lib/estimate.mjs';
 import { finish } from './lib/finish.mjs';
 import { carriedDecisions, describeMemory, ignoreIssue } from './lib/memory.mjs';
 import { report } from './lib/report.mjs';
@@ -20,7 +18,6 @@ const HELP = `UXMate
 
   uxmate init --url <address>            Set up .uxmate/ in this project (adds it to .gitignore)
   uxmate doctor                          Check that a browser can start
-  uxmate drift [--deployed <ref>]        Compare this checkout with its remote and the deployed version
   uxmate crawl [--seed <path>]           Explore the app (repeat --seed for pages nothing links to)
   uxmate mark <item> <status> [--reason] Record an item as reached, blocked, or unreached
   uxmate coverage                        Compare the code with what was reached
@@ -30,7 +27,6 @@ const HELP = `UXMate
   uxmate review [--no-open]              Open the workflow board and wait for a person
   uxmate decide <workflow> <verdict>     Record a decision given in chat: right, bad_ux, not_real
        [--comment] [--proposal accept|retry|keep_current] [--test-current]
-  uxmate estimate                        Show the likely time and cost of testing, before approval
   uxmate approve                         Approve after every workflow is settled
   uxmate assign                          Hand out test work for approved workflows
   uxmate handoff <issue>                 Print a fix request for an open bug without editing
@@ -47,7 +43,7 @@ const { values: opt, positionals: [command = 'help', ...args] } = parseArgs({
   allowPositionals: true,
   options: {
     dir: { type: 'string' }, url: { type: 'string' }, seed: { type: 'string', multiple: true }, reason: { type: 'string' }, all: { type: 'boolean' }, only: { type: 'string' },
-    'no-open': { type: 'boolean' }, deployed: { type: 'string' }, comment: { type: 'string' }, proposal: { type: 'string' }, 'test-current': { type: 'boolean' }, help: { type: 'boolean' },
+    'no-open': { type: 'boolean' }, comment: { type: 'string' }, proposal: { type: 'string' }, 'test-current': { type: 'boolean' }, help: { type: 'boolean' },
     fix: { type: 'boolean' }, yes: { type: 'boolean' },
   },
 });
@@ -67,11 +63,6 @@ const commands = {
     const browser = await launchBrowser(dir);
     say(`Browser works: ${browser.version()}`);
     await browser.close();
-  },
-  drift() {
-    const d = drift(dir, { deployed: opt.deployed });
-    for (const line of describeDrift(d)) say(line);
-    if (d.differs) process.exitCode = 2;
   },
   async crawl() {
     const x = await crawl(dir, readState(dir, 'config'), { seeds: opt.seed });
@@ -161,11 +152,6 @@ const commands = {
     const jobs = assign(dir);
     say(`${jobs.length} assignments`);
     for (const j of jobs) say(`  ${j.id}`);
-    if (jobs.length) say(describeEstimate(estimate(jobs.length)));
-  },
-  estimate() {
-    say(`If every workflow that is not excluded is tested: ${describeEstimate(estimate(likelyChecks(dir)))}`);
-    say('The board shows the exact number for the decisions made there.');
   },
   handoff() {
     say(handoff(dir, need(args[0], 'issue id')));
