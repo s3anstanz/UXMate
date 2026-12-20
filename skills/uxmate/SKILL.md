@@ -26,9 +26,9 @@ For a native iPhone simulator build, follow `references/ios.md`. Confirm the tes
 ## Before you start a web audit
 
 1. Run `uxmate memory`. On a repeat run it lists what the person already rejected, known issues, and accepted improvements. Respect it.
-2. Find how the app starts and its address. Start it, or ask the person to. Then run `uxmate init --url <address>` and `uxmate doctor`.
+2. Find how the app starts and its address. Start it, or ask the person to. Tell the person that `uxmate init` adds two lines to the project's `.gitignore`, so screenshots and results stay out of git and only `.uxmate/memory.json` is shared. Then run `uxmate init --url <address>` and `uxmate doctor`.
 3. If the app is not meant for phones, set `"phone": false` in `config.json`. Ask when you cannot tell.
-4. If the app needs signing in, add `login` steps to `config.json` (see `references/schemas.md`).
+4. If the app needs signing in, ask the person for a test account, never their own. Add `login` steps to `config.json` with `$UXMATE_EMAIL` and `$UXMATE_PASSWORD` as values (see `references/schemas.md`), and ask them to set those environment variables in the terminal that runs `uxmate`. Never ask them to type a password into chat or a file. If sign-in needs a code, a magic link or single sign-on, ask for a test route or a password test account instead.
 5. Read `references/harnesses.md` to choose between parallel and one-at-a-time work.
 
 ## Stage 1: Map the code
@@ -43,7 +43,7 @@ Read `references/explore.md`. Run `uxmate crawl`, then explore what links alone 
 
 1. Read `references/researchers.md`. Three researchers work from different evidence without seeing each other's answers.
 2. Read `references/judge.md`. Merge their proposals into `workflows.json`, keeping disagreements visible.
-3. Restart the app if its test data has changed, then run `uxmate walk --all`. Each walk adds its own test data. It records every step twice, on a desktop and on a phone. Fix any step that fails because you described it wrongly. If the app itself is broken, keep the step and record the friction. If a step only fails on a phone, look for a menu to open first and add `phoneFirst`.
+3. Restart the app if its test data has changed, then run `uxmate walk --all`. It records every step twice, on a desktop and on a phone, so a workflow that creates something creates it twice. Put `{unique}` in the names you type, such as `"Buy milk {unique}"`, so every walk's records have their own names. If the person wants them removed, add `cleanup` to the workflow and ask them to set `allowCleanup` (see `references/schemas.md`). Fix any step that fails because you described it wrongly. If the app itself is broken, keep the step and record the friction. If a step only fails on a phone, look for a menu to open first and add `phoneFirst`.
 4. A completed action does not verify the outcome. Inspect any reported errors. Look at every screenshot yourself, phone ones included. Remove friction that it or the recorded steps do not support, and mark friction that only one size has with `only`. `uxmate walk` says which pages are too wide for a phone.
 5. For a workflow with `high` or `critical` friction, sketch a better flow now, using `references/improve.md`. The person can then compare the two at once. Skip it when the fix would be a whole new feature, and let them ask.
 

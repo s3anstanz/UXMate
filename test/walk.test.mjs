@@ -226,3 +226,56 @@ test('a project that is not meant for phones can leave them out', async t => {
   assert.equal((await walk(dir, 'w')).phone, undefined);
   assert.equal(saved()[0].phone, undefined);
 });
+
+test('{unique} names each walk\'s records apart, and cleanup removes only those', async t => {
+  const create = [
+    step('new', 'Start a task', { type: 'goto', url: '/tasks/new' }, ['title']),
+    step('title', 'Name it', { type: 'fill', name: 'Title', value: 'Buy milk {unique}' }, ['next']),
+    step('next', 'Next', { type: 'click', role: 'button', name: 'Next' }, ['review']),
+    step('review', 'Review', { type: 'click', role: 'button', name: 'Next' }, ['save']),
+    step('save', 'Create', { type: 'click', role: 'button', name: 'Create task' }),
+  ];
+  const cleanup = [{ type: 'goto', url: '/tasks' }, { type: 'click', role: 'link', name: 'Buy milk {unique}' }, { type: 'click', role: 'link', name: 'Delete task' }];
+  const app = await startSampleApp(0);
+  t.after(() => app.close());
+  const titles = async () => [...(await (await fetch(`${app.url}/tasks`)).text()).matchAll(/href="\/tasks\/\d+">([^<]+)</g)].map(m => m[1]);
+
+  const dir = tempProject(app.url);
+  writeState(dir, 'workflows', { workflows: [flow('w', create)] });
+  const kept = await walk(dir, 'w');
+  const made = (await titles()).filter(x => x.startsWith('Buy milk'));
+  assert.equal(made.length, 2, 'desktop and phone each made one');
+  assert.notEqual(made[0], made[1]);
+  assert.deepEqual(made.map(x => x.slice(9)).sort(), [...kept.desktopNotes.tags, ...kept.phoneNotes.tags].sort());
+  assert.equal(readState(dir, 'workflows').workflows[0].steps[1].action.value, 'Buy milk {unique}', 'the workflow keeps {unique}');
+
+  // Without allowCleanup, the delete in cleanup is refused like any other.
+  writeState(dir, 'workflows', { workflows: [{ ...flow('w', create), cleanup }] });
+  const refused = await walk(dir, 'w', { screens: ['desktop'] });
+  assert.match(refused.desktopNotes.cleanup[0].error, /allowDestructive/);
+  assert.equal((await titles()).filter(x => x.startsWith('Buy milk')).length, 3);
+
+  writeState(dir, 'config', { ...readState(dir, 'config'), allowCleanup: true });
+  const cleaned = await walk(dir, 'w');
+  assert.deepEqual([...cleaned.desktopNotes.cleanup, ...cleaned.phoneNotes.cleanup].map(c => c.error), [undefined, undefined]);
+  assert.equal((await titles()).filter(x => x.startsWith('Buy milk')).length, 3, 'only this walk\'s records went');
+  assert.ok((await titles()).includes('Book dentist'));
+});
+
+test('cleanup that does not open the record by its {unique} name is refused', async t => {
+  const made = [step('new', 'New', { type: 'goto', url: '/tasks/new' }, ['title']), step('title', 'Name it', { type: 'fill', name: 'Title', value: 'Milk {unique}' })];
+  const tries = [
+    [made, [{ type: 'click', role: 'link', name: 'Delete task' }], /first click the record/],
+    [made, [{ type: 'goto', url: '/tasks/1/delete?tag={unique}' }], /first click the record/],
+    [[...made.slice(0, 1), { ...made[1], next: [{ to: 'n1', label: 'go' }] }, step('n1', 'Next', { type: 'click', role: 'button', name: 'Next' }, ['n2']), step('n2', 'Next', { type: 'click', role: 'button', name: 'Next' }, ['save']), step('save', 'Create', { type: 'click', role: 'button', name: 'Create task' })],
+      [{ type: 'goto', url: '/tasks' }, { type: 'click', role: 'link', name: 'Milk {unique}' }, { type: 'goto', url: '/tasks/1/delete' }], /allowDestructive/],
+    [[step('open', 'Open task', { type: 'goto', url: '/tasks/1' })], [{ type: 'goto', url: '/tasks' }, { type: 'click', role: 'link', name: 'Book dentist{unique}' }], /made nothing/],
+  ];
+  for (const [steps, cleanup, why] of tries) {
+    const { dir, app } = await setup(t, steps, { allowCleanup: true });
+    writeState(dir, 'workflows', { workflows: [{ ...readState(dir, 'workflows').workflows[0], cleanup }] });
+    const r = await walk(dir, 'w', { screens: ['desktop'] });
+    assert.match(r.desktopNotes.cleanup[0].error, why);
+    assert.ok(!app.requests.some(q => q.url.includes('delete')), JSON.stringify(cleanup));
+  }
+});
