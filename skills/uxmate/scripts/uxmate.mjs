@@ -151,7 +151,7 @@ const commands = {
     }
     const approval = await review.done;
     await review.close();
-    say(JSON.stringify({ status: approval.status, decisions: approval.decisions, notes: approval.notes }, null, 2));
+    say(JSON.stringify({ status: approval.status, decisions: approval.decisions, notes: approval.notes, fixes: approval.fixes }, null, 2));
   },
   decide() {
     const id = need(args[0], 'workflow id'), verdict = need(args[1], 'verdict');
