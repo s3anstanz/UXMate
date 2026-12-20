@@ -467,3 +467,11 @@ test('settled exclusions and backlog-only proposals can be finalized and archive
   finish(dir);
   assert.ok(existsSync(join(dir, '.uxmate', 'runs', '1', 'approval.json')));
 });
+
+test('a workflow label with no phone issues shows only its title and size', async t => {
+  const { page, errors } = await board(t, [flow('w', { steps: [step('one', [], shot('one'))] })]);
+  const head = page.locator('#labels .place .head').first();
+  await head.waitFor();
+  assert.doesNotMatch(await head.textContent(), /null|undefined/);
+  assert.deepEqual(errors, []);
+});
