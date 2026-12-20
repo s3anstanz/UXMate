@@ -56,13 +56,19 @@ const withTag = (action, tag) => Object.fromEntries(Object.entries(action).map((
 const usesTag = actions => actions.some(a => Object.values(a).some(v => typeof v === 'string' && v.includes(UNIQUE)));
 export const newTag = phone => `uxm${randomBytes(3).toString('hex')}${phone ? 'p' : 'd'}`;
 
-/** Removes what one path created, in the same session. Only a record found by its tag may be deleted. */
+/**
+ * Removes what one path created, in the same session. allowCleanup lets cleanup delete, and nothing
+ * else, and only by clicking, after it has opened the record by clicking its tagged name. An address
+ * with the tag in it proves nothing about which record it changes, so it gets no exception.
+ */
 async function cleanUp(driver, cleanup, config, tag) {
-  if (!usesTag(cleanup)) throw new Error(`Cleanup must find the record by a name that includes ${UNIQUE}, so it cannot remove anything else`);
+  if (!cleanup.some(a => a.type === 'click' && a.name?.includes(UNIQUE))) throw new Error(`Cleanup must first click the record by a name that includes ${UNIQUE}, so it cannot remove anything else`);
+  let opened = false;
   for (const a of cleanup) {
-    // allowCleanup lets cleanup delete, and nothing else. A walk's own steps still need allowDestructive.
-    if (!config.allowCleanup) checkSafe(a, config);
+    const ours = a.type === 'click' && (opened || a.name?.includes(UNIQUE));
+    if (!(config.allowCleanup && ours)) checkSafe(a, config);
     await driver.act(withTag(a, tag));
+    if (a.type === 'click' && a.name?.includes(UNIQUE)) opened = true;
   }
 }
 
@@ -79,7 +85,7 @@ export async function walkSteps(dir, config, steps, shotFolder, { open = openWeb
     const pathTag = paths.length > 1 ? `${tag}${n + 1}` : tag;
     const tagged = a => withTag(a, pathTag);
     if (usesTag(path.flatMap(s => [s.action, ...(s.phoneFirst ?? [])].filter(Boolean)))) notes.tags.push(pathTag);
-    let current;
+    let current, made = false;
     try {
       const signIn = !path.some(s => /login|sign-?in/i.test(s.action?.url ?? ''));
       if (signIn) for (const a of config.login ?? []) await driver.act(a);
@@ -88,7 +94,7 @@ export async function walkSteps(dir, config, steps, shotFolder, { open = openWeb
         driver.logs();
         let ms = 0, box;
         for (const a of phone ? current.phoneFirst ?? [] : []) { checkSafe(a, config); await driver.act(tagged(a)); }
-        if (current.action) { checkSafe(current.action, config); ({ ms, box } = await driver.act(tagged(current.action))); }
+        if (current.action) { checkSafe(current.action, config); ({ ms, box } = await driver.act(tagged(current.action))); made ||= usesTag([current.action]); }
         if (results.get(current.id).ok) continue;
         const screenshot = `${shotFolder}/${current.id}.png`;
         mkdirSync(dirname(join(stateDir(dir), screenshot)), { recursive: true });
@@ -106,7 +112,8 @@ export async function walkSteps(dir, config, steps, shotFolder, { open = openWeb
       if (!results.get(failed.id).ok) results.set(failed.id, { id: failed.id, ok: false, error: e.message.split('\n')[0], url: driver.location() });
     }
     try {
-      if (cleanup.length) {
+      if (cleanup.length && !made) notes.cleanup.push({ tag: pathTag, ok: false, error: `Skipped: this path typed nothing with ${UNIQUE}, so it made nothing to remove` });
+      else if (cleanup.length) {
         try { await cleanUp(driver, cleanup, config, pathTag); notes.cleanup.push({ tag: pathTag, ok: true }); }
         catch (e) { notes.cleanup.push({ tag: pathTag, ok: false, error: e.message.split('\n')[0] }); }
       }

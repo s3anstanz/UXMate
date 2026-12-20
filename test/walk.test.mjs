@@ -257,16 +257,25 @@ test('{unique} names each walk\'s records apart, and cleanup removes only those'
 
   writeState(dir, 'config', { ...readState(dir, 'config'), allowCleanup: true });
   const cleaned = await walk(dir, 'w');
-  assert.deepEqual([...cleaned.desktopNotes.cleanup, ...cleaned.phoneNotes.cleanup].map(c => c.ok), [true, true]);
+  assert.deepEqual([...cleaned.desktopNotes.cleanup, ...cleaned.phoneNotes.cleanup].map(c => c.error), [undefined, undefined]);
   assert.equal((await titles()).filter(x => x.startsWith('Buy milk')).length, 3, 'only this walk\'s records went');
   assert.ok((await titles()).includes('Book dentist'));
 });
 
-test('cleanup that does not name the record by {unique} is refused', async t => {
-  const { dir, app } = await setup(t, [step('open', 'Open task', { type: 'goto', url: '/tasks/1' })], { allowCleanup: true });
-  const w = readState(dir, 'workflows').workflows[0];
-  writeState(dir, 'workflows', { workflows: [{ ...w, cleanup: [{ type: 'click', role: 'link', name: 'Delete task' }] }] });
-  const r = await walk(dir, 'w', { screens: ['desktop'] });
-  assert.match(r.desktopNotes.cleanup[0].error, /\{unique\}/);
-  assert.ok(!app.requests.some(q => q.url.includes('delete')));
+test('cleanup that does not open the record by its {unique} name is refused', async t => {
+  const made = [step('new', 'New', { type: 'goto', url: '/tasks/new' }, ['title']), step('title', 'Name it', { type: 'fill', name: 'Title', value: 'Milk {unique}' })];
+  const tries = [
+    [made, [{ type: 'click', role: 'link', name: 'Delete task' }], /first click the record/],
+    [made, [{ type: 'goto', url: '/tasks/1/delete?tag={unique}' }], /first click the record/],
+    [[...made.slice(0, 1), { ...made[1], next: [{ to: 'n1', label: 'go' }] }, step('n1', 'Next', { type: 'click', role: 'button', name: 'Next' }, ['n2']), step('n2', 'Next', { type: 'click', role: 'button', name: 'Next' }, ['save']), step('save', 'Create', { type: 'click', role: 'button', name: 'Create task' })],
+      [{ type: 'goto', url: '/tasks' }, { type: 'click', role: 'link', name: 'Milk {unique}' }, { type: 'goto', url: '/tasks/1/delete' }], /allowDestructive/],
+    [[step('open', 'Open task', { type: 'goto', url: '/tasks/1' })], [{ type: 'goto', url: '/tasks' }, { type: 'click', role: 'link', name: 'Book dentist{unique}' }], /made nothing/],
+  ];
+  for (const [steps, cleanup, why] of tries) {
+    const { dir, app } = await setup(t, steps, { allowCleanup: true });
+    writeState(dir, 'workflows', { workflows: [{ ...readState(dir, 'workflows').workflows[0], cleanup }] });
+    const r = await walk(dir, 'w', { screens: ['desktop'] });
+    assert.match(r.desktopNotes.cleanup[0].error, why);
+    assert.ok(!app.requests.some(q => q.url.includes('delete')), JSON.stringify(cleanup));
+  }
 });
