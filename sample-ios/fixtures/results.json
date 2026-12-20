@@ -1,0 +1,40 @@
+{
+  "runs": [
+    {
+      "resetMs": 3715,
+      "totalMs": 40090,
+      "before": "Pick up coffee",
+      "expected": "Buy tea",
+      "preview": "Buy tea",
+      "reopened": "Pick up coffee"
+    },
+    {
+      "resetMs": 3673,
+      "totalMs": 35500,
+      "before": "Pick up coffee",
+      "expected": "Buy tea",
+      "preview": "Buy tea",
+      "reopened": "Pick up coffee"
+    },
+    {
+      "resetMs": 3625,
+      "totalMs": 35474,
+      "before": "Pick up coffee",
+      "expected": "Buy tea",
+      "preview": "Buy tea",
+      "reopened": "Pick up coffee"
+    }
+  ],
+  "logTypes": [
+    "syslog",
+    "crashlog",
+    "performance",
+    "safariConsole",
+    "safariNetwork",
+    "server"
+  ],
+  "alert": [
+    "Close"
+  ],
+  "sampleLogCount": 1269
+}

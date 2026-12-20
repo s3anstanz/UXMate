@@ -1,0 +1,8 @@
+{
+  "name": "uxmate-ios-experiment",
+  "private": true,
+  "dependencies": {
+    "appium": "4.1.0",
+    "appium-xcuitest-driver": "13.11.1"
+  }
+}

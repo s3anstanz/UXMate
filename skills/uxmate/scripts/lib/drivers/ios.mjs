@@ -1,0 +1,291 @@
+import { screenOf, skipReason, matches } from './ios-screen.mjs';
+import { writeFileSync } from 'node:fs';
+import { setTimeout as sleep } from 'node:timers/promises';
+import { isRiskyName, resolveValue } from '../safety.mjs';
+import { startSession } from './appium.mjs';
+import { verifiedBuild } from './ios-build.mjs';
+
+const roles = {
+  Button: 'button',
+  Link: 'link',
+  Cell: 'row',
+  TextField: 'textbox',
+  SecureTextField: 'textbox',
+  TextView: 'textbox',
+  SearchField: 'textbox',
+  Switch: 'switch',
+  Tab: 'tab',
+  StaticText: 'text',
+  NavigationBar: 'heading',
+  Slider: 'slider',
+  Image: 'image',
+  ScrollView: 'scroll',
+  Table: 'scroll',
+  CollectionView: 'scroll',
+  Alert: 'dialog',
+  Sheet: 'dialog',
+  ActionSheet: 'dialog',
+  Popover: 'dialog',
+};
+const yes = (v) => [true, 1, '1', 'true'].includes(v);
+
+export function controls(root) {
+  const out = [];
+  function visit(n, ancestors) {
+    const type = n.type.replace(/^XCUIElementType/, '');
+    if (type === 'Keyboard') return;
+    const { x, y, width, height } = n.rect ?? {};
+    const visible = yes(n.isVisible ?? n.visible);
+    const inside = (kind) => ancestors.some((a) => a.type === kind);
+    let role = roles[type];
+    if (type === 'Button' && (inside('TabBar') || inside('SegmentedControl'))) role = 'tab';
+    if (type === 'StaticText' && inside('NavigationBar')) role = 'heading';
+    if (visible && role && width > 0 && height > 0) {
+      out.push({
+        role,
+        type,
+        name: n.label ?? '',
+
+        accessibilityIdentifier: n.rawIdentifier ?? '',
+        containers: ancestors.flatMap((a) => [a.type, a.id]).filter(Boolean),
+        frame: [x, y, width, height],
+        enabled: yes(n.isEnabled ?? n.enabled ?? true),
+        selected: yes(n.isSelected ?? n.selected) || (role === 'tab' && n.value === '1'),
+      });
+    }
+    for (const child of n.children ?? []) visit(child, [...ancestors, { type, id: n.rawIdentifier }]);
+  }
+  visit(root, []);
+  return out;
+}
+
+function select(tree, locator) {
+  const { name, accessibilityIdentifier } = locator;
+  if (!accessibilityIdentifier && !name) throw Error('A label or accessibility identifier is required');
+  const found = tree.filter((c) => matches(c, locator));
+  if (found.length > 1) throw Error('Ambiguous iOS target. Specify an identifier or container');
+  return found[0];
+}
+
+const quote = (value) => JSON.stringify(value);
+const elementKey = 'element-6066-11e4-a52e-4f735466cecf';
+function safeTarget(c) {
+  if (!c.enabled) throw Error('iOS target is disabled');
+  if (isRiskyName(c.name) || isRiskyName(c.accessibilityIdentifier))
+    throw Error('Blocked risky iOS control');
+}
+
+export function iosDriver(api, config, { approveActions = false } = {}) {
+  const { call, mobile, source, close } = api,
+    { bundleId } = config.ios;
+  let snapshot,
+    sensitive = false,
+    logs = {};
+  async function foreground() {
+    if ((await mobile('activeAppInfo')).bundleId !== bundleId)
+      throw Error('iOS left the target app or opened a system prompt');
+  }
+  async function observe() {
+    await foreground();
+    const root = await source();
+    const tree = controls(root);
+    const size = { width: root.rect.width, height: root.rect.height };
+    return { tree, size, ...screenOf(tree), signature: JSON.stringify([size, tree]) };
+  }
+  async function settle(expected) {
+    const until = Date.now() + 15000;
+    let previous = snapshot?.signature;
+    do {
+      const current = await observe();
+      if ((!expected || select(current.tree, expected)) && current.signature === previous) {
+        snapshot = current;
+        return;
+      }
+      previous = current.signature;
+      await sleep(350);
+    } while (Date.now() < until);
+    throw Error(expected ? 'Expected iOS destination was not reached' : 'iOS screen did not settle');
+  }
+  async function launch(initial) {
+    if (!initial) await mobile('terminateApp', { bundleId });
+    const args = initial && config.ios.resetStrategy === 'fixture' ? config.ios.fixtureArguments : [];
+    await mobile('launchApp', { bundleId, arguments: args });
+    await settle();
+  }
+  async function target(action, discovery) {
+    await settle();
+    const back = action.type === 'back';
+    const locator = back
+      ? { role: 'button', container: 'NavigationBar', accessibilityIdentifier: 'BackButton' }
+      : action;
+    const c = select(snapshot.tree, locator);
+    if (!c) throw Error('No matching visible iOS control');
+    safeTarget(c);
+    if (discovery) {
+      const reason = skipReason(c, config.ios.navigation ?? []);
+      if (reason || snapshot.tree.some((x) => x.role === 'dialog'))
+        throw Error(reason || 'Blocked dialog');
+    }
+    if (action.type === 'fill' && c.role !== 'textbox') throw Error('Expected a text field');
+    const predicate = [
+      'visible == 1',
+      'type == ' + quote('XCUIElementType' + c.type),
+      c.accessibilityIdentifier
+        ? 'name == ' + quote(c.accessibilityIdentifier)
+        : 'label == ' + quote(c.name),
+    ];
+    const matches = await call('/elements', {
+      using: '-ios predicate string',
+      value: predicate.join(' AND '),
+    });
+    if (matches.length !== 1 || !matches[0][elementKey])
+      throw Error('Missing or ambiguous live iOS target');
+    const path = '/element/' + matches[0][elementKey];
+    const label = (await call(path + '/attribute/label')) ?? '';
+    if (label !== c.name || isRiskyName(label) || !(await call(path + '/enabled')))
+      throw Error('Unsafe or changed iOS target');
+    await foreground();
+    const [x, y, w, h] = c.frame,
+      { width, height } = snapshot.size;
+    return { path, box: [x / width, y / height, w / width, h / height], control: c };
+  }
+  async function scroll(a) {
+    await settle();
+    const scrolls = snapshot.tree.filter((c) => c.role === 'scroll');
+    const targets = scrolls.filter((c) => (c.accessibilityIdentifier || c.type) === a.container);
+    if (
+      targets.length !== 1 ||
+      snapshot.tree.some((c) => c.role === 'dialog') ||
+      scrolls.some((c) =>
+        c.containers.some((k) => ['Table', 'CollectionView', 'ScrollView'].includes(k)),
+      )
+    )
+      throw Error('Ambiguous, nested or blocked scroll container');
+    const c = targets[0];
+    const value =
+      'type == ' +
+      quote('XCUIElementType' + c.type) +
+      ' AND visible == 1' +
+      (c.accessibilityIdentifier ? ' AND name == ' + quote(c.accessibilityIdentifier) : '');
+    const elements = await call('/elements', { using: '-ios predicate string', value });
+    if (elements.length !== 1 || !elements[0][elementKey])
+      throw Error('Missing or ambiguous scroll container');
+    await foreground();
+    // WDA scroll direction names the destination, while swipe names finger motion.
+    await mobile('scroll', {
+      direction: a.value === 'up' ? 'down' : 'up',
+      elementId: elements[0][elementKey],
+      distance: 0.65,
+    });
+  }
+  async function act(a, discovery = false) {
+    if (discovery && !(a.type === 'click' || (a.type === 'swipe' && a.container)))
+      throw Error('Unsupported discovery action');
+    if (a.type !== 'launch' && !approveActions && !discovery)
+      throw Error('Review the iOS actions and pass --approve-actions');
+    await foreground();
+    let box;
+    let start = Date.now();
+    switch (a.type) {
+      case 'launch':
+        await launch(false);
+        break;
+      case 'click':
+      case 'back':
+      case 'fill': {
+        const hit = await target(a, discovery);
+        box = hit.box;
+        const fill = a.type === 'fill';
+        if (fill && hit.control.type === 'SecureTextField' && !/^\$[A-Z_][A-Z0-9_]*$/.test(a.value))
+          throw Error('Use an environment reference for secure fields');
+        const text = fill ? resolveValue(a.value) : undefined;
+        if (fill && /^\$[A-Z_][A-Z0-9_]*$/.test(a.value)) sensitive = true;
+        start = Date.now();
+        await call(hit.path + '/click', {});
+        if (fill) {
+          await foreground();
+          await call(hit.path + '/clear', {});
+          await call(hit.path + '/value', { text });
+          if (
+            hit.control.type !== 'SecureTextField' &&
+            (await call(hit.path + '/attribute/value')) !== text
+          )
+            throw Error('Text field did not accept the requested input');
+        }
+        break;
+      }
+      case 'swipe':
+        if (!['up', 'down'].includes(a.value)) throw Error('Swipe must be up or down');
+        if (a.container) await scroll(a);
+        else await mobile('swipe', { direction: a.value });
+        break;
+      case 'press':
+        if (!['Enter', 'Return'].includes(a.value)) throw Error('Only Return is supported on iOS');
+        await mobile('keys', { keys: ['\n'] });
+        break;
+      default:
+        throw Error('Unsupported iOS action: ' + a.type);
+    }
+    const ms = Date.now() - start;
+    await foreground();
+    if (a.type !== 'launch') snapshot = undefined;
+    return { ms, box };
+  }
+  async function screenshot(file) {
+    if (!snapshot) await settle();
+    await foreground();
+    const hidden = sensitive || snapshot.tree.some((c) => c.type === 'SecureTextField');
+    const png = hidden ? null : await call('/screenshot');
+    await foreground();
+    if ((await observe()).signature !== snapshot.signature) throw Error('Screen changed during capture');
+    if (png) writeFileSync(file, Buffer.from(png, 'base64'), { mode: 0o600 });
+    const entries = await call('/se/log', { type: 'syslog' }).catch(() => null);
+    const faults = entries?.filter(
+      (e) => e.message?.includes(bundleId) && /\b(fault|crash)\b/i.test(e.message),
+    );
+    logs = {
+      consoleErrors: faults?.length ? ['iOS reported a possible app fault'] : [],
+      failedRequests: [],
+      logsAvailable: Array.isArray(entries),
+    };
+    return !hidden;
+  }
+  async function current() {
+    if (!snapshot) await settle();
+    return snapshot;
+  }
+  return {
+    start: () => launch(true),
+    async restart() {
+      await mobile('terminateApp', { bundleId });
+      if (config.ios.resetStrategy === 'reinstall') await api.reinstall();
+      snapshot = undefined;
+      await launch(true);
+    },
+    explore: (action) => act(action, true),
+    sensitive: () => sensitive,
+    act,
+    settle,
+    screenshot,
+    close,
+    tree: async () => (await current()).tree,
+    size: async () => (await current()).size,
+    location: () => snapshot?.url,
+    title: () => snapshot?.title ?? '',
+    where: async (locator) => select((await current()).tree, locator)?.frame,
+    logs() {
+      const result = logs;
+      logs = {};
+      return result;
+    },
+  };
+}
+
+export async function openIos(dir, config, options = {}) {
+  const ios = config.ios;
+  const build = verifiedBuild(dir, ios);
+  if (ios.resetStrategy === 'fixture' && !ios.fixtureArguments?.length)
+    throw Error('Missing fixture launch arguments');
+  const api = await startSession(build, ios, () => verifiedBuild(dir, ios));
+  return iosDriver(api, config, options);
+}
