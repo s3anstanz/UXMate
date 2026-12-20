@@ -207,7 +207,7 @@ function addTray(is, add) {
     const d = D[is.id], v = d?.verdict, i = improvement(is.id);
     const said = v === 'bad_ux' && d.proposal ? { accept: 'Bad UX, replace it', retry: 'Bad UX, rethink it', keep_current: 'Bad UX, keep for now' }[d.proposal] : w.added ? 'Added by you' : `${SAID[v]}${B.settledBefore?.includes(is.id) ? ', last time' : ''}`;
     const sig = JSON.stringify([v, d?.proposal]); if (is.sig === sig) return; is.sig = sig;
-    is.head.replaceChildren(h('b', {}, w.title), phones ? h('span', { class: 'phone-alert' }, plural(phones, 'phone issue')) : null, v ? h('span', { class: `said ${v}` }, icon(v), said) : h('span', { class: 'meta' }, size), ...(i ? [h('span', { class: `tag ${i.status}` }, BUILT[i.status])] : changes.has(is.id) ? [h('span', { class: 'tag' }, 'Changed since last run')] : []));
+    is.head.replaceChildren(h('b', {}, w.title), ...(phones ? [h('span', { class: 'phone-alert' }, plural(phones, 'phone issue'))] : []), v ? h('span', { class: `said ${v}` }, icon(v), said) : h('span', { class: 'meta' }, size), ...(i ? [h('span', { class: `tag ${i.status}` }, BUILT[i.status])] : changes.has(is.id) ? [h('span', { class: 'tag' }, 'Changed since last run')] : []));
     el.setAttribute('aria-label', `${w.title}. ${v ? said : 'Needs your call'}. ${size}. ${phones ? plural(phones, 'phone issue') : ''}`); forget(is.head);
   };
   is.fill();
