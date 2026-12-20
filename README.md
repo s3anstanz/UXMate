@@ -73,7 +73,11 @@ Then open your app's project and say:
 
 In Codex, say the name. Codex 0.179 shows its model only the names of skills, so a general request such as "check my UX" may not bring it up.
 
-Everything it records goes in `.uxmate/` inside your project, so the next run, or a teammate, can pick up where the last one stopped.
+Everything it records goes in `.uxmate/` inside your project, so the next run, or a teammate, can pick up where the last one stopped. Setting up adds two lines to your `.gitignore`: `.uxmate/*` keeps screenshots and results out of git, and `!.uxmate/memory.json` shares past decisions and known issues with your team.
+
+If your app needs signing in, use a test account. Set its details in the terminal that runs your assistant, for example `export UXMATE_EMAIL=test@example.com` and `export UXMATE_PASSWORD=...`. UXMate reads them from there and never saves them. For sign-in by code, magic link or single sign-on, give it a test account that signs in with a password, or a test-only sign-in route.
+
+Before it maps your code, UXMate checks that your checkout matches what is deployed, and tells you if it is behind. Before you approve testing, it shows how many checks there are and the likely time and token cost. Records a walk creates get their own names, and can be removed afterwards if you allow it.
 
 ## What it works with
 

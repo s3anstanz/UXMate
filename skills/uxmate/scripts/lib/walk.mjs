@@ -1,3 +1,4 @@
+import { randomBytes } from 'node:crypto';
 import { existsSync, mkdirSync, readdirSync, rmSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { openWeb, PHONE } from './drivers/web.mjs';
@@ -47,13 +48,37 @@ function checkSafe(action, config) {
 }
 
 /**
+ * "{unique}" in a value, name or address becomes a tag that is new for every walk, screen and path,
+ * so records a walk creates can be told apart and found again to remove.
+ */
+export const UNIQUE = '{unique}';
+const withTag = (action, tag) => Object.fromEntries(Object.entries(action).map(([k, v]) => [k, typeof v === 'string' ? v.replaceAll(UNIQUE, tag) : v]));
+const usesTag = actions => actions.some(a => Object.values(a).some(v => typeof v === 'string' && v.includes(UNIQUE)));
+export const newTag = phone => `uxm${randomBytes(3).toString('hex')}${phone ? 'p' : 'd'}`;
+
+/** Removes what one path created, in the same session. Only a record found by its tag may be deleted. */
+async function cleanUp(driver, cleanup, config, tag) {
+  if (!usesTag(cleanup)) throw new Error(`Cleanup must find the record by a name that includes ${UNIQUE}, so it cannot remove anything else`);
+  for (const a of cleanup) {
+    // allowCleanup lets cleanup delete, and nothing else. A walk's own steps still need allowDestructive.
+    if (!config.allowCleanup) checkSafe(a, config);
+    await driver.act(withTag(a, tag));
+  }
+}
+
+/**
  * Performs steps in the app. Each path starts in a clean session.
  * `options.open` supplies the driver; `options.viewport` sets the window size; `options.phone` uses a phone-size one.
  */
-export async function walkSteps(dir, config, steps, shotFolder, { open = openWeb, phone = false, viewport = phone ? PHONE : { width: 1024, height: 700 } } = {}) {
+export async function walkSteps(dir, config, steps, shotFolder, { open = openWeb, phone = false, viewport = phone ? PHONE : { width: 1024, height: 700 }, cleanup = [], tag = newTag(phone), notes = {} } = {}) {
   const results = new Map(steps.map(s => [s.id, { id: s.id, ok: false, error: 'Not reached: an earlier step failed' }]));
-  for (const path of pathsThrough(steps)) {
+  const paths = pathsThrough(steps);
+  notes.tags = []; notes.cleanup = [];
+  for (const [n, path] of paths.entries()) {
     const driver = await open(dir, config, { viewport, phone });
+    const pathTag = paths.length > 1 ? `${tag}${n + 1}` : tag;
+    const tagged = a => withTag(a, pathTag);
+    if (usesTag(path.flatMap(s => [s.action, ...(s.phoneFirst ?? [])].filter(Boolean)))) notes.tags.push(pathTag);
     let current;
     try {
       const signIn = !path.some(s => /login|sign-?in/i.test(s.action?.url ?? ''));
@@ -62,8 +87,8 @@ export async function walkSteps(dir, config, steps, shotFolder, { open = openWeb
       for (current of path) {
         driver.logs();
         let ms = 0, box;
-        for (const a of phone ? current.phoneFirst ?? [] : []) { checkSafe(a, config); await driver.act(a); }
-        if (current.action) { checkSafe(current.action, config); ({ ms, box } = await driver.act(current.action)); }
+        for (const a of phone ? current.phoneFirst ?? [] : []) { checkSafe(a, config); await driver.act(tagged(a)); }
+        if (current.action) { checkSafe(current.action, config); ({ ms, box } = await driver.act(tagged(current.action))); }
         if (results.get(current.id).ok) continue;
         const screenshot = `${shotFolder}/${current.id}.png`;
         mkdirSync(dirname(join(stateDir(dir), screenshot)), { recursive: true });
@@ -79,6 +104,12 @@ export async function walkSteps(dir, config, steps, shotFolder, { open = openWeb
     } catch (e) {
       const failed = current ?? path[0];
       if (!results.get(failed.id).ok) results.set(failed.id, { id: failed.id, ok: false, error: e.message.split('\n')[0], url: driver.location() });
+    }
+    try {
+      if (cleanup.length) {
+        try { await cleanUp(driver, cleanup, config, pathTag); notes.cleanup.push({ tag: pathTag, ok: true }); }
+        catch (e) { notes.cleanup.push({ tag: pathTag, ok: false, error: e.message.split('\n')[0] }); }
+      }
     } finally { await driver.close(); }
   }
   return [...results.values()];
@@ -95,7 +126,8 @@ export async function walk(dir, workflowId, { screens = ['desktop', 'phone'], ..
   const folder = `shots/${workflowId}`, root = join(stateDir(dir), folder);
   if (screens.includes('desktop')) {
     if (existsSync(root)) for (const f of readdirSync(root)) if (f !== 'phone') rmSync(join(root, f), { recursive: true, force: true });
-    out.steps = await walkSteps(dir, config, workflow.steps, folder, options);
+    out.desktopNotes = {};
+    out.steps = await walkSteps(dir, config, workflow.steps, folder, { cleanup: workflow.cleanup, ...options, notes: out.desktopNotes });
     for (const r of out.steps) {
       const step = workflow.steps.find(s => s.id === r.id);
       for (const key of ['screenshot', 'url', 'ms', 'fields', 'required']) put(step, key, r.ok ? r[key] : undefined);
@@ -106,7 +138,8 @@ export async function walk(dir, workflowId, { screens = ['desktop', 'phone'], ..
   }
   if (screens.includes('phone') && config.phone !== false) {
     rmSync(join(root, 'phone'), { recursive: true, force: true });
-    out.phone = await walkSteps(dir, config, workflow.steps, `${folder}/phone`, { ...options, phone: true });
+    out.phoneNotes = {};
+    out.phone = await walkSteps(dir, config, workflow.steps, `${folder}/phone`, { cleanup: workflow.cleanup, ...options, phone: true, notes: out.phoneNotes });
     for (const r of out.phone) {
       const step = workflow.steps.find(s => s.id === r.id);
       step.phone = r.ok ? { screenshot: r.screenshot, url: r.url, ms: r.ms, ...(r.wide ? { wide: r.wide } : {}) } : { missed: whyMissed(r) };

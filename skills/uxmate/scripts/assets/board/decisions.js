@@ -149,6 +149,7 @@ function reviewScope(message) {
       h('button', { class: 'btn', onclick: () => { dialog.close(); visit(w.id); } }, 'Review workflow'))),
     h('h3', {}, plural(count, 'check') + ' selected'),
     h('p', {}, 'Includes user, happy path, edge, accessibility and device checks for selected flows, plus relevant bug and improvement rechecks.'),
+    count ? h('p', { class: 'estimate' }, describeEstimate(estimate(count))) : null,
     h('p', {}, 'Testing can change test data. It does not authorize source edits.'),
     pending ? h('p', { class: 'soft' }, 'Resolve pending decisions or send feedback for revision before testing.') :
       WF.length ? h('button', { class: 'btn go', onclick: () => finish('approve') }, count ? 'Approve and run ' + plural(count, 'check') : 'Finalize without testing') : h('p', {}, 'No checks selected.'));

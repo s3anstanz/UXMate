@@ -149,6 +149,7 @@ test('approving through the page saves edits, then the approval for exactly that
   await page.getByRole('heading', { name: 'Flow b' }).waitFor();
   await page.getByRole('button', { name: 'Exclude', exact: true }).click();
   await page.getByRole('button', { name: 'Review scope' }).click();
+  await page.getByText(/^5 checks: about 15 to 40 minutes one at a time/).waitFor();
   await page.getByRole('button', { name: 'Approve and run 5 checks' }).click();
   const result = await review.done;
   assert.equal(result.status, 'approved');

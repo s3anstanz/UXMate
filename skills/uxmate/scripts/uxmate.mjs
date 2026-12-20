@@ -2,22 +2,25 @@
 import { execFile } from 'node:child_process';
 import { resolve } from 'node:path';
 import { parseArgs } from 'node:util';
-import { assign, handoff } from './lib/assign.mjs';
+import { assign, handoff, likelyChecks } from './lib/assign.mjs';
 import { coverage } from './lib/coverage.mjs';
 import { crawl } from './lib/crawl.mjs';
+import { describeDrift, drift } from './lib/drift.mjs';
 import { launchBrowser, PHONE } from './lib/drivers/web.mjs';
+import { describeEstimate, estimate } from './lib/estimate.mjs';
 import { finish } from './lib/finish.mjs';
 import { carriedDecisions, describeMemory, ignoreIssue } from './lib/memory.mjs';
 import { report } from './lib/report.mjs';
 import { startReview, submit, walkedUrls } from './lib/review.mjs';
 import { checkIos, fixNext, runProgram } from './lib/setup-ios.mjs';
 import { hasState, initProject, readState, writeState } from './lib/state.mjs';
-import { walk } from './lib/walk.mjs';
+import { UNIQUE, walk } from './lib/walk.mjs';
 
 const HELP = `UXMate
 
-  uxmate init --url <address>            Set up .uxmate/ in this project
+  uxmate init --url <address>            Set up .uxmate/ in this project (adds it to .gitignore)
   uxmate doctor                          Check that a browser can start
+  uxmate drift [--deployed <ref>]        Compare this checkout with its remote and the deployed version
   uxmate crawl [--seed <path>]           Explore the app (repeat --seed for pages nothing links to)
   uxmate mark <item> <status> [--reason] Record an item as reached, blocked, or unreached
   uxmate coverage                        Compare the code with what was reached
@@ -27,6 +30,7 @@ const HELP = `UXMate
   uxmate review [--no-open]              Open the workflow board and wait for a person
   uxmate decide <workflow> <verdict>     Record a decision given in chat: right, bad_ux, not_real
        [--comment] [--proposal accept|retry|keep_current] [--test-current]
+  uxmate estimate                        Show the likely time and cost of testing, before approval
   uxmate approve                         Approve after every workflow is settled
   uxmate assign                          Hand out test work for approved workflows
   uxmate handoff <issue>                 Print a fix request for an open bug without editing
@@ -43,7 +47,7 @@ const { values: opt, positionals: [command = 'help', ...args] } = parseArgs({
   allowPositionals: true,
   options: {
     dir: { type: 'string' }, url: { type: 'string' }, seed: { type: 'string', multiple: true }, reason: { type: 'string' }, all: { type: 'boolean' }, only: { type: 'string' },
-    'no-open': { type: 'boolean' }, comment: { type: 'string' }, proposal: { type: 'string' }, 'test-current': { type: 'boolean' }, help: { type: 'boolean' },
+    'no-open': { type: 'boolean' }, deployed: { type: 'string' }, comment: { type: 'string' }, proposal: { type: 'string' }, 'test-current': { type: 'boolean' }, help: { type: 'boolean' },
     fix: { type: 'boolean' }, yes: { type: 'boolean' },
   },
 });
@@ -55,13 +59,19 @@ const commands = {
   help: () => say(HELP),
   init() {
     const url = new URL(need(opt.url, '--url'));
-    initProject(dir, { baseUrl: url.href.replace(/\/$/, '') });
+    const { gitignore } = initProject(dir, { baseUrl: url.href.replace(/\/$/, '') });
     say('Ready. Settings are in .uxmate/config.json');
+    if (gitignore) say('Added ".uxmate/*" and "!.uxmate/memory.json" to .gitignore, so screenshots and results stay out of git and only memory is shared.');
   },
   async doctor() {
     const browser = await launchBrowser(dir);
     say(`Browser works: ${browser.version()}`);
     await browser.close();
+  },
+  drift() {
+    const d = drift(dir, { deployed: opt.deployed });
+    for (const line of describeDrift(d)) say(line);
+    if (d.differs) process.exitCode = 2;
   },
   async crawl() {
     const x = await crawl(dir, readState(dir, 'config'), { seeds: opt.seed });
@@ -104,12 +114,19 @@ const commands = {
     let failed = 0;
     const only = opt.only;
     if (only && !['desktop', 'phone'].includes(only)) throw new Error('--only must be desktop or phone');
+    const { workflows } = readState(dir, 'workflows');
     for (const id of ids) {
+      const w = workflows.find(x => x.id === id);
+      const fills = w?.steps.some(s => s.action?.type === 'fill' && !/^\$[A-Z_]/.test(s.action.value ?? '') && !s.action.value?.includes(UNIQUE));
+      if (fills && !w.cleanup?.length) say(`${id} types fixed values with no ${UNIQUE} and has no cleanup. If it creates records, every walk adds more with the same names.`);
       const walked = await walk(dir, id, only ? { screens: [only] } : {});
       for (const [screen, steps] of [['desktop', walked.steps], ['phone', walked.phone]]) {
         if (!steps) continue;
         const errors = steps.reduce((n, s) => n + (s.consoleErrors?.length ?? 0) + (s.failedRequests?.length ?? 0), 0);
         say(`${id}, ${screen}: ${steps.filter(s => s.ok).length} of ${steps.length} actions completed · ${errors} error${errors === 1 ? '' : 's'} · outcome unchecked`);
+        const notes = screen === 'desktop' ? walked.desktopNotes : walked.phoneNotes;
+        if (notes?.tags.length) say(`  test data is named with ${notes.tags.join(', ')}`);
+        for (const c of notes?.cleanup ?? []) say(c.ok ? `  removed the test data named ${c.tag}` : `  cleanup for ${c.tag} failed: ${c.error}`);
         for (const s of steps) {
           if (!s.ok) { failed++; say(`  ${s.id} failed: ${s.error}`); }
           if (s.wide) say(`  ${s.id} is too wide: the page is ${s.wide} px and the phone shows ${PHONE.width}`);
@@ -144,6 +161,11 @@ const commands = {
     const jobs = assign(dir);
     say(`${jobs.length} assignments`);
     for (const j of jobs) say(`  ${j.id}`);
+    if (jobs.length) say(describeEstimate(estimate(jobs.length)));
+  },
+  estimate() {
+    say(`If every workflow that is not excluded is tested: ${describeEstimate(estimate(likelyChecks(dir)))}`);
+    say('The board shows the exact number for the decisions made there.');
   },
   handoff() {
     say(handoff(dir, need(args[0], 'issue id')));

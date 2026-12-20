@@ -1,6 +1,19 @@
 import { hasState, listState, readState, workflowHash, writeState } from './state.mjs';
-import { loadMemory } from './memory.mjs';
+import { carriedDecisions, loadMemory } from './memory.mjs';
 import { isTested, LENSES } from './review.mjs';
+
+/**
+ * How many checks testing would take before anyone approves, counting every workflow that is not
+ * excluded. The board shows the exact number for the person's own decisions.
+ */
+export function likelyChecks(dir) {
+  const { workflows } = readState(dir, 'workflows');
+  const memory = loadMemory(dir), decisions = carriedDecisions(dir);
+  const kept = workflows.filter(w => decisions[w.id]?.verdict !== 'not_real');
+  return kept.length * LENSES.length
+    + memory.issues.filter(i => i.kind === 'bug' && i.status === 'open' && kept.some(w => w.id === i.workflowId)).length
+    + new Set(memory.improvements.filter(i => i.acceptedRun < memory.run && kept.some(w => w.id === i.workflowId)).map(i => i.workflowId)).size;
+}
 
 /** Hands out test work, but only for the exact workflows a person approved. */
 export function assign(dir, target) {
