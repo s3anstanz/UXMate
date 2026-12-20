@@ -249,9 +249,9 @@ function addCard(is, c, add) {
   if (c.step?.friction.length) addNotes(is, c, add, alive, near);
 }
 /** An expected outcome in plain words. Matches expectation() in walk.mjs. */
-const expectation = ({ role, name, url, absent }) => url !== undefined ? `the address ${absent ? 'no longer starts' : 'starts'} with ${url}` : `${role && role !== 'text' ? `the ${role} "${name}"` : `"${name}"`} ${absent ? 'is gone' : 'shows'}`;
+const expectation = ({ role, name, url, absent, accessibilityIdentifier: id }) => url !== undefined ? `the address ${absent ? 'no longer starts' : 'starts'} with ${url}` : `${role && role !== 'text' ? `the ${role} "${name ?? id}"` : `"${name ?? id}"`} ${absent ? 'is gone' : 'shows'}`;
 /** What the walk checked after this step, with any outcome it did not see first. */
-const checkFacts = s => s.wireframe || !s.checked ? [] : (s.expect ?? []).map((e, i) => [s.checked[i]?.passed ? `Checked: ${expectation(e)}` : `Check failed: ${expectation(e)}`, !s.checked[i]?.passed]).sort((a, b) => b[1] - a[1]);
+const checkFacts = s => s.wireframe || !s.checked ? [] : [].concat(s.expect ?? []).map((e, i) => [s.checked[i]?.passed ? `Checked: ${expectation(e)}` : `Check failed: ${expectation(e)}`, !s.checked[i]?.passed]).sort((a, b) => b[1] - a[1]);
 /** What the phone showed that the picture alone may not make plain. */
 const phoneFacts = s => device !== 'phone' || s.wireframe ? [] : [s.wide && `The page is ${s.wide} px wide, and this phone screen is ${B.phone.width} px`, s.phoneFirst?.length && `Extra on a phone: ${s.phoneFirst.map(a => a.name || a.value || a.type).join(', then ')}`].filter(Boolean);
 const badge = (c, i) => c.step.friction.length > 1 ? LETTERS[i % 26].toUpperCase() : '!';
@@ -269,7 +269,7 @@ function addNotes(is, c, add, alive, near) {
     });
   });
   const items = all.map((f, i) => h('section', { class: 'remark' }, h('button', { class: 'ask-note', onclick: () => openNote(c, i) }, h('span', { class: `mark ${f.severity}` }, badge(c, i)), h('span', {}, f.problem)),
-    h('div', { class: 'body' }, h('p', {}, dot(f.why)), h('p', { class: 'src' }, `${f.severity[0].toUpperCase()}${f.severity.slice(1)} severity${f.verified === false ? ', not verified' : ''}.${f.evidence ? ` ${dot(f.evidence)}` : ''}`, f.box ? '' : ' Applies to the whole screen.'))));
+    h('div', { class: 'body' }, h('p', {}, dot(f.why)), h('p', { class: 'src' }, `${f.severity[0].toUpperCase()}${f.severity.slice(1)} severity${f.verified === false ? ', not verified' : ''}.${f.evidence ? ` ${dot(f.evidence)}` : ''}`, f.box ? '' : ' Applies to the whole screen.'), c.kind === 'prop' ? null : fixActions(c.wf, c.step.id, f))));
   c.notes = h('div', { class: 'notes', role: 'group', 'aria-label': 'Comments on this screen' }, items);
   c.mark = (n, root = c.notes) => [...root.children].forEach((el, i) => { el.classList.toggle('open', i === n); el.firstChild.setAttribute('aria-expanded', String(i === n)); if (i === n && root.isConnected && root.scrollHeight > root.clientHeight) root.scrollTop = el.offsetTop - 6; });
   c.mark(0);

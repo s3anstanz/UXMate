@@ -23,7 +23,7 @@ export function pathsThrough(steps) {
 
 /** Where something is, from 0 to 1. On a phone, the visible part of something that runs off the edge counts. */
 async function boxOf(driver, tree, at, { width, height }, phone) {
-  const frame = tree.find(c => c.name === at.name && (!at.role || c.role === at.role))?.frame ?? await driver.where?.(at);
+  const frame = driver.settle ? await driver.where(at) : tree.find(c => c.name === at.name && (!at.role || c.role === at.role))?.frame ?? await driver.where?.(at);
   if (!frame) return undefined;
   let [x, y, w, h] = frame;
   if (phone) {
@@ -34,10 +34,13 @@ async function boxOf(driver, tree, at, { width, height }, phone) {
   return x >= 0 && y >= 0 && x + w <= width && y + h <= height ? [x / width, y / height, w / width, h / height] : undefined;
 }
 
+/** A step's expected outcomes as a list. A step may give one outcome or several. */
+export const expected = step => step.expect === undefined ? [] : [].concat(step.expect);
+
 /** An expected outcome in plain words, such as: "Task saved" shows. */
-export function expectation({ role, name, url, absent }) {
+export function expectation({ role, name, url, absent, accessibilityIdentifier }) {
   if (url !== undefined) return `the address ${absent ? 'no longer starts' : 'starts'} with ${url}`;
-  const what = role && role !== 'text' ? `the ${role} "${name}"` : `"${name}"`;
+  const label = name ?? accessibilityIdentifier, what = role && role !== 'text' ? `the ${role} "${label}"` : `"${label}"`;
   return `${what} ${absent ? 'is gone' : 'shows'}`;
 }
 
@@ -46,7 +49,7 @@ export function outcomes(steps, results) {
   const failed = [];
   let total = 0;
   for (const r of results) {
-    const step = steps.find(s => s.id === r.id), expect = step?.expect ?? [];
+    const step = steps.find(s => s.id === r.id), expect = step ? expected(step) : [];
     total += expect.length;
     if (!r.ok) { if (expect.length) failed.push(...expect.map(e => ({ step: r.id, expect: expectation(e), saw: 'Not checked, because the step was not performed' }))); continue; }
     (r.checked ?? []).forEach((c, i) => { if (!c.passed) failed.push({ step: r.id, expect: expectation(expect[i]), saw: c.saw }); });
@@ -71,32 +74,48 @@ function checkSafe(action, config) {
  * Performs steps in the app. Each path starts in a clean session.
  * `options.open` supplies the driver; `options.viewport` sets the window size; `options.phone` uses a phone-size one.
  */
-export async function walkSteps(dir, config, steps, shotFolder, { open = openWeb, phone = false, viewport = phone ? PHONE : { width: 1024, height: 700 } } = {}) {
+export async function walkSteps(dir, config, steps, shotFolder, { open, approveActions = false, skipLogin = false, phone = false, viewport = phone ? PHONE : { width: 1024, height: 700 } } = {}) {
+  const ios = config.platform === 'ios';
+  open ??= ios ? (await import('./drivers/ios.mjs')).openIos : openWeb;
+  if (ios) phone = false;
   const results = new Map(steps.map(s => [s.id, { id: s.id, ok: false, error: 'Not reached: an earlier step failed' }]));
   for (const path of pathsThrough(steps)) {
-    const driver = await open(dir, config, { viewport, phone });
+    const driver = await open(dir, config, { viewport, phone, approveActions });
     let current;
     try {
-      const signIn = !path.some(s => /login|sign-?in/i.test(s.action?.url ?? ''));
+      if (ios) await driver.start();
+      const signIn = ios ? !skipLogin : !path.some(s => /login|sign-?in/i.test(s.action?.url ?? ''));
       if (signIn) for (const a of config.login ?? []) await driver.act(a);
-      if (!['goto', 'launch'].includes(path[0].action?.type)) await driver.start();
+      if (!ios && !['goto', 'launch'].includes(path[0].action?.type)) await driver.start();
       for (current of path) {
         driver.logs();
         let ms = 0, box;
         for (const a of phone ? current.phoneFirst ?? [] : []) { checkSafe(a, config); await driver.act(a); }
-        if (current.action) { checkSafe(current.action, config); ({ ms, box } = await driver.act(current.action)); }
-        if (results.get(current.id).ok) continue;
+        const alreadyLaunched = ios && current === path[0] && current.action?.type === 'launch';
+        if (current.action && !alreadyLaunched) {
+          checkSafe(current.action, config);
+          ({ ms, box } = await driver.act(current.action));
+        }
         const checked = [];
-        for (const expect of current.expect ?? []) {
-          checked.push(driver.check ? await driver.check(expect) : { passed: false, saw: 'This kind of app cannot be checked yet' });
+        if (ios) {
+          // On iOS each expected control must appear before the walk goes on, so reaching it is the check.
+          const reachable = expected(current).filter(e => !e.absent && e.url === undefined);
+          for (const e of reachable.length ? reachable : [undefined]) await driver.settle(e);
+          for (const e of expected(current)) checked.push(reachable.includes(e) ? { passed: true } : { passed: false, saw: 'iOS walks can only check controls that appear' });
+          if (current.expectedScreen && current.expectedScreen !== driver.location()) throw Error('Unexpected native screen during replay');
+        }
+        if (results.get(current.id).ok) continue;
+        if (!ios) for (const e of expected(current)) {
+          checked.push(driver.check ? await driver.check(e) : { passed: false, saw: 'This kind of app cannot be checked yet' });
         }
         const screenshot = `${shotFolder}/${current.id}.png`;
         mkdirSync(dirname(join(stateDir(dir), screenshot)), { recursive: true });
-        await driver.screenshot(join(stateDir(dir), screenshot));
+        const captured = await driver.screenshot(join(stateDir(dir), screenshot));
         const tree = await driver.tree(), size = await driver.size();
+        const capture = ios && captured === false ? { captureOmitted: 'Sensitive input' } : { screenshot };
         const fields = tree.filter(c => ['textbox', 'combobox', 'checkbox', 'radio'].includes(c.role));
         results.set(current.id, {
-          id: current.id, ok: true, screenshot, url: driver.location(), ms, actionBox: box, ...driver.logs(), ...(checked.length ? { checked } : {}),
+          id: current.id, ok: true, ...capture, url: driver.location(), ms, actionBox: box, ...driver.logs(), ...(checked.length ? { checked } : {}),
           fields: fields.length, required: fields.filter(c => c.required).length,
           boxes: await Promise.all(current.friction.map(f => f.at && boxOf(driver, tree, f.at, size, phone))), wide: phone ? await driver.wide?.() : undefined,
         });
@@ -117,19 +136,38 @@ export async function walk(dir, workflowId, { screens = ['desktop', 'phone'], ..
   const state = readState(dir, 'workflows');
   const workflow = state.workflows.find(w => w.id === workflowId);
   if (!workflow) throw new Error(`No workflow "${workflowId}". Available: ${state.workflows.map(w => w.id).join(', ')}`);
-  const folder = `shots/${workflowId}`, root = join(stateDir(dir), folder);
+  const ios = config.platform === 'ios';
+  const actions = workflow.steps.map(s => s.action).filter(Boolean);
+  if (!ios || !workflow.skipLogin) actions.push(...(config.login ?? []));
+  if (!ios) actions.push(...workflow.steps.flatMap(s => s.phoneFirst ?? []));
+  if (ios) {
+    if (!screens.includes('desktop')) throw Error('iOS has one recording. Omit --only phone');
+    if (actions.some(a => a.type === 'goto')) throw Error('goto is unavailable on iOS');
+    if (!options.approveActions && actions.some(a => a.type !== 'launch')) throw Error('Review the iOS workflow and login steps, then pass --approve-actions');
+    options.skipLogin = workflow.skipLogin;
+    out.platform = 'ios';
+  } else if (actions.some(a => a.type === 'back' || a.accessibilityIdentifier || a.container)) {
+    throw Error('Native locators and back require an iOS project');
+  }
+  const folder = ios ? `shots/${workflowId}/ios-${Date.now()}` : `shots/${workflowId}`, root = join(stateDir(dir), folder);
   if (screens.includes('desktop')) {
-    if (existsSync(root)) for (const f of readdirSync(root)) if (f !== 'phone') rmSync(join(root, f), { recursive: true, force: true });
+    if (!ios && existsSync(root)) for (const f of readdirSync(root)) if (f !== 'phone') rmSync(join(root, f), { recursive: true, force: true });
     out.steps = await walkSteps(dir, config, workflow.steps, folder, options);
     for (const r of out.steps) {
       const step = workflow.steps.find(s => s.id === r.id);
       for (const key of ['screenshot', 'url', 'ms', 'fields', 'required', 'checked']) put(step, key, r.ok ? r[key] : undefined);
+      if (ios) {
+        delete step.phone;
+        if (step.action) delete step.action.phoneBox;
+        step.friction.forEach(f => delete f.phoneBox);
+        put(step, 'captureOmitted', r.captureOmitted);
+      }
       put(step, 'missed', r.ok ? undefined : whyMissed(r));
       if (step.action) put(step.action, 'box', r.actionBox);
       step.friction.forEach((f, i) => put(f, 'box', r.boxes?.[i]));
     }
   }
-  if (screens.includes('phone') && config.phone !== false) {
+  if (!ios && screens.includes('phone') && config.phone !== false) {
     rmSync(join(root, 'phone'), { recursive: true, force: true });
     out.phone = await walkSteps(dir, config, workflow.steps, `${folder}/phone`, { ...options, phone: true });
     for (const r of out.phone) {

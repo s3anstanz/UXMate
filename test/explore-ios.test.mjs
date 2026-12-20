@@ -1,0 +1,302 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { existsSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { crawl } from '../skills/uxmate/scripts/lib/crawl.mjs';
+import { readState, writeState, validate } from '../skills/uxmate/scripts/lib/state.mjs';
+import { screenOf, skipReason } from '../skills/uxmate/scripts/lib/drivers/ios-screen.mjs';
+import { walk } from '../skills/uxmate/scripts/lib/walk.mjs';
+import { tempProject, PNG, flow } from './helpers.mjs';
+
+const c = (role, name, accessibilityIdentifier = '', extra = {}) => ({
+  role,
+  name,
+  accessibilityIdentifier,
+  containers: [],
+  enabled: true,
+  selected: false,
+  ...extra,
+});
+const title = (name) => c('heading', name, '', { type: 'NavigationBar' });
+const tab = (name) => c('tab', name, '', { containers: ['TabBar'] });
+const button = (name, id) => c('button', name, id);
+const item = (name, id) => ({ ...button(name, id), containers: ['CollectionView', 'Cell'] });
+const scroll = c('scroll', '', '', { type: 'CollectionView' });
+const home = [
+  title('Inbox'),
+  tab('Settings'),
+  item('Coffee', 'task.1'),
+  item('Lunch', 'task.2'),
+  button('', 'add'),
+  c('switch', 'Updates'),
+  c('textbox', 'Password'),
+  button('Pay now', 'pay'),
+  button('Continue', 'go'),
+  button('Surprise', 'other'),
+];
+const settings = [title('Settings'), scroll, button('Delete all tasks', 'delete'), c('text', 'Local')];
+const bottom = [title('Settings'), scroll, item('About', 'about')];
+const navigation = ['task.1', 'task.2', 'delete', 'about', 'go', 'pay', 'add']
+  .map((accessibilityIdentifier) => ({ accessibilityIdentifier }))
+  .concat([{ role: 'tab', name: 'Settings' }]);
+function setup(options = {}) {
+  const dir = tempProject(undefined, {
+    platform: 'ios',
+    ios: {
+      bundleId: 'offline',
+      device: 'iPhone 16',
+      appPath: 'Tidy.app',
+      testBackendConfirmed: true,
+      navigation,
+      ...options,
+    },
+  });
+  const config = readState(dir, 'config'),
+    events = [];
+  let tree = home;
+  const driver = {
+    start: async () => {
+      tree = home;
+      events.push('launch');
+    },
+    restart: async () => {
+      tree = home;
+      events.push('reset');
+    },
+    explore: async (a) => {
+      const key = a.accessibilityIdentifier || a.name || a.type;
+      events.push(key);
+      if (key === 'Settings') tree = settings;
+      else if (key === 'swipe') tree = bottom;
+      else if (key === 'about') tree = [title('About')];
+      else if (key.startsWith('task.'))
+        tree = [title('Task'), c('text', a.name, 'detail.title'), button('Edit', 'edit')];
+      else throw Error('Unexpected mutation');
+    },
+    settle: async () => {},
+    tree: async () => tree,
+    logs: () => ({}),
+    location: () => screenOf(tree).url,
+    size: () => ({ width: 390, height: 844 }),
+    screenshot: async (file) => {
+      writeFileSync(file, PNG);
+      return true;
+    },
+    close: async () => events.push('close'),
+  };
+  driver.act = async (a) => {
+    await driver.explore(a);
+    return { ms: 10 };
+  };
+  const open = async () => driver;
+  return {
+    dir,
+    driver,
+    config,
+    events,
+    open,
+    run: (opts = {}) => crawl(dir, config, { open, ...opts }),
+  };
+}
+
+test('crawl queues reviewed routes, merges detail rows and replays a discovered scroll workflow', async () => {
+  const { run, dir, open, events } = setup();
+  writeState(dir, 'workflows', { workflows: [flow('mine')] });
+  const result = await run();
+  assert.deepEqual(
+    result.pages.map((p) => p.title),
+    ['Inbox', 'Settings', 'About', 'Task'],
+  );
+  assert.equal(result.pages.find((p) => p.title === 'Task').alternatePaths.length, 1);
+  assert.equal(result.pages[1].scrolls.length, 1);
+  assert.equal(result.limitHit, false);
+  assert.equal(result.actions, events.length - 1);
+  assert.equal(events.at(-1), 'close');
+  assert.ok(
+    events.every((e) =>
+      ['launch', 'reset', 'Settings', 'task.1', 'task.2', 'swipe', 'about', 'close'].includes(e),
+    ),
+  );
+  assert.ok(
+    result.skipped.some((s) => s.control?.name === 'Delete all tasks' && /Risky/.test(s.reason)),
+  );
+  assert.ok(result.skipped.some((s) => /Unlabeled/.test(s.reason)));
+  assert.ok(result.skipped.some((s) => /repeated content/.test(s.reason)));
+  assert.equal(readState(dir, 'workflows').workflows[0].id, 'mine');
+  const proposals = readState(dir, 'proposals/ios');
+  const about = proposals.workflows.find((w) => w.title === 'Open About');
+  assert.deepEqual(
+    about.steps.map((s) => s.action.type),
+    ['launch', 'click', 'swipe', 'click'],
+  );
+  assert.equal(about.steps[2].action.container, 'CollectionView');
+  writeState(dir, 'workflows', { workflows: [about] });
+  const replay = await walk(dir, about.id, { open, approveActions: true });
+  assert.ok(replay.steps.every((s) => s.ok));
+});
+
+test('budgets include resets and replays, prune depth and preserve partial output', async () => {
+  for (const [limit, options] of [
+    ['maxPages', {}],
+    ['maxDepth', { maxDepth: 1 }],
+    ['maxActions', { maxActions: 3 }],
+    ['maxDurationSeconds', { maxDurationSeconds: 1 }],
+  ]) {
+    const x = setup(options);
+    if (limit === 'maxPages') x.config.maxPages = 1;
+    let clock = 0;
+    const result = await x.run({ now: () => (clock += 100) });
+    assert.ok(result.limits.includes(limit), limit);
+    assert.ok(result.remaining > 0);
+    assert.equal(x.events.at(-1), 'close');
+    if (limit === 'maxActions') assert.equal(result.actions, 3);
+    assert.ok(readState(x.dir, 'exploration').limitHit);
+  }
+});
+
+test('replay drift stops taps and preserves explicit marks and screenshot omissions', async () => {
+  const x = setup();
+  writeState(x.dir, 'exploration', {
+    pages: [],
+    skipped: [],
+    limitHit: false,
+    marks: [{ itemId: 'known', status: 'blocked', reason: 'login' }],
+  });
+  x.driver.restart = async () => {};
+  x.driver.screenshot = async () => false;
+  const result = await x.run();
+  assert.ok(!x.events.includes('task.1'));
+  assert.ok(result.skipped.some((s) => /fixture changed/.test(s.reason)));
+  assert.equal(result.pages[0].screenshot, undefined);
+  assert.equal(result.marks[0].itemId, 'known');
+});
+
+test('URL seeds, unapproved login and unsupported nested scrolling fail closed', async () => {
+  const x = setup();
+  await assert.rejects(x.run({ seeds: ['https://example.com'] }), /URL seeds/);
+  x.config.login = [{ type: 'fill', name: 'Password', value: '$PASSWORD' }];
+  await assert.rejects(x.run(), /approve-actions/);
+  assert.deepEqual(x.events, []);
+  x.config.login = [];
+  x.driver.tree = async () => [title('List'), scroll, { ...scroll, containers: ['CollectionView'] }];
+  assert.match((await x.run()).skipped[0].reason, /nested/);
+  assert.equal(existsSync(join(x.dir, '.uxmate/workflows.json')), false);
+});
+
+test('unknown, external, risky, ambiguous and disabled controls stay blocked', async () => {
+  const controls = [
+    button('Delete', 'ok'),
+    button('Read', 'deleteItem'),
+    button('Open Safari', 'test'),
+    button('', 'unlabeled'),
+    c('switch', 'OK'),
+    c('link', 'Docs'),
+    { ...button('OK', 'id'), enabled: false },
+  ];
+  for (const control of controls) assert.ok(skipReason(control, [{ name: control.name }]));
+  const x = setup({ navigation: [{ name: 'Show' }] });
+  x.driver.tree = async () => [title('Tasks'), button('Show', ''), button('Show', '')];
+  assert.ok((await x.run()).skipped.every((s) => s.reason.includes('Ambiguous')));
+  assert.deepEqual(x.events, ['launch', 'close']);
+});
+
+test('screen identity distinguishes errors and selected tabs but ignores changing row text', () => {
+  const base = [title('Inbox'), item('A', 'row.1')];
+  assert.equal(screenOf(base).url, screenOf([title('Inbox'), item('B', 'row.2')]).url);
+  assert.notEqual(screenOf(base).url, screenOf([...base, c('text', 'Error loading')]).url);
+  assert.notEqual(screenOf(base).url, screenOf([title('Inbox')]).url);
+  assert.notEqual(screenOf([tab('Home')]).url, screenOf([{ ...tab('Home'), selected: true }]).url);
+  assert.ok(
+    validate('config', { ...setup().config, ios: { ...setup().config.ios, maxDepth: 0 } }).length,
+  );
+});
+
+test('inventory needs a unique explicit address, and title-only associations remain unverified', async () => {
+  const x = setup();
+  const path = screenOf(home).url;
+  const item = (id, name, url) => ({
+    id,
+    name,
+    kind: 'screen',
+    source: 'View.swift',
+    ...(url ? { path: url } : {}),
+  });
+  writeState(x.dir, 'inventory', { items: [item('inbox', 'Inbox', path), item('prefs', 'Settings')] });
+  const result = await x.run();
+  assert.equal(result.pages[0].association.status, 'verified');
+  assert.equal(result.pages[1].association.status, 'unverified');
+  const { coverage } = await import('../skills/uxmate/scripts/lib/coverage.mjs');
+  const ambiguous = { items: [item('a', 'Inbox', path), item('b', 'Inbox', path)] };
+  assert.equal(coverage(ambiguous, result).reached.length, 0);
+});
+
+test('a login value echoed by the app cannot enter exploration state', async (t) => {
+  const x = setup();
+  process.env.UXMATE_SAMPLE_SECRET = 'sample-secret-123';
+  t.after(() => delete process.env.UXMATE_SAMPLE_SECRET);
+  x.config.login = [{ type: 'fill', name: 'Password', value: '$UXMATE_SAMPLE_SECRET' }];
+  x.driver.act = async () => {};
+  x.driver.tree = async () => [c('text', 'Hello ' + process.env.UXMATE_SAMPLE_SECRET)];
+  await assert.rejects(x.run({ approveActions: true }), /Capture suppressed/);
+  assert.equal(x.events.at(-1), 'close');
+  assert.equal(existsSync(join(x.dir, '.uxmate/exploration.json')), false);
+});
+
+test('failed foreground transitions are recorded and the next candidate starts at home', async () => {
+  const x = setup();
+  const act = x.driver.explore;
+  x.driver.explore = async (action) => {
+    if (action.name === 'Settings') throw Error('iOS left the target app');
+    await act(action);
+  };
+  const result = await x.run();
+  assert.ok(result.skipped.some((s) => /left the target/.test(s.reason)));
+  assert.deepEqual(x.events.slice(0, 3), ['launch', 'reset', 'task.1']);
+  assert.ok(result.pages.some((p) => p.title === 'Task'));
+});
+
+test('driver checks live controls again and scrolls only the resolved list', async () => {
+  const { iosDriver } = await import('../skills/uxmate/scripts/lib/drivers/ios.mjs');
+  const rect = { x: 0, y: 0, width: 390, height: 844 };
+  const list = { type: 'CollectionView', rect, isVisible: '1', rawIdentifier: 'items' };
+  const dangerous = {
+    type: 'Button',
+    label: 'Delete account',
+    rect,
+    isVisible: '1',
+    rawIdentifier: 'detail',
+  };
+  const root = { type: 'Application', rect, children: [list, dangerous] };
+  const calls = [];
+  const api = {
+    mobile: async (name, params) => {
+      if (name === 'activeAppInfo') return { bundleId: 'offline' };
+      calls.push([name, params]);
+    },
+    source: async () => root,
+    call: async (path, body) => {
+      assert.equal(path, '/elements');
+      assert.match(body.value, /items/);
+      return [{ 'element-6066-11e4-a52e-4f735466cecf': 'list-id' }];
+    },
+  };
+  const driver = iosDriver(api, {
+    ios: { bundleId: 'offline', navigation: [{ accessibilityIdentifier: 'detail' }] },
+  });
+  await assert.rejects(driver.explore({ type: 'click', accessibilityIdentifier: 'detail' }), /risky/);
+  await assert.rejects(driver.explore({ type: 'fill', value: 'foo' }), /Unsupported/);
+  await driver.explore({ type: 'swipe', value: 'up', container: 'items' });
+  assert.deepEqual(calls, [['scroll', { elementId: 'list-id', direction: 'down', distance: 0.65 }]]);
+});
+
+test('a changed destination stops a proposed walk before further taps', async () => {
+  const x = setup();
+  await x.run();
+  const about = readState(x.dir, 'proposals/ios').workflows.find((w) => w.title === 'Open About');
+  about.steps[1].expectedScreen = 'screen://wrong';
+  writeState(x.dir, 'workflows', { workflows: [about] });
+  x.events.length = 0;
+  const result = await walk(x.dir, about.id, { open: x.open, approveActions: true });
+  assert.match(result.steps[1].error, /Unexpected native screen/);
+  assert.deepEqual(x.events, ['launch', 'Settings', 'close']);
+});

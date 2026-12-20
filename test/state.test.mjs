@@ -84,6 +84,8 @@ test('expected outcomes and waits name what to look for', () => {
   assert.match(at({ expect: [{ role: 'heading' }] }).join(), /needs a name or a url/);
   assert.match(at({ expect: [{ name: 'a', url: '/b' }] }).join(), /not both/);
   assert.match(at({ expect: [{ text: 'Saved' }] }).join(), /"text" is not used/);
+  assert.deepEqual(at({ expect: { accessibilityIdentifier: 'detail.title', name: 'Pick up coffee' } }), [], 'one outcome on its own, as iOS steps give it');
+  assert.match(at({ expect: { accessibilityIdentifier: 'x', url: '/y' } }).join(), /not both/);
   assert.deepEqual(at({}, { type: 'wait', name: 'Done' }), []);
   assert.match(at({}, { type: 'wait' }).join(), /"wait" needs a name or a url/);
 });

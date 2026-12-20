@@ -130,7 +130,7 @@ function undo() {
 }
 const openCall = () => WF.find(w => !settled(D[w.id]));
 const runs = () => WF.reduce((n, w) => n + checks(w), 0);
-const touched = () => WF.some(w => comment(w.id) || accurate(w.id)) || Object.keys(D).length || Object.keys(X.edits).length || X.added.length;
+const touched = () => WF.some(w => comment(w.id) || accurate(w.id)) || X.fixes.length || Object.keys(D).length || Object.keys(X.edits).length || X.added.length;
 let sending = false;
 async function finish(kind) {
   if (saving || sending || at.done) return;
@@ -139,7 +139,7 @@ async function finish(kind) {
   sending = true; at.problem = '';
   try {
     const decisions = Object.fromEntries(Object.entries(D).filter(([id]) => !byId.get(id)?.added).map(([id,d]) => [id, { ...d, comment: comment(id) }]));
-    const r = await fetch(link('submit'), { method: 'POST', body: JSON.stringify({ action: kind, base: B.base, run: B.run, notes: reviewText(), decisions, edits: X.edits, added: X.added.map(({ title, goal, steps }) => ({ title, goal, steps })) }) });
+    const r = await fetch(link('submit'), { method: 'POST', body: JSON.stringify({ action: kind, base: B.base, run: B.run, notes: reviewText(), decisions, edits: X.edits, fixes: X.fixes.map(x => ({ ...x, comment: comment(x.workflowId) })), added: X.added.map(({ title, goal, steps }) => ({ title, goal, steps })) }) });
     if (!r.ok) at.problem = await r.text();
   } catch { at.problem = 'The board has stopped running. Ask your agent to run “uxmate review” again. Your answers are still on this page.'; }
   sending = false;
@@ -195,7 +195,7 @@ function progress(home) {
     at.problem ? h('p', { class: 'problem', role: 'alert' }, at.problem) :
       h('p', { class: 'count' }, `${WF.length-left.length} of ${WF.length} reviewed`, h('span', { class: 'meter', 'aria-hidden': 'true' }, h('span', { style: `width:${WF.length ? (WF.length - left.length) / WF.length * 100 : 0}%` }))),
     h('div', { class: 'acts' }, h('button', { class: 'btn', onclick: () => persist() }, 'Save review'),
-      h('button', { class: 'btn', onclick: () => reviewScope() }, 'Review scope')));
+      h('button', { class: 'btn', 'aria-label': X.fixes.length ? `Review scope, ${plural(X.fixes.length, 'fix', 'fixes')}` : null, onclick: () => reviewScope() }, 'Review scope', X.fixes.length ? h('b', { class: 'fix-count', 'aria-hidden': 'true' }, X.fixes.length) : null)));
 }
 const space = () => { if (race) return race.toggle(); if (at.walking) return pause(); if (at.wf) play(at.wf); };
 // What happened to this workflow before now.
@@ -326,7 +326,7 @@ function openWhy(w) {
     w.dissent.length ? [h('h4', {}, 'Where the researchers disagreed'), list(w.dissent)] : null, slow > 1000 ? h('p', {}, `The slowest step took ${(slow / 1000).toFixed(1)} seconds.`) : null, built(w));
 }
 function openKeys() {
-  const rows = [['1 2 3', 'Feels good, Flag friction, Exclude'], ['V', 'Confirm accurate steps'], ['U T K', 'Use the proposed flow, try another, keep current'], ['C', 'Comment'], ['Z', 'Undo'], ['↵', 'Do the next thing'], ['← →', 'Step along the route'], ['↑ ↓', 'Main path, side paths, proposed flow'], ['Space', 'Play or pause'], ['R', 'Race the current flow against the proposed one'], ['B', 'Race this run against the last one'], ['E', 'Edit this workflow'], ['A', 'Add a workflow'], ['I', 'Why it’s here'], ['N P', 'Next or previous workflow'], ['Esc', 'Back out one level'], ['H', 'All workflows'], ['M', 'All screens'], ...(hasPhone ? [['D', 'Desktop or phone screens']] : []), ['L', 'Everything as a list'], ['+ −', 'Zoom']];
+  const rows = [['1 2 3', 'Feels good, Flag friction, Exclude'], ['V', 'Confirm accurate steps'], ['U T K', 'Use the proposed flow, try another, keep current'], ['F', 'Add the open problem to fixes'], ['C', 'Comment'], ['Z', 'Undo'], ['↵', 'Do the next thing'], ['← →', 'Step along the route'], ['↑ ↓', 'Main path, side paths, proposed flow'], ['Space', 'Play or pause'], ['R', 'Race the current flow against the proposed one'], ['B', 'Race this run against the last one'], ['E', 'Edit this workflow'], ['A', 'Add a workflow'], ['I', 'Why it’s here'], ['N P', 'Next or previous workflow'], ['Esc', 'Back out one level'], ['H', 'All workflows'], ['M', 'All screens'], ...(hasPhone ? [['D', 'Desktop or phone screens']] : []), ['L', 'Everything as a list'], ['+ −', 'Zoom']];
   show('Keys', '', h('div', { class: 'keys' }, rows.map(([k, t]) => [h('div', {}, k.split(' ').map(key)), h('span', {}, t)])), h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: keysOn, onchange: e => { keysOn = e.target.checked; } }), 'Single-key shortcuts on'), h('label', { class: 'check', style: 'margin-top:12px' }, h('input', { type: 'checkbox', checked: autoplay, onchange: e => { autoplay = e.target.checked; try { localStorage.setItem('uxmate-autoplay', autoplay ? 'on' : 'off'); } catch {} } }), 'Play each workflow the first time I open it'));
 }
 
@@ -343,7 +343,7 @@ addEventListener('keydown', e => {
   if (k === 'Enter') { e.preventDefault(); if (e.repeat) return; if (at.mode === 'home') return $('.btn.big')?.click(); if (at.wf) return judged(D[at.wf]) ? (todo(at.wf) ? onward() : reviewScope()) : skipWalk() || stepBy(1); return goHome(); }
   if (k === ' ') { e.preventDefault(); space(); return; }
   if (!keysOn && !(e.metaKey || e.ctrlKey)) return;
-  const map = { v: () => at.wf && markAccurate(at.wf), 1: () => judge('right'), 2: () => judge('bad_ux'), 3: () => judge('not_real'), u: () => choose('accept'), t: () => choose('retry'), k: () => choose('keep_current'), z: undo, c: () => $('#dock .note input')?.focus(), h: goHome, 0: goHome, m: goMapOr, a: openAdd, e: () => at.wf && openEdit(byId.get(at.wf)), r: () => at.wf && openRace('proposal'), b: () => at.wf && openRace('since'), l: openList, d: () => setDevice(device === 'phone' ? 'desktop' : 'phone'), '?': openKeys, i: () => at.wf && openWhy(byId.get(at.wf)), n: () => hop(1), p: () => hop(at.wf ? -1 : 0), '+': () => { nudge(1.4); }, '=': () => { nudge(1.4); }, '-': () => { nudge(1 / 1.4); } };
+  const map = { v: () => at.wf && markAccurate(at.wf), 1: () => judge('right'), 2: () => judge('bad_ux'), 3: () => judge('not_real'), u: () => choose('accept'), t: () => choose('retry'), k: () => choose('keep_current'), z: undo, f: toggleOpenFix, c: () => $('#dock .note input')?.focus(), h: goHome, 0: goHome, m: goMapOr, a: openAdd, e: () => at.wf && openEdit(byId.get(at.wf)), r: () => at.wf && openRace('proposal'), b: () => at.wf && openRace('since'), l: openList, d: () => setDevice(device === 'phone' ? 'desktop' : 'phone'), '?': openKeys, i: () => at.wf && openWhy(byId.get(at.wf)), n: () => hop(1), p: () => hop(at.wf ? -1 : 0), '+': () => { nudge(1.4); }, '=': () => { nudge(1.4); }, '-': () => { nudge(1 / 1.4); } };
   if (map[k]) { e.preventDefault(); map[k](); }
 });
 $('#skip').addEventListener('click', e => { e.preventDefault(); openList(); });

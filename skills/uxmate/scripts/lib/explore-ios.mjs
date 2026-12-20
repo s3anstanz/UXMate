@@ -1,0 +1,335 @@
+import { mkdirSync } from 'node:fs';
+import { join } from 'node:path';
+import { resolveValue } from './safety.mjs';
+import { openIos } from './drivers/ios.mjs';
+import { screenOf, skipReason, matches } from './drivers/ios-screen.mjs';
+import { hasState, readState, stateDir, writeState } from './state.mjs';
+
+function proposal(page, root) {
+  const chain = [{ action: { type: 'launch' }, url: root.url, title: root.title }, ...page.path];
+  const steps = chain.map(({ action, url, title }, i) => ({
+    id: 'step' + i,
+    label: i === 0 ? 'Launch app' : action.type === 'swipe' ? 'Scroll down' : 'Open ' + action.name,
+    action,
+    expectedScreen: url,
+    friction: [],
+    next: i + 1 < chain.length ? [{ to: 'step' + (i + 1), label: 'Continue' }] : [],
+  }));
+  return {
+    id: 'ios-' + page.screenId + '-' + page.stateId,
+    title: 'Open ' + page.title,
+    persona: 'App user',
+    goal: 'Reach ' + page.title,
+    score: 1,
+    confidence: 'medium',
+    foundBy: ['iOS exploration'],
+    evidence: [page.url, ...(page.screenshot ? [page.screenshot] : [])],
+    dissent: [],
+    steps,
+  };
+}
+
+function offers(tree, navigation, skip) {
+  if (tree.some((c) => c.role === 'dialog')) {
+    skip('Dialog or sheet requires review');
+    return [];
+  }
+  const actions = [],
+    rows = new Map();
+  const rank = (c) =>
+    c.role === 'tab'
+      ? 0
+      : c.containers.includes('NavigationBar')
+        ? 1
+        : c.role === 'row' || c.containers.includes('Cell')
+          ? 2
+          : 3;
+  for (const c of [...tree].sort((a, b) => rank(a) - rank(b))) {
+    if (['text', 'image', 'heading', 'scroll'].includes(c.role) || (c.role === 'row' && !c.name))
+      continue;
+    const reason = skipReason(c, navigation);
+    if (reason) {
+      skip(reason, c);
+      continue;
+    }
+    const locator = { role: c.role, name: c.name };
+    if (c.role === 'tab')
+      locator.container = c.containers.includes('TabBar') ? 'TabBar' : 'SegmentedControl';
+    else if (c.accessibilityIdentifier) locator.accessibilityIdentifier = c.accessibilityIdentifier;
+    if (tree.filter((x) => matches(x, locator)).length !== 1) {
+      skip('Ambiguous control', c);
+      continue;
+    }
+    if (rank(c) === 2) {
+      const list = c.containers.join('/');
+      const n = rows.get(list) ?? 0;
+      if (n >= 2) {
+        skip('Row sampling limit', c);
+        continue;
+      }
+      rows.set(list, n + 1);
+    }
+    actions.push({ type: 'click', ...locator });
+  }
+  const scrolls = tree.filter((c) => c.role === 'scroll');
+  if (
+    scrolls.some((c) => c.containers.some((k) => ['Table', 'CollectionView', 'ScrollView'].includes(k)))
+  ) {
+    skip('Unsupported nested scrolling');
+    return actions;
+  }
+  for (const c of scrolls) {
+    const container = c.accessibilityIdentifier || c.type;
+    if (scrolls.filter((s) => (s.accessibilityIdentifier || s.type) === container).length !== 1)
+      skip('Ambiguous scroll container', c);
+    else actions.push({ type: 'swipe', value: 'up', container });
+  }
+  return actions;
+}
+
+class Limit extends Error {}
+export async function exploreIos(
+  dir,
+  config,
+  { open = openIos, seeds = [], approveActions = false, now = Date.now } = {},
+) {
+  if (seeds.length) throw Error('URL seeds are unavailable for native discovery');
+  if (config.login?.length && !approveActions)
+    throw Error('Review the configured login before using crawl --approve-actions');
+  const { navigation = [], maxActions = 200, maxDepth = 8, maxDurationSeconds = 600 } = config.ios;
+  const pages = [],
+    skipped = [],
+    queue = [],
+    limits = new Set(),
+    seen = new Map(),
+    offered = new Set(),
+    views = new Set();
+  const marks = hasState(dir, 'exploration') ? readState(dir, 'exploration').marks : [];
+  const folder = 'shots/pages/ios-' + Date.now();
+  const inventory = hasState(dir, 'inventory')
+    ? readState(dir, 'inventory').items.filter((i) => i.kind === 'screen')
+    : [];
+  const secrets = (config.login ?? [])
+    .filter((a) => a.type === 'fill' && /^\$[A-Z_][A-Z0-9_]*$/.test(a.value))
+    .map((a) => resolveValue(a.value))
+    .filter(Boolean);
+  const driver = await open(dir, config, { approveActions });
+  const start = now();
+  let actions = 0,
+    current,
+    root,
+    remaining = 0,
+    failedPaths = 0;
+  const check = () => {
+    if (now() - start >= maxDurationSeconds * 1000) throw new Limit('maxDurationSeconds');
+  };
+  async function perform(fn) {
+    check();
+    if (actions >= maxActions) throw new Limit('maxActions');
+    actions++;
+    await fn();
+    check();
+  }
+  const skip = (url, reason, c) =>
+    skipped.push({
+      url,
+      reason,
+      ...(c
+        ? { control: { role: c.role, name: c.name, accessibilityIdentifier: c.accessibilityIdentifier } }
+        : {}),
+    });
+  async function observe() {
+    check();
+    const tree = await driver.tree();
+    // Never serialize a login value echoed in a label, identifier or container.
+    if (
+      secrets.length &&
+      tree.some((c) =>
+        [c.name, c.accessibilityIdentifier, ...c.containers].some((value) =>
+          secrets.some((secret) => value.includes(secret)),
+        ),
+      )
+    ) {
+      throw Error('Login data visible in accessibility tree. Capture suppressed');
+    }
+    const screen = screenOf(tree);
+    return { ...screen, tree };
+  }
+  async function reset() {
+    await perform(() => (root ? driver.restart() : driver.start()));
+    for (const a of config.login ?? []) await perform(() => driver.act(a));
+    if (config.login?.length) await driver.settle();
+    const home = await observe();
+    if (root && (home.url !== root.url || home.viewport !== root.viewport))
+      throw Error('Starting screen or fixture changed');
+    current = home.viewport;
+    return home;
+  }
+  async function advance(action) {
+    current = undefined;
+    await perform(() => driver.explore(action));
+    await driver.settle();
+    const screen = await observe();
+    current = screen.viewport;
+    return screen;
+  }
+  async function restore(parent) {
+    if (current === parent.viewport) return;
+    await reset();
+    for (const hop of parent.path) {
+      const next = await advance(hop.action);
+      if (next.viewport !== hop.viewport || next.url !== hop.url)
+        throw Error('Replay reached a different destination');
+    }
+  }
+  function enqueue(view, page, path) {
+    const local = [];
+    for (const action of offers(view.tree, navigation, (reason, c) => skip(page.url, reason, c))) {
+      const scroll = action.type === 'swipe';
+      const key = JSON.stringify([
+        action.role === 'tab' ? 'tabs' : page.url,
+        scroll ? view.viewport : null,
+        action,
+      ]);
+      if (offered.has(key)) continue;
+      offered.add(key);
+      if (
+        action.role === 'tab' &&
+        (page.title === action.name || pages.some((p) => p.title === action.name))
+      )
+        continue;
+      if (path.length >= maxDepth) {
+        limits.add('maxDepth');
+        remaining++;
+        skip(page.url, 'Depth limit', action);
+        continue;
+      }
+      const job = { parent: { page, path, viewport: view.viewport }, action };
+      // Use the current viewport while it is still verified. Defer alternative
+      // branches to a fresh launch and guarded replay.
+      if (path.length && (scroll || path.at(-1).action.type === 'swipe')) local.push(job);
+      else queue.push(job);
+    }
+    queue.unshift(...local);
+  }
+  async function capture(view, path) {
+    const screenshot = folder + '/' + String(pages.length + 1).padStart(3, '0') + '.png';
+    const captured = await driver.screenshot(join(stateDir(dir), screenshot));
+    const { tree, viewport, ...info } = view;
+    const exact = inventory.filter((item) => item.path === view.url);
+    const candidates = exact.length ? exact : inventory.filter((item) => item.name === view.title);
+    const association = {
+      status:
+        exact.length === 1
+          ? 'verified'
+          : candidates.length > 1
+            ? 'ambiguous'
+            : candidates.length
+              ? 'unverified'
+              : 'unmatched',
+      itemIds: candidates.map((item) => item.id),
+      evidence: exact.length ? 'exact address' : candidates.length ? 'title only' : 'none',
+    };
+    const page = {
+      ...info,
+      association,
+      path,
+      alternatePaths: [],
+      links: [],
+      scrolls: [],
+      controls: tree,
+      ...(captured === false ? { captureOmitted: 'Sensitive input' } : { screenshot }),
+      consoleErrors: [],
+      failedRequests: [],
+      networkAvailable: false,
+      ...driver.logs(),
+    };
+    pages.push(page);
+    seen.set(page.url, page);
+    views.add(page.url + ':' + viewport);
+    enqueue(view, page, path);
+    return page;
+  }
+  try {
+    mkdirSync(join(stateDir(dir), folder), { recursive: true });
+    root = await reset();
+    await capture(root, []);
+    while (queue.length) {
+      check();
+      if (pages.length >= config.maxPages) throw new Limit('maxPages');
+      const { parent, action } = queue.shift();
+      const from = parent.page;
+      try {
+        await restore(parent);
+        const view = await advance(action);
+        const hop = { action, url: view.url, viewport: view.viewport, title: view.title };
+        const path = [...parent.path, hop];
+        if (action.type === 'swipe') {
+          if (
+            view.title !== from.title ||
+            !view.tree.some(
+              (c) => c.role === 'scroll' && (c.accessibilityIdentifier || c.type) === action.container,
+            )
+          )
+            throw Error('Scroll changed the destination');
+          const key = from.url + ':' + view.viewport;
+          if (views.has(key)) {
+            skip(from.url, 'End of scroll or repeated content');
+            continue;
+          }
+          views.add(key);
+          const file = folder + '/scroll-' + views.size + '.png';
+          const captured = await driver.screenshot(join(stateDir(dir), file));
+          from.scrolls.push({
+            path,
+            controls: view.tree,
+            viewport: view.viewport,
+            ...(captured === false ? { captureOmitted: 'Sensitive input' } : { screenshot: file }),
+          });
+          enqueue(view, from, path);
+          continue;
+        }
+        if (view.viewport === parent.viewport) {
+          skip(from.url, 'No visible change', action);
+          continue;
+        }
+        let page = seen.get(view.url);
+        if (page) {
+          if (page.alternatePaths.length < 2) page.alternatePaths.push(path);
+          else skip(from.url, 'Equivalent arrival limit', action);
+          if (!views.has(view.url + ':' + view.viewport)) page.reviewIdentity = true;
+        } else page = await capture(view, path);
+        from.links.push({ url: page.url, text: action.name });
+      } catch (error) {
+        current = undefined;
+        if (error instanceof Limit) {
+          remaining++;
+          throw error;
+        }
+        failedPaths++;
+        skip(from.url, error.message, action);
+      }
+    }
+  } catch (error) {
+    if (!(error instanceof Limit)) throw error;
+    limits.add(error.message);
+  } finally {
+    await driver.close();
+  }
+  const workflows = pages.slice(1, 1 + config.maxWorkflows).map((page) => proposal(page, root));
+  const result = {
+    pages,
+    skipped,
+    marks,
+    limitHit: limits.size > 0,
+    limits: [...limits],
+    remaining: remaining + queue.length,
+    actions,
+    failedPaths,
+    elapsedMs: now() - start,
+    workflowCount: workflows.length,
+  };
+  writeState(dir, 'exploration', result);
+  writeState(dir, 'proposals/ios', { persona: 'App user', ranBy: { agent: 'uxmate crawl', separate: true }, workflows });
+  return result;
+}
