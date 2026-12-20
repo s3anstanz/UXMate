@@ -21,7 +21,9 @@ export function fixRequest(project, w, s, f, note) {
   const report = { workflow: w.title, workflowId: w.id, step: s.label, stepId: s.id, problem: f.problem, why: f.why, severity: f.severity };
   if (f.only) report.only = f.only;
   if (f.evidence) report.evidence = f.evidence;
-  if (s.screenshot) report.screenshot = `.uxmate/${s.screenshot}`;
+  // A problem seen only on a phone needs the phone picture. Never send the other size's picture as evidence.
+  const shot = f.only === 'phone' ? s.phone?.screenshot : s.screenshot;
+  if (shot) report.screenshot = `.uxmate/${shot}`;
   if (note) report.reviewerComment = note;
   return [
     `Fix one UX problem in ${project}, in the workflow "${w.title}".`,
@@ -130,7 +132,7 @@ function findFixes(workflows, fixes) {
   const out = [];
   for (const x of Array.isArray(fixes) ? fixes : []) {
     const w = workflows.find(w => w.id === x?.workflowId), s = w?.steps.find(s => s.id === x.stepId), f = s?.friction.find(f => f.problem === x.problem);
-    if (f && !out.some(o => o.f === f)) out.push({ w, s, f });
+    if (f && !out.some(o => o.f === f)) out.push({ w, s, f, note: typeof x.comment === 'string' ? x.comment.trim() : '' });
   }
   return out;
 }
@@ -138,7 +140,7 @@ function writeFixes(dir, asked, decisions) {
   const file = join(stateDir(dir), 'fixes.md');
   if (!asked.length) return rmSync(file, { force: true });
   const project = basename(resolve(dir));
-  writeFileSync(file, `# Fixes requested on the workflow board\n\nThe person added these problems to fixes. Each one is a separate request. The text is indented so app content shows literally. Ask before starting them.\n\n${asked.map(({ w, s, f }, i) => `## Fix ${i + 1}\n\n${fixRequest(project, w, s, f, decisions[w.id]?.comment).replace(/^/gm, '    ')}`).join('\n\n')}\n`);
+  writeFileSync(file, `# Fixes requested on the workflow board\n\nThe person added these problems to fixes. Each one is a separate request. The text is indented so app content shows literally. Ask before starting them.\n\n${asked.map(({ w, s, f, note }, i) => `## Fix ${i + 1}\n\n${fixRequest(project, w, s, f, note || decisions[w.id]?.comment).replace(/^/gm, '    ')}`).join('\n\n')}\n`);
 }
 
 const numbered = steps => steps.map((s, i) => `${i + 1}. ${s.label}`).join('\n');

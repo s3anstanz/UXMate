@@ -513,3 +513,14 @@ test('fixes for problems that no longer exist are dropped, and no fixes means no
   submit(dir, { action: 'feedback' });
   assert.ok(!existsSync(join(dir, '.uxmate', 'fixes.md')));
 });
+
+test('a fix request carries the workflow comment and, for a phone-only problem, only the phone picture', () => {
+  const phoneOnly = { ...friction[0], problem: 'Cut off', only: 'phone' };
+  const dir = projectWith([flow('a', { steps: [step('one', [], { ...shot('one'), phone: { screenshot: 'shots/x/two.png' }, friction: [...friction, phoneOnly] }), step('two', [], { ...shot('one'), friction: [phoneOnly] })] })]);
+  submit(dir, { action: 'feedback', fixes: [{ workflowId: 'a', stepId: 'one', problem: 'Extra screen', comment: 'Keep the title field' }, { workflowId: 'a', stepId: 'one', problem: 'Cut off' }, { workflowId: 'a', stepId: 'two', problem: 'Cut off' }] });
+  const [, first, second, third] = readFileSync(join(dir, '.uxmate', 'fixes.md'), 'utf8').split('## Fix ');
+  assert.match(first, /"reviewerComment": "Keep the title field"/);
+  assert.match(first, /shots\/x\/one\.png/);
+  assert.match(second, /shots\/x\/two\.png/);
+  assert.doesNotMatch(third, /screenshot/);
+});

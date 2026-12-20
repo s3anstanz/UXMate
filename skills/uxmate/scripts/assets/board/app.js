@@ -139,7 +139,7 @@ async function finish(kind) {
   sending = true; at.problem = '';
   try {
     const decisions = Object.fromEntries(Object.entries(D).filter(([id]) => !byId.get(id)?.added).map(([id,d]) => [id, { ...d, comment: comment(id) }]));
-    const r = await fetch(link('submit'), { method: 'POST', body: JSON.stringify({ action: kind, base: B.base, run: B.run, notes: reviewText(), decisions, edits: X.edits, fixes: X.fixes, added: X.added.map(({ title, goal, steps }) => ({ title, goal, steps })) }) });
+    const r = await fetch(link('submit'), { method: 'POST', body: JSON.stringify({ action: kind, base: B.base, run: B.run, notes: reviewText(), decisions, edits: X.edits, fixes: X.fixes.map(x => ({ ...x, comment: comment(x.workflowId) })), added: X.added.map(({ title, goal, steps }) => ({ title, goal, steps })) }) });
     if (!r.ok) at.problem = await r.text();
   } catch { at.problem = 'The board has stopped running. Ask your agent to run “uxmate review” again. Your answers are still on this page.'; }
   sending = false;
