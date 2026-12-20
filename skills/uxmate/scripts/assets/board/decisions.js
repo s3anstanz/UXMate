@@ -15,6 +15,55 @@ async function inspectPhone(w) {
   const card = now().cards.find(c => c.kind !== 'prop' && c.step.id === step.id);
   if (card) goStep(card.key, Math.max(0, card.step.friction.findIndex(f => f.only === 'phone')));
 }
+// --- fixes: flagged problems the person wants the agent to fix ---------------------
+const sameFix = (x, wf, sid, problem) => x.workflowId === wf && x.stepId === sid && x.problem === problem;
+const inFixes = (wf, sid, problem) => X.fixes.some(x => sameFix(x, wf, sid, problem));
+const fixesOf = id => X.fixes.filter(x => x.workflowId === id);
+/** The problem as the agent will get it, from the step at every size. */
+function fixParts(x) {
+  const w = byId.get(x.workflowId), s = w?.all.find(s => s.id === x.stepId), f = s?.friction.find(f => f.problem === x.problem);
+  return f ? { w, s, f } : null;
+}
+const fixText = x => { const p = fixParts(x); return p ? fixRequest(B.project, p.w, p.s, p.f, comment(p.w.id)) : ''; };
+function toggleFix(wf, sid, problem) {
+  if (at.done || !byId.get(wf)) return;
+  const on = !inFixes(wf, sid, problem);
+  X.fixes = on ? [...X.fixes, { workflowId: wf, stepId: sid, problem }] : X.fixes.filter(x => !sameFix(x, wf, sid, problem));
+  save(); syncFixes();
+  const n = X.fixes.length;
+  note(on ? `Added to fixes. ${plural(n, 'fix', 'fixes')} will go to your agent when you send.` : `Removed from fixes. ${n ? `${plural(n, 'fix', 'fixes')} left.` : 'No fixes left.'}`, false);
+  if (dialog.open && dialog.classList.contains('scope')) reviewScope(); else renderDock();
+}
+/** Toggles the problem that is open on the current screen. */
+function toggleOpenFix() {
+  const c = cards.get(at.key), f = at.mode === 'step' && c?.kind !== 'prop' ? c?.step.friction[at.note] : null;
+  if (f) toggleFix(c.wf, c.step.id, f.problem);
+}
+function syncFixes() {
+  for (const b of document.querySelectorAll('button[data-fix]')) {
+    const [wf, sid, problem] = JSON.parse(b.dataset.fix), on = inFixes(wf, sid, problem);
+    b.setAttribute('aria-pressed', String(on)); b.firstChild.textContent = on ? '✓ In fixes' : 'Add to fixes';
+  }
+}
+/** The two things to do with any flagged problem: keep it for the agent, or read what the agent will get. */
+function fixActions(wf, sid, f) {
+  const x = { workflowId: wf, stepId: sid, problem: f.problem }, on = inFixes(wf, sid, f.problem);
+  return h('div', { class: 'fix-actions' },
+    h('button', { class: 'btn fix', 'data-fix': JSON.stringify([wf, sid, f.problem]), 'aria-pressed': String(on), onclick: () => toggleFix(wf, sid, f.problem) }, h('span', {}, on ? '✓ In fixes' : 'Add to fixes'), key('F')),
+    h('button', { class: 'walk', onclick: () => openAgentNotes(x) }, 'Agent notes'));
+}
+function openAgentNotes(x) {
+  const text = fixText(x); if (!text) return;
+  const copy = h('button', { class: 'btn', onclick: async () => {
+    try { await navigator.clipboard.writeText(text); copy.textContent = 'Copied'; }
+    catch { const t = dialog.querySelector('textarea'); t.focus(); t.select(); copy.textContent = 'Press Cmd or Ctrl+C'; }
+  } }, 'Copy');
+  const on = inFixes(x.workflowId, x.stepId, x.problem);
+  show('Agent notes', 'sheet',
+    h('p', { class: 'soft' }, on ? 'This problem is in fixes, so your agent gets these notes when you send the review. You can also copy them to any agent now.' : 'What your agent gets for this problem. Add it to fixes to send it with the review, or copy it to any agent now.'),
+    h('textarea', { class: 'agent-notes', rows: Math.min(26, text.split('\n').length + 6), readonly: true, value: text, 'aria-label': 'Agent notes' }),
+    h('div', { class: 'opts' }, copy, h('button', { class: `btn${on ? '' : ' go'}`, onclick: () => { dialog.close(); toggleFix(x.workflowId, x.stepId, x.problem); } }, on ? 'Remove from fixes' : 'Add to fixes')));
+}
 function redrawReview() {
   if (dialog.open) return openList();
   renderTop(); renderDock(); refit(); wake();
@@ -127,6 +176,7 @@ function reviewText() {
       comment(w.id) && `    Comment — ${literal(comment(w.id))}`,
       (w.added || X.edits[w.id]) && '    Steps — ' + literal(w.steps.map(s => s.label).join(' → ')),
       ...phoneSteps(w).map(s => '    Phone — ' + literal([s.label, ...s.friction.filter(f => f.only === 'phone').map(f => f.problem)].join(' · '))),
+      ...fixesOf(w.id).map(x => '    Fix — ' + literal(`${x.problem} (step: ${fixParts(x)?.s.label ?? x.stepId})`)),
     ].filter(Boolean).join('\n'))].join('\n\n');
 }
 function copyButton() {
@@ -143,6 +193,11 @@ function reviewScope(message) {
     h('p', {}, 'Save a local draft or send all feedback to the waiting agent. Sending includes unsaved comments and leaves tests unapproved.'),
     h('div', { class: 'opts' }, h('button', { class: 'btn', onclick: () => persist() }, 'Save review'), copyButton(),
       h('button', { class: 'btn send', disabled: !touched(), onclick: () => finish('feedback') }, 'Send feedback to agent')),
+    X.fixes.length ? h('section', { class: 'fixes' }, h('h3', {}, `Fixes for your agent (${X.fixes.length})`),
+      h('p', { class: 'soft' }, 'Sending or approving hands each one to your agent as its own fix request, in .uxmate/fixes.md.'),
+      h('ul', {}, X.fixes.map(x => h('li', {}, h('span', {}, x.problem, h('small', {}, ` · ${byId.get(x.workflowId)?.title ?? x.workflowId}`)),
+        h('button', { class: 'walk', onclick: () => openAgentNotes(x) }, 'Agent notes'),
+        h('button', { class: 'btn', 'aria-label': `Remove ${x.problem} from fixes`, onclick: () => toggleFix(x.workflowId, x.stepId, x.problem) }, 'Remove'))))) : null,
     WF.map(w => h('section', {}, h('h3', {}, w.title), h('p', {}, reviewLabel(w)),
       comment(w.id) ? h('p', {}, drafts[w.id] !== undefined ? 'Unsaved comment · ' : '', comment(w.id)) : null,
       h('p', { class: 'soft' }, plural(checks(w), 'check'), phoneSteps(w).length ? ' · Phone issue' : ''),
@@ -174,7 +229,7 @@ function renderRail() {
       settled(state) ? 'Reviewed' : comment(w.id) || accurate(w.id) || state ? 'In progress' : 'To review';
     rail.append(h('button', { class: 'jump', 'aria-current': String(w.id === at.wf),
       'aria-label': 'Jump to ' + w.title, onclick: () => visit(w.id) },
-    w.title, h('small', {}, status, phoneSteps(w).length ? ' · Phone issue' : '')));
+    w.title, h('small', {}, status, phoneSteps(w).length ? ' · Phone issue' : '', fixesOf(w.id).length ? ` · ${plural(fixesOf(w.id).length, 'fix', 'fixes')}` : '')));
   }
   rail.querySelector('[aria-current=true]')?.scrollIntoView({ block: 'nearest' });
 }

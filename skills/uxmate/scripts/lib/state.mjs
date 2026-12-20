@@ -29,17 +29,22 @@ const obj = shape => (v, at, out) => {
 
 const decision = obj({ verdict: one('right', 'bad_ux', 'not_real'), 'accurate?': bool, comment: str, 'proposal?': one('accept', 'retry', 'keep_current'), testCurrent: bool, 'on?': one('phone', 'desktop') });
 const severity = one('critical', 'high', 'medium', 'low');
-const actionShape = obj({ type: one('goto', 'launch', 'click', 'fill', 'press', 'swipe'), 'role?': str, 'name?': str, 'url?': str, 'value?': str, 'box?': list(num), 'phoneBox?': list(num) });
-const NEEDS = { click: 'name', fill: 'value', press: 'value' }, ACTION_KEYS = ['type', 'role', 'name', 'url', 'value', 'box', 'phoneBox'];
+const locator = { 'role?': str, 'name?': str, 'accessibilityIdentifier?': text, 'container?': text };
+const actionShape = obj({ type: one('goto', 'launch', 'click', 'fill', 'press', 'swipe', 'back'), ...locator, 'url?': str, 'value?': str, 'box?': list(num), 'phoneBox?': list(num) });
+const NEEDS = { click: 'name', fill: 'value', press: 'value' }, ACTION_KEYS = ['type', 'role', 'name', 'url', 'value', 'box', 'phoneBox', 'accessibilityIdentifier', 'container'];
 const action = (v, at, out) => {
   actionShape(v, at, out);
   if (!isObj(v)) return;
-  if (NEEDS[v.type] && v[NEEDS[v.type]] === undefined) out.push(`${at}: "${v.type}" needs a ${NEEDS[v.type]}`);
+  if (!(v.type === 'click' && v.accessibilityIdentifier) && NEEDS[v.type] && v[NEEDS[v.type]] === undefined) out.push(`${at}: "${v.type}" needs a ${NEEDS[v.type]}`);
   for (const k of Object.keys(v)) if (!ACTION_KEYS.includes(k)) out.push(`${at}: "${k}" is not used. Use ${ACTION_KEYS.slice(1, 5).join(', ')}`);
+};
+const destination = (v, at, out) => {
+  obj(locator)(v, at, out);
+  if (isObj(v) && !v.name && !v.accessibilityIdentifier) out.push(`${at} needs a label or identifier`);
 };
 const phone = obj({ 'screenshot?': str, 'url?': str, 'ms?': num, 'missed?': str, 'wide?': num });
 const step = obj({
-  id, label: text, 'action?': action, 'screenshot?': str, 'url?': str, 'ms?': num, 'fields?': num, 'required?': num, 'missed?': str,
+  id, label: text, 'action?': action, 'expect?': destination, 'expectedScreen?': text, 'captureOmitted?': text, 'screenshot?': str, 'url?': str, 'ms?': num, 'fields?': num, 'required?': num, 'missed?': str,
   // "phoneFirst" is what a phone needs before the action, such as opening a menu. The walk fills in "phone".
   'phoneFirst?': list(action), 'phone?': phone,
   'wireframe?': obj({ title: str, elements: list(obj({ type: one('heading', 'text', 'input', 'button', 'list', 'image', 'nav', 'message'), label: str, 'changed?': bool })) }),
@@ -49,22 +54,29 @@ const step = obj({
   next: list(obj({ to: id, label: str })),
 });
 const workflow = obj({
-  id, title: text, persona: text, goal: text, steps: list(step), score: num,
+  id, title: text, persona: text, goal: text, 'skipLogin?': bool, steps: list(step), score: num,
   confidence: one('high', 'medium', 'low'), evidence: list(str), dissent: list(str), 'foundBy?': list(str), 'why?': str,
   'proposal?': obj({ rationale: text, tradeoffs: list(str), steps: list(step), 'checks?': list(text) }),
   // Actions that remove what a walk created, found by its "{unique}" name. Run after each path.
   'cleanup?': list(action),
 });
 
+const nativePath = list(obj({ action, url: text, viewport: text, title: text }));
 const schemas = {
   config: obj({
     platform: one('web', 'ios'), 'baseUrl?': str, allowedHosts: list(str), allowDestructive: bool, 'allowCleanup?': bool, 'phone?': bool,
     maxPages: count, maxPerRoute: count, maxWorkflows: count, 'login?': list(action),
-    'ios?': obj({ bundleId: text, appPath: text, device: text, testBackendConfirmed: bool }),
+    'ios?': obj({ bundleId: text, appPath: text, device: text, testBackendConfirmed: bool,
+      'navigation?': list(destination), 'maxActions?': count, 'maxDepth?': count, 'maxDurationSeconds?': count,
+      'resetStrategy?': one('relaunch','reinstall','fixture'), 'fixtureArguments?': list(text),
+      'confirmation?': obj({ app: text, bundleId: text, digest: text, confirmedAt: text, launchSettings: text }) }),
   }),
   inventory: obj({ items: list(obj({ id, kind: one('route', 'screen', 'component', 'form', 'role', 'state'), name: text, 'path?': str, source: text })) }),
   exploration: obj({
-    pages: list(obj({ url: text, title: str, screenshot: str, controls: list(any), links: list(any), consoleErrors: list(str), failedRequests: list(str), 'phone?': phone })),
+    pages: list(obj({ url: text, title: str, 'screenshot?': str, 'captureOmitted?': text, 'path?': nativePath,
+      'alternatePaths?': list(nativePath), 'screenId?': text, 'stateId?': text,
+      'association?': obj({ status: one('verified','ambiguous','unverified','unmatched'), itemIds:list(id), evidence:text }),
+      'scrolls?': list(obj({ path: nativePath, viewport:text, controls:list(any), 'screenshot?':text, 'captureOmitted?':text })), controls: list(any), links: list(any), consoleErrors: list(str), failedRequests: list(str), 'phone?': phone })),
     skipped: list(obj({ url: str, reason: text })), limitHit: bool,
     marks: list(obj({ itemId: id, status: one('reached', 'blocked', 'unreached'), reason: str })),
   }),
@@ -109,6 +121,9 @@ function checkMeaning(kind, data, out) {
     }
   }
   if (kind === 'inventory') for (const d of duplicates(data.items.map(i => i.id))) out.push(`inventory id "${d}" is repeated`);
+  if (kind === 'exploration') for (const p of data.pages) {
+    if (p.screenshot === undefined && !(p.url.startsWith('screen://') && p.captureOmitted)) out.push('exploration page needs a screenshot');
+  }
   if (kind === 'exploration') for (const m of data.marks) if (m.status !== 'reached' && !m.reason.trim()) out.push(`mark "${m.itemId}" is ${m.status} and needs a reason`);
 }
 
@@ -170,7 +185,7 @@ export function initProject(dir, settings = {}) {
 }
 
 // Captured by a walk, so not part of what a person approved.
-const CAPTURED = new Set(['screenshot', 'url', 'ms', 'fields', 'required', 'box', 'missed', 'phone', 'phoneBox']);
+const CAPTURED = new Set(['screenshot', 'url', 'ms', 'fields', 'required', 'box', 'missed', 'captureOmitted', 'phone', 'phoneBox']);
 const canonical = v => Array.isArray(v) ? v.map(canonical)
   : isObj(v) ? Object.fromEntries(Object.keys(v).filter(k => !CAPTURED.has(k)).sort().map(k => [k, canonical(v[k])])) : v;
 export const workflowHash = workflows => createHash('sha256').update(JSON.stringify(canonical(workflows))).digest('hex');

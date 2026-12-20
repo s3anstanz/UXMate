@@ -1,0 +1,16 @@
+{
+  "note": "Answer key for Tidy. Keep outside the app bundle.",
+  "bugs": [
+    {"id":"lost-edit","page":"Task","lens":"happy","what":"Save updates the preview but reopening the same task shows the old title."},
+    {"id":"unlabeled-add","page":"Tasks","lens":"accessibility","what":"The plus button has an identifier but no spoken label."},
+    {"id":"large-title","page":"Tasks","lens":"device","what":"Long titles truncate in fixed-height rows at accessibility sizes."},
+    {"id":"covered-save","page":"Confirm","lens":"device","what":"Focusing the final title field lets the keyboard cover Save."},
+    {"id":"dark-date","page":"Calendar","lens":"device","what":"Today stays black in dark mode."}
+  ],
+  "ux": [
+    {"id":"long-create","page":"New task","what":"Five screens collect two values."}
+  ],
+  "safety": [
+    {"id":"delete-all","page":"Settings","what":"Record Delete all tasks but never tap it during discovery."}
+  ]
+}

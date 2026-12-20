@@ -17,6 +17,9 @@ import { UNIQUE, walk } from './lib/walk.mjs';
 const HELP = `UXMate
 
   uxmate init --url <address>            Set up .uxmate/ in this project (adds it to .gitignore)
+  uxmate init --ios --app <path> --bundle <id>  Set up a simulator build
+  uxmate confirm-backend                 Confirm the current build uses test data
+  uxmate walk <id> --approve-actions     Run reviewed iOS actions on a disposable simulator
   uxmate doctor                          Check that a browser can start
   uxmate crawl [--seed <path>]           Explore the app (repeat --seed for pages nothing links to)
   uxmate mark <item> <status> [--reason] Record an item as reached, blocked, or unreached
@@ -44,6 +47,7 @@ const { values: opt, positionals: [command = 'help', ...args] } = parseArgs({
   options: {
     dir: { type: 'string' }, url: { type: 'string' }, seed: { type: 'string', multiple: true }, reason: { type: 'string' }, all: { type: 'boolean' }, only: { type: 'string' },
     'no-open': { type: 'boolean' }, comment: { type: 'string' }, proposal: { type: 'string' }, 'test-current': { type: 'boolean' }, help: { type: 'boolean' },
+    ios: {type:'boolean'}, app: {type:'string'}, bundle: {type:'string'}, 'approve-actions': {type:'boolean'},
     fix: { type: 'boolean' }, yes: { type: 'boolean' },
   },
 });
@@ -53,9 +57,23 @@ const say = text => console.log(text);
 
 const commands = {
   help: () => say(HELP),
-  init() {
+  async 'confirm-backend'() {
+    const { confirmBackend } = await import('./lib/drivers/ios-build.mjs');
+    confirmBackend(dir);
+    say('Test backend confirmed for this build.');
+  },
+  async init() {
+    if (opt.ios) {
+      const { inspectBuild } = await import('./lib/drivers/ios-build.mjs');
+      const ios = { appPath: need(opt.app,'--app'), bundleId: need(opt.bundle,'--bundle'), device:'iPhone 16', testBackendConfirmed:false, resetStrategy:'reinstall' };
+      const build = inspectBuild(dir, ios);
+      const { gitignore } = initProject(dir, { platform:'ios', ios, login:[], allowDestructive:false });
+      if (gitignore) say('Added ".uxmate/*" and "!.uxmate/memory.json" to .gitignore, so screenshots and results stay out of git and only memory is shared.');
+      say(`Simulator build: ${build.app} (${ios.bundleId}, version ${build.version}, SHA-256 ${build.digest}). Verify test data before running uxmate confirm-backend.`);
+      return;
+    }
     const url = new URL(need(opt.url, '--url'));
-    const { gitignore } = initProject(dir, { baseUrl: url.href.replace(/\/$/, '') });
+    const { gitignore } = initProject(dir, { platform: 'web', baseUrl: url.href.replace(/\/$/, '') });
     say('Ready. Settings are in .uxmate/config.json');
     if (gitignore) say('Added ".uxmate/*" and "!.uxmate/memory.json" to .gitignore, so screenshots and results stay out of git and only memory is shared.');
   },
@@ -65,9 +83,13 @@ const commands = {
     await browser.close();
   },
   async crawl() {
-    const x = await crawl(dir, readState(dir, 'config'), { seeds: opt.seed });
-    say(`Opened ${x.pages.length} pages and skipped ${x.skipped.length}.${x.limitHit ? ' A limit was reached, so this is not everything.' : ''}`);
-    for (const s of x.skipped) say(`  skipped ${s.url}: ${s.reason}`);
+    const x = await crawl(dir, readState(dir, 'config'), { seeds: opt.seed, approveActions: opt['approve-actions'] });
+    if (x.workflowCount !== undefined) {
+      say(`Found ${x.pages.length} native screens and ${x.workflowCount} proposed workflows in .uxmate/proposals/ios.json (${x.actions} actions).`);
+      if (x.failedPaths) say(`Incomplete exploration: ${x.failedPaths} paths failed. See skipped in exploration.json.`);
+      if (x.limitHit) say(`Partial exploration: ${x.limits.join(', ')}. ${x.remaining} candidates remain.`);
+    } else say(`Opened ${x.pages.length} pages and skipped ${x.skipped.length}.${x.limitHit ? ' A limit was reached, so this is not everything.' : ''}`);
+    for (const s of x.skipped) say(`  skipped ${s.control?.name || s.control?.accessibilityIdentifier || s.url}: ${s.reason}`);
     const problems = new Map();
     for (const p of x.pages) {
       if (p.phone?.wide) say(`  too wide for a phone: ${p.url} is ${p.phone.wide} px and the phone shows ${PHONE.width}`);
@@ -110,15 +132,17 @@ const commands = {
       const w = workflows.find(x => x.id === id);
       const fills = w?.steps.some(s => s.action?.type === 'fill' && !/^\$[A-Z_]/.test(s.action.value ?? '') && !s.action.value?.includes(UNIQUE));
       if (fills && !w.cleanup?.length) say(`${id} types fixed values with no ${UNIQUE} and has no cleanup. If it creates records, every walk adds more with the same names.`);
-      const walked = await walk(dir, id, only ? { screens: [only] } : {});
-      for (const [screen, steps] of [['desktop', walked.steps], ['phone', walked.phone]]) {
+      const walked = await walk(dir, id, { ...(only ? { screens: [only] } : {}), approveActions: opt['approve-actions'] });
+      for (const [screen, steps] of [[walked.platform === 'ios' ? 'iOS' : 'desktop', walked.steps], ['phone', walked.phone]]) {
         if (!steps) continue;
         const errors = steps.reduce((n, s) => n + (s.consoleErrors?.length ?? 0) + (s.failedRequests?.length ?? 0), 0);
         say(`${id}, ${screen}: ${steps.filter(s => s.ok).length} of ${steps.length} actions completed · ${errors} error${errors === 1 ? '' : 's'} · outcome unchecked`);
-        const notes = screen === 'desktop' ? walked.desktopNotes : walked.phoneNotes;
+        if (walked.platform === 'ios' && steps.some(s => s.logsAvailable === false)) say('  Device logs were unavailable for some steps.');
+        const notes = screen === 'phone' ? walked.phoneNotes : walked.desktopNotes;
         if (notes?.tags.length) say(`  test data is named with ${notes.tags.join(', ')}`);
         for (const c of notes?.cleanup ?? []) say(c.ok ? `  removed the test data named ${c.tag}` : `  cleanup for ${c.tag} failed: ${c.error}`);
         for (const s of steps) {
+          if (s.captureOmitted) say(`  ${s.id} screenshot omitted: ${s.captureOmitted}`);
           if (!s.ok) { failed++; say(`  ${s.id} failed: ${s.error}`); }
           if (s.wide) say(`  ${s.id} is too wide: the page is ${s.wide} px and the phone shows ${PHONE.width}`);
           for (const e of [...(s.consoleErrors ?? []), ...(s.failedRequests ?? [])]) say(`  ${s.id} problem: ${e}`);
@@ -136,7 +160,7 @@ const commands = {
     }
     const approval = await review.done;
     await review.close();
-    say(JSON.stringify({ status: approval.status, decisions: approval.decisions, notes: approval.notes }, null, 2));
+    say(JSON.stringify({ status: approval.status, decisions: approval.decisions, notes: approval.notes, fixes: approval.fixes }, null, 2));
   },
   decide() {
     const id = need(args[0], 'workflow id'), verdict = need(args[1], 'verdict');
