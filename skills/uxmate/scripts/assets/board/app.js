@@ -185,7 +185,7 @@ function askFor(w) {
   const d = D[w.id]; if (d?.verdict !== 'bad_ux') return null;
   const opt = (v, t, k) => h('button', { class: 'opt', 'aria-pressed': String(d.proposal === v), onclick: () => choose(v, w.id) }, t, key(k));
   return h('div', { class: 'ask', role: 'group', 'aria-label': 'What should happen next' },
-    h('b', {}, w.proposal ? 'The proposed flow?' : 'What next?'),
+    h('p', { class: 'kicker' }, w.proposal ? 'The proposed flow?' : 'What next?'),
     h('div', { class: 'opts' }, w.proposal ? [opt('accept', 'Use it', 'U'), opt('retry', 'Try another', 'T'), opt('keep_current', 'Keep current', 'K')] : [opt('retry', 'Ask for a better flow', 'T'), opt('keep_current', 'Keep it and test it', 'K')]));
 }
 const also = w => w.proposal && D[w.id]?.proposal !== 'keep_current' && D[w.id]?.verdict === 'bad_ux' ? h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: D[w.id].testCurrent, onchange: e => { D[w.id].testCurrent = e.target.checked; save(); clearTimeout(later); renderDock(); } }), 'Also test the current one') : null;
@@ -193,8 +193,8 @@ function progress(home) {
   const left = WF.filter(w => !judged(D[w.id]));
   return h('div', { class: 'side' },
     at.problem ? h('p', { class: 'problem', role: 'alert' }, at.problem) :
-      h('p', {}, `${WF.length-left.length} of ${WF.length} reviewed`),
-    h('div', {}, h('button', { class: 'btn', onclick: () => persist() }, 'Save review'),
+      h('p', { class: 'count' }, `${WF.length-left.length} of ${WF.length} reviewed`, h('span', { class: 'meter', 'aria-hidden': 'true' }, h('span', { style: `width:${WF.length ? (WF.length - left.length) / WF.length * 100 : 0}%` }))),
+    h('div', { class: 'acts' }, h('button', { class: 'btn', onclick: () => persist() }, 'Save review'),
       h('button', { class: 'btn', onclick: () => reviewScope() }, 'Review scope')));
 }
 const space = () => { if (race) return race.toggle(); if (at.walking) return pause(); if (at.wf) play(at.wf); };
@@ -240,12 +240,14 @@ function renderDock() {
       h('div', { class: 'side' }, copyButton(), h('p', {}, 'You can close this tab.'))];
   } else if (w) {
     const is = now(), d = D[w.id], cur = cards.get(at.key), lane = is.cards.filter(c => c.kind === (cur?.kind ?? 'now')), nxt = todo(w.id);
+    // A phone-only problem is a fact about the workflow, so it sits with the workflow's tools, not among the answers.
+    const phone = !w.added && phoneSteps(w).length ? h('button', { class: 'walk phone-alert', onclick: () => inspectPhone(w) }, 'View phone issue') : null;
     kids = [h('div', {}, h('p', { class: 'kicker' }, `How people do this in ${B.project}${device === 'phone' ? ' on a phone' : ''}`), h('h2', { class: w.title.length > 44 ? 'long' : null }, w.title), narrow() ? null : h('p', { class: 'goal' }, w.goal), before(w),
       h('div', { class: 'stepper' }, h('button', { 'aria-label': 'Previous step', title: 'Previous step, left arrow', onclick: () => stepBy(-1) }, icon('prev')),
         h('span', { class: 'bar' }, lane.map(c => h('button', { class: c.worst, 'data-key': c.key, 'aria-label': describe(c), 'aria-current': String(c.key === at.key), onclick: () => goStep(c.key) }))),
         h('button', { 'aria-label': 'Next step', title: 'Next step, right arrow', onclick: () => stepBy(1) }, icon('next')),
-        h('button', { class: 'walk', onclick: () => space() }, icon(at.walking && !at.paused ? 'pause' : 'play'), at.walking ? at.paused ? 'Resume' : 'Pause' : 'Play', key('Space'))), narrow() ? null : h('div', { class: 'tools' }, tools(w))),
-    h('div', {}, w.added ? h('p', { class: 'mine' }, 'You added this one, so it goes straight to testing. Your agent takes the screenshots after you send.') : [choices(w.id), phoneSteps(w).length ? h('button', { class: 'phone-alert', onclick: () => inspectPhone(w) }, 'View phone issue') : null], askFor(w), h('div', { class: 'more' }, w.added ? null : commentField(w.id), also(w), narrow() && d?.verdict !== 'bad_ux' ? h('button', { class: 'btn', onclick: () => openWhy(w) }, 'More') : null, judged(d) ? h('button', { class: 'btn go', onclick: nxt ? onward : () => reviewScope() }, nxt ? 'Next' : 'Scope', key('↵')) : null)), progress()];
+        h('button', { class: 'walk', onclick: () => space() }, icon(at.walking && !at.paused ? 'pause' : 'play'), at.walking ? at.paused ? 'Resume' : 'Pause' : 'Play', key('Space'))), narrow() ? null : h('div', { class: 'tools' }, tools(w), phone)),
+    h('div', { class: 'decide' }, w.added ? h('p', { class: 'mine' }, 'You added this one, so it goes straight to testing. Your agent takes the screenshots after you send.') : [choices(w.id), narrow() ? phone : null], askFor(w), h('div', { class: 'more' }, w.added ? null : commentField(w.id), also(w), narrow() && d?.verdict !== 'bad_ux' ? h('button', { class: 'btn', onclick: () => openWhy(w) }, 'More') : null, judged(d) ? h('button', { class: 'btn go', onclick: nxt ? onward : () => reviewScope() }, nxt ? 'Next' : 'Scope', key('↵')) : null)), progress()];
   } else if (at.mode === 'map') {
     const c = cover, total = c.reached.length + c.blocked.length + c.unreached.length;
     kids = [h('div', {}, h('h2', {}, 'All screens'), h('p', { class: 'goal' }, `${c.reached.length} of ${total} parts found in the code were reached.${B.limitHit ? ' Exploring stopped at a limit.' : ''}`)),

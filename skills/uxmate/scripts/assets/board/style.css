@@ -90,7 +90,6 @@ kbd { font: 500 12px/1 -apple-system, "Segoe UI", system-ui, sans-serif; min-wid
 .note input { flex: 1; min-width: 0; height: 40px; border: 0; background: none; outline: 0; padding: 0 0 0 14px; } .note input::placeholder { color: var(--soft); opacity: 1; }
 .note:focus-within kbd, .note:has(input:not(:placeholder-shown)) kbd { visibility: hidden; }
 .ask { margin-top: 12px; display: grid; gap: 8px; }
-.ask b { font-weight: 600; }
 .opts { display: flex; gap: 8px; flex-wrap: wrap; }
 .opt, .btn { min-height: 38px; padding: 0 16px; border-radius: 19px; font-weight: 500; font-size: 15px; display: inline-flex; align-items: center; justify-content: center; gap: 9px; background: var(--fill); transition: transform .14s var(--out), background-color .15s; }
 .opt[aria-pressed=true] { background: var(--accent); color: var(--accent-ink); font-weight: 600; }
@@ -228,8 +227,6 @@ dialog.sheet { margin: 12px 12px 12px auto; height: calc(100dvh - 24px); max-hei
 .comment-editor .note { min-width:100px; }
 .comment-editor .saved { color:var(--good); flex:1; overflow-wrap:anywhere; max-height:66px; overflow:auto; }
 .comment-editor [hidden] { display:none; }
-.phone-alert { color:var(--flag-text); background:var(--flag-wash); padding:4px 9px; border-radius:14px; font-size:13px; font-weight:600; }
-button.phone-alert { margin-top:6px; }
 .scope .db { overflow-wrap:anywhere; }
 .scope .db > * { margin-top:12px; }
 #dock.judging { max-height:58vh; overflow-y:auto; }
@@ -258,3 +255,32 @@ button.phone-alert { margin-top:6px; }
 .jump[aria-current=true] { background:var(--fill2); color:var(--accent-text) }
 .comment-editor .note.dirty { box-shadow:inset 0 -2px var(--accent) }
 .scope .send:enabled { color:var(--accent-text); box-shadow:inset 0 0 0 1px currentColor }
+
+/* The review bar: three columns that share one top edge and one bottom edge.
+   Filled pills are answers, outlined pills are actions, plain words with a key are tools. */
+.count { display: grid; gap: 6px; justify-items: end; }
+.meter { display: block; width: 120px; height: 4px; border-radius: 2px; background: var(--fill); overflow: hidden; }
+.meter span { display: block; height: 100%; border-radius: inherit; background: var(--accent); transition: width .25s var(--out); }
+#dock .side .btn, .comment-editor .btn { background: none; box-shadow: inset 0 0 0 1px var(--hair); }
+.phone-alert { color: var(--flag-text); font-weight: 600; }
+.phone-alert::before { content: ""; width: 8px; height: 8px; border-radius: 4px; background: var(--flag); flex: none; }
+#dock .ask { margin-top: 12px; gap: 0; }
+#dock .ask .opts, .axes .opts { gap: 6px; margin-top: 6px; }
+#dock .ask .opt[aria-pressed=true] { background: var(--ink); color: var(--panel); }
+@media (min-width: 761px) {
+  #dock.judging { grid-template-columns: minmax(220px, 1fr) minmax(0, auto) auto; align-items: stretch; }
+  #dock.judging .kicker { font-size: 13px; line-height: 18px; margin: 0; }
+  #dock.judging > div:first-child > .kicker { margin-bottom: 4px; }
+  #dock.judging .decide { display: flex; flex-direction: column; min-width: 0; }
+  #dock.judging .decide .more { margin-top: auto; padding-top: 12px; }
+  #dock.judging .axes { column-gap: 20px; row-gap: 12px; }
+  #dock.judging .opt, #dock.judging .btn { min-height: 36px; padding: 0 14px; font-size: 14px; }
+  #dock.judging .note input { height: 36px; font-size: 14px; }
+  #dock.judging .more { min-height: 36px; }
+  #dock.judging .side { display: flex; flex-direction: column; justify-content: space-between; align-items: end; gap: 12px; }
+  #dock.judging .side .count { font-size: 13px; line-height: 18px; }
+  #dock.judging .tools { margin-top: 4px; }
+}
+@media (max-width: 760px) {
+  .phone-alert { justify-self: start; align-self: start; display: inline-flex; align-items: center; gap: 7px; min-height: 44px; padding: 0 2px; }
+}
