@@ -265,7 +265,7 @@ function addNotes(is, c, add, alive, near) {
     });
   });
   const items = all.map((f, i) => h('section', { class: 'remark' }, h('button', { class: 'ask-note', onclick: () => openNote(c, i) }, h('span', { class: `mark ${f.severity}` }, badge(c, i)), h('span', {}, f.problem)),
-    h('div', { class: 'body' }, h('p', {}, dot(f.why)), h('p', { class: 'src' }, `${f.severity[0].toUpperCase()}${f.severity.slice(1)} severity${f.verified === false ? ', not verified' : ''}.${f.evidence ? ` ${dot(f.evidence)}` : ''}`, f.box ? '' : ' Applies to the whole screen.'))));
+    h('div', { class: 'body' }, h('p', {}, dot(f.why)), h('p', { class: 'src' }, `${f.severity[0].toUpperCase()}${f.severity.slice(1)} severity${f.verified === false ? ', not verified' : ''}.${f.evidence ? ` ${dot(f.evidence)}` : ''}`, f.box ? '' : ' Applies to the whole screen.'), c.kind === 'prop' ? null : fixActions(c.wf, c.step.id, f))));
   c.notes = h('div', { class: 'notes', role: 'group', 'aria-label': 'Comments on this screen' }, items);
   c.mark = (n, root = c.notes) => [...root.children].forEach((el, i) => { el.classList.toggle('open', i === n); el.firstChild.setAttribute('aria-expanded', String(i === n)); if (i === n && root.isConnected && root.scrollHeight > root.clientHeight) root.scrollTop = el.offsetTop - 6; });
   c.mark(0);

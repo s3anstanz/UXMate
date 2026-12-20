@@ -284,3 +284,12 @@ dialog.sheet { margin: 12px 12px 12px auto; height: calc(100dvh - 24px); max-hei
 @media (max-width: 760px) {
   .phone-alert { justify-self: start; align-self: start; display: inline-flex; align-items: center; gap: 7px; min-height: 44px; padding: 0 2px; }
 }
+
+/* Fixes: what to do with a flagged problem. An action is an outlined pill; once the problem is in fixes it fills, like an answer. */
+.fix-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; margin-top: 4px; }
+.fix-actions .btn { min-height: 34px; padding: 0 14px; font-size: 14px; background: none; box-shadow: inset 0 0 0 1px var(--hair); }
+.fix-actions .btn[aria-pressed=true] { background: var(--ink); color: var(--panel); box-shadow: none; font-weight: 600; }
+.fix-actions .walk { font-size: 14px; }
+.fix-count { min-width: 20px; height: 20px; padding: 0 6px; border-radius: 10px; display: inline-grid; place-items: center; font-size: 12px; line-height: 1; font-weight: 700; background: var(--flag); color: #fff; }
+.agent-notes { width: 100%; font: 13px/1.5 ui-monospace, Menlo, monospace; padding: 12px 14px; border-radius: 14px; border: 0; background: var(--fill); color: var(--ink); resize: vertical; margin: 10px 0 12px; }
+.fixes ul { list-style: none; display: grid; gap: 6px; margin-top: 8px; } .fixes li { display: flex; align-items: center; gap: 12px; } .fixes li > span { flex: 1; } .fixes small { color: var(--soft); }

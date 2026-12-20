@@ -38,7 +38,7 @@ const key = k => h('kbd', { 'aria-hidden': 'true' }, k);
 // --- state ----------------------------------------------------------------
 // What the person has done so far: kept in this browser until it is sent.
 const store = `uxmate-${B.run}-${B.base}`;
-const X = { decisions: B.decisions ?? {}, edits: {}, added: [], drafts: {}, accurate: {}, comments: {}, ...B.draft?.state };
+const X = { decisions: B.decisions ?? {}, edits: {}, added: [], drafts: {}, accurate: {}, comments: {}, fixes: [], ...B.draft?.state };
 try { Object.assign(X, JSON.parse(localStorage.getItem(store)) ?? {}); } catch {}
 const D = X.decisions, drafts = X.drafts;
 const save = () => { try { localStorage.setItem(store, JSON.stringify(X)); } catch {} };
