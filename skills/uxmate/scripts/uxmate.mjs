@@ -109,7 +109,10 @@ const commands = {
       for (const [screen, steps] of [['desktop', walked.steps], ['phone', walked.phone]]) {
         if (!steps) continue;
         const errors = steps.reduce((n, s) => n + (s.consoleErrors?.length ?? 0) + (s.failedRequests?.length ?? 0), 0);
-        say(`${id}, ${screen}: ${steps.filter(s => s.ok).length} of ${steps.length} actions completed · ${errors} error${errors === 1 ? '' : 's'} · outcome unchecked`);
+        const o = walked.outcomes[screen];
+        const outcome = !o.total ? 'outcome unchecked (add "expect" to steps)' : `${o.passed} of ${o.total} expected outcome${o.total === 1 ? '' : 's'} seen`;
+        say(`${id}, ${screen}: ${steps.filter(s => s.ok).length} of ${steps.length} actions completed · ${errors} error${errors === 1 ? '' : 's'} · ${outcome}`);
+        for (const f of o.failed) { failed++; say(`  ${f.step} expected ${f.expect}. ${f.saw}`); }
         for (const s of steps) {
           if (!s.ok) { failed++; say(`  ${s.id} failed: ${s.error}`); }
           if (s.wide) say(`  ${s.id} is too wide: the page is ${s.wide} px and the phone shows ${PHONE.width}`);

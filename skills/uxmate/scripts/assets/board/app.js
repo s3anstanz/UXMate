@@ -155,7 +155,7 @@ function tell() {
   const is = now(), c = cards.get(at.key);
   say(at.done ? '' : at.mode === 'home' ? `All workflows. ${plural(WF.length, 'workflow')}.` : at.mode === 'map' ? 'All screens.' : at.mode === 'step' && c ? describe(c) : `${is.w.title}. ${plural(is.main, 'step')}, ${plural(troubles(is.w), 'rough spot')}.`);
 }
-const describe = c => `${c.kind === 'prop' ? 'Proposed step' : c.kind === 'side' ? 'Side path, step' : 'Step'} ${c.n}: ${c.step.label}.${c.step.friction.map(f => ` Rough spot: ${dot(f.problem)} ${dot(f.why)}`).join('')}${c.step.missed ? ` ${c.step.missed}` : ''}${c.step.wireframe ? ` Sketch titled ${c.step.wireframe.title}, showing ${c.step.wireframe.elements.map(e => e.label).join(', ')}.` : ''}`;
+const describe = c => `${c.kind === 'prop' ? 'Proposed step' : c.kind === 'side' ? 'Side path, step' : 'Step'} ${c.n}: ${c.step.label}.${c.step.friction.map(f => ` Rough spot: ${dot(f.problem)} ${dot(f.why)}`).join('')}${c.step.missed ? ` ${c.step.missed}` : ''}${(c.step.checked ?? []).some(x => !x.passed) ? ' An expected outcome was not seen.' : ''}${c.step.wireframe ? ` Sketch titled ${c.step.wireframe.title}, showing ${c.step.wireframe.elements.map(e => e.label).join(', ')}.` : ''}`;
 const bar = w => h('span', { class: 'bar', 'aria-hidden': 'true' }, Layout.lanesOf(w.steps).lanes[0].items.map(s => h('i', { class: Layout.worst(s) })));
 function renderTop() {
   const group = (cls, ...kids) => h('div', { class: `glass ${cls}` }, kids), w = byId.get(at.wf), v = D[at.wf]?.verdict;

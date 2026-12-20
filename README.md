@@ -51,7 +51,7 @@ After an audit, ask “Give me a fix request for issue-1.” UXMate uses the sav
 
 Then ask “Recheck issue-1.” After workflow approval, UXMate assigns just that check. The tester repeats the steps and records what happened. Both reports label the run as partial, and the last full audit stays available for comparison.
 
-A walk tells you which actions completed and which browser errors occurred. Check the actual outcome separately, such as whether an edit survived a reload.
+A walk tells you which actions completed, which browser errors occurred, and whether each step showed the outcome it was expected to, such as a confirmation message or the new record on the list. Steps can also wait for something slow to finish. Outcomes nobody wrote a check for stay unchecked, and the walk says so.
 
 ## Get started
 

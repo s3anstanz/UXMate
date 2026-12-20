@@ -50,7 +50,7 @@ root.dataset.device = device;
 function seen(s) {
   if (!hasPhone) return s;
   const friction = s.friction.filter(f => !f.only || f.only === device); if (device === 'desktop') return { ...s, friction };
-  return { ...s, screenshot: s.phone?.screenshot, url: s.phone?.url, ms: s.phone?.ms, missed: s.phone ? s.phone.missed : 'No phone screenshot yet', wide: s.phone?.wide, friction: friction.map(f => ({ ...f, box: f.phoneBox })), ...(s.action ? { action: { ...s.action, box: s.action.phoneBox } } : {}) };
+  return { ...s, screenshot: s.phone?.screenshot, url: s.phone?.url, ms: s.phone?.ms, missed: s.phone ? s.phone.missed : 'No phone screenshot yet', wide: s.phone?.wide, checked: s.phone?.checked, friction: friction.map(f => ({ ...f, box: f.phoneBox })), ...(s.action ? { action: { ...s.action, box: s.action.phoneBox } } : {}) };
 }
 const onlyThere = list => list.reduce((n, w) => n + phoneSteps(w).length, 0);
 const WF = [], byId = new Map();

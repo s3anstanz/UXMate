@@ -29,17 +29,27 @@ const obj = shape => (v, at, out) => {
 
 const decision = obj({ verdict: one('right', 'bad_ux', 'not_real'), 'accurate?': bool, comment: str, 'proposal?': one('accept', 'retry', 'keep_current'), testCurrent: bool, 'on?': one('phone', 'desktop') });
 const severity = one('critical', 'high', 'medium', 'low');
-const actionShape = obj({ type: one('goto', 'launch', 'click', 'fill', 'press', 'swipe'), 'role?': str, 'name?': str, 'url?': str, 'value?': str, 'box?': list(num), 'phoneBox?': list(num) });
+const actionShape = obj({ type: one('goto', 'launch', 'click', 'fill', 'press', 'swipe', 'wait'), 'role?': str, 'name?': str, 'url?': str, 'value?': str, 'box?': list(num), 'phoneBox?': list(num) });
 const NEEDS = { click: 'name', fill: 'value', press: 'value' }, ACTION_KEYS = ['type', 'role', 'name', 'url', 'value', 'box', 'phoneBox'];
 const action = (v, at, out) => {
   actionShape(v, at, out);
   if (!isObj(v)) return;
   if (NEEDS[v.type] && v[NEEDS[v.type]] === undefined) out.push(`${at}: "${v.type}" needs a ${NEEDS[v.type]}`);
+  if (v.type === 'wait' && v.name === undefined && v.url === undefined) out.push(`${at}: "wait" needs a name or a url`);
   for (const k of Object.keys(v)) if (!ACTION_KEYS.includes(k)) out.push(`${at}: "${k}" is not used. Use ${ACTION_KEYS.slice(1, 5).join(', ')}`);
 };
-const phone = obj({ 'screenshot?': str, 'url?': str, 'ms?': num, 'missed?': str, 'wide?': num });
+// "expect" is an outcome a step should show once its action is done. The walk fills in "checked", one per expectation.
+const expectShape = obj({ 'role?': str, 'name?': str, 'url?': str, 'absent?': bool });
+const expect = (v, at, out) => {
+  expectShape(v, at, out);
+  if (!isObj(v)) return;
+  if ((v.name === undefined) === (v.url === undefined)) out.push(`${at} needs a name or a url, not both`);
+  for (const k of Object.keys(v)) if (!['role', 'name', 'url', 'absent'].includes(k)) out.push(`${at}: "${k}" is not used. Use role, name, url, absent`);
+};
+const checked = list(obj({ passed: bool, 'saw?': str }));
+const phone = obj({ 'screenshot?': str, 'url?': str, 'ms?': num, 'missed?': str, 'wide?': num, 'checked?': checked });
 const step = obj({
-  id, label: text, 'action?': action, 'screenshot?': str, 'url?': str, 'ms?': num, 'fields?': num, 'required?': num, 'missed?': str,
+  id, label: text, 'action?': action, 'expect?': list(expect), 'checked?': checked, 'screenshot?': str, 'url?': str, 'ms?': num, 'fields?': num, 'required?': num, 'missed?': str,
   // "phoneFirst" is what a phone needs before the action, such as opening a menu. The walk fills in "phone".
   'phoneFirst?': list(action), 'phone?': phone,
   'wireframe?': obj({ title: str, elements: list(obj({ type: one('heading', 'text', 'input', 'button', 'list', 'image', 'nav', 'message'), label: str, 'changed?': bool })) }),
@@ -166,7 +176,7 @@ export function initProject(dir, settings = {}) {
 }
 
 // Captured by a walk, so not part of what a person approved.
-const CAPTURED = new Set(['screenshot', 'url', 'ms', 'fields', 'required', 'box', 'missed', 'phone', 'phoneBox']);
+const CAPTURED = new Set(['screenshot', 'url', 'ms', 'fields', 'required', 'box', 'missed', 'phone', 'phoneBox', 'checked']);
 const canonical = v => Array.isArray(v) ? v.map(canonical)
   : isObj(v) ? Object.fromEntries(Object.keys(v).filter(k => !CAPTURED.has(k)).sort().map(k => [k, canonical(v[k])])) : v;
 export const workflowHash = workflows => createHash('sha256').update(JSON.stringify(canonical(workflows))).digest('hex');

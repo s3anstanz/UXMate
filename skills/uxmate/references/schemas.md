@@ -43,12 +43,15 @@ Workflows use the format below. Leave out `foundBy` and use an empty `dissent` l
     { "id": "list", "label": "Open the task list", "action": { "type": "goto", "url": "/tasks" },
       "friction": [], "next": [ { "to": "title", "label": "clicks New task" } ] },
     { "id": "title", "label": "Start a new task", "action": { "type": "click", "role": "link", "name": "New task" },
+      "expect": [ { "role": "heading", "name": "New task" }, { "url": "/tasks/new" } ],
       "friction": [ { "problem": "The field has no label", "why": "Nothing says what to type", "severity": "high",
         "evidence": "The textbox has no name", "verified": true, "at": { "role": "textbox", "name": "" } } ],
       "next": [] } ] } ] }
 ```
 
-- `action` is what the user does to *arrive* at the step: `goto`, `click`, `fill`, `press`, or `swipe`. Use the exact visible name of the control.
+- `action` is what the user does to *arrive* at the step: `goto`, `click`, `fill`, `press`, `swipe`, or `wait`. Use the exact visible name of the control.
+- `wait` holds until something appears, for up to 15 seconds: `{ "type": "wait", "role": "text", "name": "Import finished" }`, or `{ "type": "wait", "url": "/tasks/" }` for an address. Use it for slow saves, uploads, and anything that finishes later. It also works in `login` and `phoneFirst`.
+- `expect` is optional on a step: the outcomes it should show once its action is done, each allowed 5 seconds to appear. `{ "name": "Task saved" }` is words anywhere on the page, `{ "role": "heading", "name": "Buy milk" }` is a heading or control, `{ "url": "/tasks/" }` means the address starts with that, and `"absent": true` means it must be gone. Give every workflow at least one, on the step that finishes the goal, so the walk shows whether it worked and not only that the clicks happened.
 - `next` lists the ways onward, with the usual one first. Others become side paths.
 - `score` runs from 0 to 10 for importance. `confidence` is the strength of the evidence, not how sure you feel.
 - `at` is optional. It names the control with the problem, so the pin lands on it. It can also be a `heading`, an `alert`, a `dialog`, or plain words: `{ "role": "text", "name": "3 open tasks" }`. When something is missing, point at the closest thing on screen, or leave it out.
@@ -57,7 +60,7 @@ Workflows use the format below. Leave out `foundBy` and use an empty `dissent` l
 - For a key press, use `{ "type": "press", "value": "Enter" }`. For a control with no name, use its role and `"name": ""`.
 - For `fill`, `name` is the field's label and `value` is what to type. `$NAME` values are read from the environment in workflows too.
 - If you only have the words on a page and not the kind of control, use your best guess and say so in `evidence`. The walk will show whether it was right.
-- Never write `screenshot`, `url`, `ms`, `fields`, `required`, `missed`, `phone`, or any `box` or `phoneBox`. The walk fills them in.
+- Never write `screenshot`, `url`, `ms`, `fields`, `required`, `missed`, `checked`, `phone`, or any `box` or `phoneBox`. The walk fills them in.
 
 ## A proposal, inside a workflow
 

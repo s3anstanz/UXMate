@@ -76,3 +76,14 @@ test('a comment can belong to phones only, and nothing else', () => {
   assert.match(validate('workflows', at({}, { only: 'watch' })).join(), /only must be one of: phone, desktop/);
   assert.match(validate('workflows', at({ phoneFirst: [{ type: 'click' }] })).join(), /needs a name/);
 });
+
+test('expected outcomes and waits name what to look for', () => {
+  const at = (more, action) => validate('workflows', { workflows: [{ id: 'w', title: 't', persona: 'p', goal: 'g', score: 1, confidence: 'low', evidence: [], dissent: [],
+    steps: [{ id: 's', label: 'l', friction: [], next: [], ...(action ? { action } : {}), ...more }] }] });
+  assert.deepEqual(at({ expect: [{ name: 'Saved' }, { url: '/tasks/' }, { role: 'button', name: 'Delete', absent: true }] }), []);
+  assert.match(at({ expect: [{ role: 'heading' }] }).join(), /needs a name or a url/);
+  assert.match(at({ expect: [{ name: 'a', url: '/b' }] }).join(), /not both/);
+  assert.match(at({ expect: [{ text: 'Saved' }] }).join(), /"text" is not used/);
+  assert.deepEqual(at({}, { type: 'wait', name: 'Done' }), []);
+  assert.match(at({}, { type: 'wait' }).join(), /"wait" needs a name or a url/);
+});
