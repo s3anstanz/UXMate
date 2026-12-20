@@ -57,12 +57,12 @@ export function sessionApi(request, id) {
 export async function startSession(build, ios, recheck) {
   const tools = resolve(
     process.env.UXMATE_IOS_TOOLS ||
-      fileURLToPath(new URL('../../../../../sample-ios/tools', import.meta.url)),
+      fileURLToPath(new URL('../../../ios-tools', import.meta.url)),
   );
   const executable = join(tools, 'node_modules/.bin/appium');
   if (!existsSync(executable) || !existsSync(join(tools, 'node_modules/appium-xcuitest-driver')))
     throw Error(
-      'Install Appium and XCUITest with npm ci --prefix sample-ios/tools or set UXMATE_IOS_TOOLS',
+      'Install Appium and XCUITest with npm ci --prefix skills/uxmate/ios-tools or set UXMATE_IOS_TOOLS',
     );
   const runtimes = JSON.parse(sim('list', '-j', 'runtimes'))
     .runtimes.filter((r) => r.isAvailable && r.identifier.includes('.iOS-'))

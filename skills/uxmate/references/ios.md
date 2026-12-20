@@ -7,10 +7,10 @@ UXMate explores read-only paths and records reviewed workflows on a simulator. D
 Use a Mac with Xcode, an installed iOS runtime and Node. The first tested combination used Xcode 27.3, iOS 27.3, iPhone 16 and Node 24.19.0. Install the locked Appium 4 and XCUITest 13 dependencies once from the UXMate checkout.
 
 ```sh
-npm ci --prefix sample-ios/tools
+npm ci --prefix skills/uxmate/ios-tools
 ```
 
-For a standalone skill install, set `UXMATE_IOS_TOOLS` to the absolute path of that trusted tools directory. Web audits never load it. Run these commands from the app project, using the UXMate script as usual.
+For a standalone skill install, run `npm ci` in the skill's `ios-tools` folder, or set `UXMATE_IOS_TOOLS` to the absolute path of another trusted install. Web audits never load it. Run these commands from the app project, using the UXMate script as usual.
 
 ```sh
 uxmate init --ios --app build/Debug-iphonesimulator/Tidy.app --bundle org.uxmate.sample.tidy
