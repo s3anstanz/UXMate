@@ -24,7 +24,7 @@ Run it again after a release and it remembers your decisions and known issues, s
 
 1. **Map.** It reads your code and lists every screen, form, role and state.
 2. **Explore.** It opens the running app and records everything it can reach. Anything it could not reach is listed with the reason.
-3. **Define.** Three independent reviewers work out the key workflows from different evidence: the code, the live app, and the docs and tests. A judge merges their answers and keeps any disagreements visible.
+3. **Define.** Three independent reviewers work out the key workflows from different evidence: the code, the live app, and the docs and tests. A judge merges their answers and keeps any disagreements visible. Each reviewer records whether it ran as a separate agent. When one agent played every role, the board says so and counts their agreement as one finding.
 4. **You decide.** The board opens in your browser. Click any marker to see what is wrong and the evidence for it, then give each workflow your verdict.
 5. **Test.** Only what you approved is tested. Findings come back as a report you can act on.
 
@@ -52,7 +52,7 @@ After an audit, ask “Give me a fix request for issue-1.” UXMate uses the sav
 
 Then ask “Recheck issue-1.” After workflow approval, UXMate assigns just that check. The tester repeats the steps and records what happened. Both reports label the run as partial, and the last full audit stays available for comparison.
 
-A walk tells you which actions completed and which browser errors occurred. Check the actual outcome separately, such as whether an edit survived a reload.
+A walk tells you which actions completed, which browser errors occurred, and whether each step showed the outcome it was expected to, such as a confirmation message or the new record on the list. Steps can also wait for something slow to finish. Outcomes nobody wrote a check for stay unchecked, and the walk says so.
 
 ## Get started
 

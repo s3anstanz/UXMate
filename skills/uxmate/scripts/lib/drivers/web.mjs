@@ -49,6 +49,12 @@ const PAGE_CONTROLS = () => {
     });
 };
 
+const WAIT_MS = 15000, CHECK_MS = 5000;
+const described = ({ role, name, url, absent }) => {
+  const what = url !== undefined ? `the address did not start with ${url}` : `${role && role !== 'text' ? `no ${role} named` : 'no text'} "${name}" showed`;
+  return absent ? (url !== undefined ? `the address still started with ${url}` : `"${name}" was still showing`) : what;
+};
+
 /** The part of a page an iPhone shows between the browser's own bars. A phone-size window, not a real phone. */
 export const PHONE = { width: 390, height: 664 };
 
@@ -143,6 +149,23 @@ export async function openWeb(dir, config, { phone = false, viewport = phone ? P
     throw new Error(`No visible ${role ?? 'button'} named "${name ?? ''}" on ${page.url()}`);
   };
 
+  /** Whether something is on screen now: a control or heading by role, plain words, or the page's address. */
+  const holds = async ({ role, name, url }) => {
+    if (url !== undefined) return page.url().startsWith(new URL(url, config.baseUrl).href);
+    const found = role && role !== 'text' ? page.getByRole(role, name ? { name, exact: true } : {}) : page.getByText(name);
+    for (const el of await found.all().catch(() => [])) if (await el.isVisible().catch(() => false)) return true;
+    return false;
+  };
+  /** Waits until a check holds, or for "absent" until it stops holding. Gives up after `ms`. */
+  const until = async (check, ms) => {
+    const end = Date.now() + ms;
+    for (;;) {
+      if (await holds(check) !== Boolean(check.absent)) return true;
+      if (Date.now() >= end) return false;
+      await page.waitForTimeout(100);
+    }
+  };
+
   // A page with no phone layout is laid out wider than the phone and shrunk to fit, so ask the page.
   const size = async () => phone ? page.evaluate(() => ({ width: document.documentElement.clientWidth, height: Math.round(document.documentElement.clientWidth * visualViewport.height / visualViewport.width) })) : viewport;
 
@@ -166,12 +189,20 @@ export async function openWeb(dir, config, { phone = false, viewport = phone ? P
       else if (action.type === 'fill') await (await locate({ role: 'textbox', ...action })).fill(resolveValue(action.value));
       else if (action.type === 'press') await page.keyboard.press(action.value);
       else if (action.type === 'swipe') await page.mouse.wheel(0, action.value === 'down' ? -600 : 600);
+      else if (action.type === 'wait') {
+        if (!await until(action, WAIT_MS)) throw new Error(`Waited ${WAIT_MS / 1000} s, but ${described(action)} on ${page.url()}`);
+      }
       else throw new Error(`Unknown action "${action.type}"`);
       if (['click', 'press'].includes(action.type)) await arrive(asked);
       await page.waitForLoadState('load').catch(() => {});
       await settle();
       if (refused.length > before) throw new Error(`${refused.at(-1)} is not an allowed host`);
       return { ms: Math.max(1, Date.now() - began - waited), box };
+    },
+    /** Checks an expected outcome, allowing it a few seconds to appear. */
+    async check(expect) {
+      const passed = await until(expect, CHECK_MS);
+      return passed ? { passed } : { passed, saw: `The page was ${page.url()}` };
     },
     tree: () => page.evaluate(PAGE_CONTROLS),
     /** Where a heading, message, or piece of text is, as [x, y, width, height]. Controls are in tree(). */

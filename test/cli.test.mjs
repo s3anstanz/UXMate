@@ -70,6 +70,20 @@ test('walk separates action completion from calendar errors and outcome verifica
   assert.match(r.out, /textContent/);
 });
 
+test('walk counts expected outcomes and fails when one is not seen', async t => {
+  const app = await startSampleApp(0);
+  t.after(() => app.close());
+  const dir = tempDir();
+  await run(dir, 'init', '--url', app.url);
+  writeState(dir, 'workflows', { workflows: [flow('tasks', { steps: [
+    { id: 'open', label: 'Tasks', action: { type: 'goto', url: '/tasks' }, expect: [{ role: 'heading', name: 'Tasks' }, { name: 'Task saved' }], friction: [], next: [] },
+  ] })] });
+  const r = await run(dir, 'walk', 'tasks', '--only', 'desktop');
+  assert.equal(r.code, 2);
+  assert.match(r.out, /1 of 1 actions completed.*1 of 2 expected outcomes seen/);
+  assert.match(r.out, /open expected "Task saved" shows\. The page was .*\/tasks/);
+});
+
 test('CLI hands off a saved issue and reports a single blocked recheck as partial', async () => {
   const dir = projectWith([flow('a')]);
   await run(dir, 'decide', 'a', 'right');

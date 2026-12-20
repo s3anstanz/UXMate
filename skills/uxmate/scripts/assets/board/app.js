@@ -155,7 +155,7 @@ function tell() {
   const is = now(), c = cards.get(at.key);
   say(at.done ? '' : at.mode === 'home' ? `All workflows. ${plural(WF.length, 'workflow')}.` : at.mode === 'map' ? 'All screens.' : at.mode === 'step' && c ? describe(c) : `${is.w.title}. ${plural(is.main, 'step')}, ${plural(troubles(is.w), 'rough spot')}.`);
 }
-const describe = c => `${c.kind === 'prop' ? 'Proposed step' : c.kind === 'side' ? 'Side path, step' : 'Step'} ${c.n}: ${c.step.label}.${c.step.friction.map(f => ` Rough spot: ${dot(f.problem)} ${dot(f.why)}`).join('')}${c.step.missed ? ` ${c.step.missed}` : ''}${c.step.wireframe ? ` Sketch titled ${c.step.wireframe.title}, showing ${c.step.wireframe.elements.map(e => e.label).join(', ')}.` : ''}`;
+const describe = c => `${c.kind === 'prop' ? 'Proposed step' : c.kind === 'side' ? 'Side path, step' : 'Step'} ${c.n}: ${c.step.label}.${c.step.friction.map(f => ` Rough spot: ${dot(f.problem)} ${dot(f.why)}`).join('')}${c.step.missed ? ` ${c.step.missed}` : ''}${(c.step.checked ?? []).some(x => !x.passed) ? ' An expected outcome was not seen.' : ''}${c.step.wireframe ? ` Sketch titled ${c.step.wireframe.title}, showing ${c.step.wireframe.elements.map(e => e.label).join(', ')}.` : ''}`;
 const bar = w => h('span', { class: 'bar', 'aria-hidden': 'true' }, Layout.lanesOf(w.steps).lanes[0].items.map(s => h('i', { class: Layout.worst(s) })));
 function renderTop() {
   const group = (cls, ...kids) => h('div', { class: `glass ${cls}` }, kids), w = byId.get(at.wf), v = D[at.wf]?.verdict;
@@ -322,7 +322,7 @@ function built(w) {
 function openWhy(w) {
   const slow = Math.max(0, ...w.steps.map(s => s.ms ?? 0)), list = items => h('ul', { style: 'padding-left:20px' }, items.map(e => h('li', {}, e)));
   show(w.title, '', h('p', { style: 'margin:14px 0 0;max-width:52ch' }, `${dot(w.persona)} ${dot(w.goal)}`), before(w), narrow() ? h('div', { class: 'opts', style: 'margin-top:14px' }, tools(w, true)) : null,
-    h('h4', {}, 'Why it’s here'), h('p', {}, `${w.foundBy?.length ? `Found by ${w.foundBy.join(', ')}. ` : ''}${{ high: 'The evidence is strong', medium: 'There is some evidence', low: 'The evidence is thin' }[w.confidence]}.`), list(w.evidence),
+    h('h4', {}, 'Why it’s here'), h('p', {}, `${B.agreement?.[w.id] ? `${B.agreement[w.id].note} ` : w.foundBy?.length ? `Found by ${w.foundBy.join(', ')}. ` : ''}${{ high: 'The evidence is strong', medium: 'There is some evidence', low: 'The evidence is thin' }[w.confidence]}.`), list(w.evidence),
     w.dissent.length ? [h('h4', {}, 'Where the researchers disagreed'), list(w.dissent)] : null, slow > 1000 ? h('p', {}, `The slowest step took ${(slow / 1000).toFixed(1)} seconds.`) : null, built(w));
 }
 function openKeys() {

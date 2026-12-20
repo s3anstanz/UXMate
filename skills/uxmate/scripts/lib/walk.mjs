@@ -35,6 +35,29 @@ async function boxOf(driver, tree, at, { width, height }, phone) {
   return x >= 0 && y >= 0 && x + w <= width && y + h <= height ? [x / width, y / height, w / width, h / height] : undefined;
 }
 
+/** A step's expected outcomes as a list. A step may give one outcome or several. */
+export const expected = step => step.expect === undefined ? [] : [].concat(step.expect);
+
+/** An expected outcome in plain words, such as: "Task saved" shows. */
+export function expectation({ role, name, url, absent, accessibilityIdentifier }) {
+  if (url !== undefined) return `the address ${absent ? 'no longer starts' : 'starts'} with ${url}`;
+  const label = name ?? accessibilityIdentifier, what = role && role !== 'text' ? `the ${role} "${label}"` : `"${label}"`;
+  return `${what} ${absent ? 'is gone' : 'shows'}`;
+}
+
+/** How the expected outcomes of a walk turned out: how many steps had them, and which ones failed. */
+export function outcomes(steps, results) {
+  const failed = [];
+  let total = 0;
+  for (const r of results) {
+    const step = steps.find(s => s.id === r.id), expect = step ? expected(step) : [];
+    total += expect.length;
+    if (!r.ok) { if (expect.length) failed.push(...expect.map(e => ({ step: r.id, expect: expectation(e), saw: 'Not checked, because the step was not performed' }))); continue; }
+    (r.checked ?? []).forEach((c, i) => { if (!c.passed) failed.push({ step: r.id, expect: expectation(expect[i]), saw: c.saw }); });
+  }
+  return { total, passed: total - failed.length, failed };
+}
+
 /** Why a step has no screenshot, for the person looking at the board. */
 function whyMissed({ error }) {
   if (/^Refused /.test(error)) return 'Not performed. It could delete, buy, or sign out, and that is turned off for this run.';
@@ -43,6 +66,7 @@ function whyMissed({ error }) {
 }
 
 function checkSafe(action, config) {
+  if (action.type === 'wait') return; // waiting only looks
   const risky = isRiskyName(action.name) || (action.url && isRiskyLink(action.url));
   if (risky && !config.allowDestructive) throw new Error(`Refused "${action.name ?? action.url}": set allowDestructive in config.json to permit it`);
 }
@@ -105,11 +129,18 @@ export async function walkSteps(dir, config, steps, shotFolder, { open, approveA
           ({ ms, box } = await driver.act(tagged(current.action)));
           made ||= usesTag([current.action]);
         }
+        const checked = [];
         if (ios) {
-          await driver.settle(current.expect);
+          // On iOS each expected control must appear before the walk goes on, so reaching it is the check.
+          const reachable = expected(current).filter(e => !e.absent && e.url === undefined);
+          for (const e of reachable.length ? reachable : [undefined]) await driver.settle(e && tagged(e));
+          for (const e of expected(current)) checked.push(reachable.includes(e) ? { passed: true } : { passed: false, saw: 'iOS walks can only check controls that appear' });
           if (current.expectedScreen && current.expectedScreen !== driver.location()) throw Error('Unexpected native screen during replay');
         }
         if (results.get(current.id).ok) continue;
+        if (!ios) for (const e of expected(current)) {
+          checked.push(driver.check ? await driver.check(tagged(e)) : { passed: false, saw: 'This kind of app cannot be checked yet' });
+        }
         const screenshot = `${shotFolder}/${current.id}.png`;
         mkdirSync(dirname(join(stateDir(dir), screenshot)), { recursive: true });
         const captured = await driver.screenshot(join(stateDir(dir), screenshot));
@@ -117,7 +148,7 @@ export async function walkSteps(dir, config, steps, shotFolder, { open, approveA
         const capture = ios && captured === false ? { captureOmitted: 'Sensitive input' } : { screenshot };
         const fields = tree.filter(c => ['textbox', 'combobox', 'checkbox', 'radio'].includes(c.role));
         results.set(current.id, {
-          id: current.id, ok: true, ...capture, url: driver.location(), ms, actionBox: box, ...driver.logs(),
+          id: current.id, ok: true, ...capture, url: driver.location(), ms, actionBox: box, ...driver.logs(), ...(checked.length ? { checked } : {}),
           fields: fields.length, required: fields.filter(c => c.required).length,
           boxes: await Promise.all(current.friction.map(f => f.at && boxOf(driver, tree, f.at, size, phone))), wide: phone ? await driver.wide?.() : undefined,
         });
@@ -165,7 +196,7 @@ export async function walk(dir, workflowId, { screens = ['desktop', 'phone'], ..
     out.steps = await walkSteps(dir, config, workflow.steps, folder, { cleanup: workflow.cleanup, ...options, notes: out.desktopNotes });
     for (const r of out.steps) {
       const step = workflow.steps.find(s => s.id === r.id);
-      for (const key of ['screenshot', 'url', 'ms', 'fields', 'required']) put(step, key, r.ok ? r[key] : undefined);
+      for (const key of ['screenshot', 'url', 'ms', 'fields', 'required', 'checked']) put(step, key, r.ok ? r[key] : undefined);
       if (ios) {
         delete step.phone;
         if (step.action) delete step.action.phoneBox;
@@ -183,11 +214,14 @@ export async function walk(dir, workflowId, { screens = ['desktop', 'phone'], ..
     out.phone = await walkSteps(dir, config, workflow.steps, `${folder}/phone`, { cleanup: workflow.cleanup, ...options, phone: true, notes: out.phoneNotes });
     for (const r of out.phone) {
       const step = workflow.steps.find(s => s.id === r.id);
-      step.phone = r.ok ? { screenshot: r.screenshot, url: r.url, ms: r.ms, ...(r.wide ? { wide: r.wide } : {}) } : { missed: whyMissed(r) };
+      step.phone = r.ok ? { screenshot: r.screenshot, url: r.url, ms: r.ms, ...(r.wide ? { wide: r.wide } : {}), ...(r.checked ? { checked: r.checked } : {}) } : { missed: whyMissed(r) };
       if (step.action) put(step.action, 'phoneBox', r.actionBox);
       step.friction.forEach((f, i) => put(f, 'phoneBox', r.boxes?.[i]));
     }
   }
   writeState(dir, 'workflows', state);
+  out.outcomes = {};
+  if (out.steps) out.outcomes.desktop = outcomes(workflow.steps, out.steps);
+  if (out.phone) out.outcomes.phone = outcomes(workflow.steps, out.phone);
   return out;
 }

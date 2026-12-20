@@ -233,7 +233,7 @@ function addCard(is, c, add) {
   }
   const then = c.kind === 'prop' ? c.step.next[0]?.label : c.then;
   c.foot = c.step ? h('div', { class: 'foot', 'aria-hidden': 'true' }, h('div', { class: 'cap' }, h('span', { class: 'num' }, c.n), h('span', { class: 't' }, c.step.label)), then ? h('div', { class: 'then' }, `Then ${then}`) : null, differs(c) ? h('div', { class: 'diff' }, differs(c)) : null,
-    phoneFacts(c.step).map(t => h('div', { class: 'or wide' }, t)),
+    phoneFacts(c.step).map(t => h('div', { class: 'or wide' }, t)), checkFacts(c.step).map(([t, unmet]) => h('div', { class: unmet ? 'or wide' : 'or' }, t)),
     c.step.friction.map((f, i) => h('div', { class: `snag ${f.severity}`, onclick: () => openNote(c, i) }, c.step.friction.length > 1 ? h('b', {}, badge(c, i)) : h('i', {}), h('span', {}, f.problem))), c.ors.map(t => h('div', { class: 'or' }, t)))
     : h('div', { class: `foot ${c.kind}`, 'aria-hidden': c.kind === 'page' ? 'true' : null }, h('b', {}, c.name), c.sub ? h('small', {}, c.sub) : null);
   add(c.foot, () => {
@@ -248,6 +248,10 @@ function addCard(is, c, add) {
   }
   if (c.step?.friction.length) addNotes(is, c, add, alive, near);
 }
+/** An expected outcome in plain words. Matches expectation() in walk.mjs. */
+const expectation = ({ role, name, url, absent, accessibilityIdentifier: id }) => url !== undefined ? `the address ${absent ? 'no longer starts' : 'starts'} with ${url}` : `${role && role !== 'text' ? `the ${role} "${name ?? id}"` : `"${name ?? id}"`} ${absent ? 'is gone' : 'shows'}`;
+/** What the walk checked after this step, with any outcome it did not see first. */
+const checkFacts = s => s.wireframe || !s.checked ? [] : [].concat(s.expect ?? []).map((e, i) => [s.checked[i]?.passed ? `Checked: ${expectation(e)}` : `Check failed: ${expectation(e)}`, !s.checked[i]?.passed]).sort((a, b) => b[1] - a[1]);
 /** What the phone showed that the picture alone may not make plain. */
 const phoneFacts = s => device !== 'phone' || s.wireframe ? [] : [s.wide && `The page is ${s.wide} px wide, and this phone screen is ${B.phone.width} px`, s.phoneFirst?.length && `Extra on a phone: ${s.phoneFirst.map(a => a.name || a.value || a.type).join(', then ')}`].filter(Boolean);
 const badge = (c, i) => c.step.friction.length > 1 ? LETTERS[i % 26].toUpperCase() : '!';

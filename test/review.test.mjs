@@ -476,6 +476,19 @@ test('a workflow label with no phone issues shows only its title and size', asyn
   assert.deepEqual(errors, []);
 });
 
+test('a step shows the outcomes its walk checked, and why it is here says how independent the researchers were', async t => {
+  const { page, errors } = await board(t, [flow('w', { foundBy: ['code', 'live', 'docs'], steps: [
+    step('one', [['two', 'taps Next']], shot('one')),
+    step('two', [], { ...shot('two'), expect: [{ name: 'Task saved' }, { role: 'heading', name: 'Tasks' }], checked: [{ passed: false, saw: 'The page was /x' }, { passed: true }] })] })],
+  { width: 1600, setup: dir => { for (const r of ['code', 'live', 'docs']) writeState(dir, `proposals/${r}`, { persona: r, ranBy: { agent: 'main', separate: false }, workflows: [] }); } });
+  await visit(page, /Flow w/);
+  await page.locator('#labels .or').getByText('Check failed: "Task saved" shows').waitFor();
+  await page.locator('#labels .or').getByText('Checked: the heading "Tasks" shows').waitFor();
+  await page.keyboard.press('i');
+  await page.getByText(/one agent did all of this research, so this counts as 1 independent finding, not 3/).waitFor();
+  assert.deepEqual(errors, []);
+});
+
 test('a flagged problem goes to the agent as a fix request in one click', async t => {
   const { page, review, dir, errors } = await board(t, [flow('a', { steps: [step('one', [['two', 'taps Next']], { ...shot('one'), friction }), step('two', [], shot('two'))] })]);
   await visit(page, /Flow a/);

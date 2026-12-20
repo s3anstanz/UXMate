@@ -30,21 +30,33 @@ const obj = shape => (v, at, out) => {
 const decision = obj({ verdict: one('right', 'bad_ux', 'not_real'), 'accurate?': bool, comment: str, 'proposal?': one('accept', 'retry', 'keep_current'), testCurrent: bool, 'on?': one('phone', 'desktop') });
 const severity = one('critical', 'high', 'medium', 'low');
 const locator = { 'role?': str, 'name?': str, 'accessibilityIdentifier?': text, 'container?': text };
-const actionShape = obj({ type: one('goto', 'launch', 'click', 'fill', 'press', 'swipe', 'back'), ...locator, 'url?': str, 'value?': str, 'box?': list(num), 'phoneBox?': list(num) });
+const actionShape = obj({ type: one('goto', 'launch', 'click', 'fill', 'press', 'swipe', 'back', 'wait'), ...locator, 'url?': str, 'value?': str, 'box?': list(num), 'phoneBox?': list(num) });
 const NEEDS = { click: 'name', fill: 'value', press: 'value' }, ACTION_KEYS = ['type', 'role', 'name', 'url', 'value', 'box', 'phoneBox', 'accessibilityIdentifier', 'container'];
 const action = (v, at, out) => {
   actionShape(v, at, out);
   if (!isObj(v)) return;
   if (!(v.type === 'click' && v.accessibilityIdentifier) && NEEDS[v.type] && v[NEEDS[v.type]] === undefined) out.push(`${at}: "${v.type}" needs a ${NEEDS[v.type]}`);
+  if (v.type === 'wait' && v.name === undefined && v.url === undefined) out.push(`${at}: "wait" needs a name or a url`);
   for (const k of Object.keys(v)) if (!ACTION_KEYS.includes(k)) out.push(`${at}: "${k}" is not used. Use ${ACTION_KEYS.slice(1, 5).join(', ')}`);
 };
 const destination = (v, at, out) => {
   obj(locator)(v, at, out);
   if (isObj(v) && !v.name && !v.accessibilityIdentifier) out.push(`${at} needs a label or identifier`);
 };
-const phone = obj({ 'screenshot?': str, 'url?': str, 'ms?': num, 'missed?': str, 'wide?': num });
+// "expect" is what a step should show once its action is done: one outcome or a list. The walk fills in "checked", one per outcome.
+const outcomeShape = obj({ ...locator, 'url?': str, 'absent?': bool });
+const outcome = (v, at, out) => {
+  outcomeShape(v, at, out);
+  if (!isObj(v)) return;
+  const named = v.name !== undefined || v.accessibilityIdentifier !== undefined;
+  if (named === (v.url !== undefined)) out.push(`${at} needs a name or a url, not both`);
+  for (const k of Object.keys(v)) if (![...Object.keys(locator).map(k => k.replace('?', '')), 'url', 'absent'].includes(k)) out.push(`${at}: "${k}" is not used. Use role, name, url, absent`);
+};
+const outcomes = (v, at, out) => Array.isArray(v) ? list(outcome)(v, at, out) : outcome(v, at, out);
+const checked = list(obj({ passed: bool, 'saw?': str }));
+const phone = obj({ 'screenshot?': str, 'url?': str, 'ms?': num, 'missed?': str, 'wide?': num, 'checked?': checked });
 const step = obj({
-  id, label: text, 'action?': action, 'expect?': destination, 'expectedScreen?': text, 'captureOmitted?': text, 'screenshot?': str, 'url?': str, 'ms?': num, 'fields?': num, 'required?': num, 'missed?': str,
+  id, label: text, 'action?': action, 'expect?': outcomes, 'checked?': checked, 'expectedScreen?': text, 'captureOmitted?': text, 'screenshot?': str, 'url?': str, 'ms?': num, 'fields?': num, 'required?': num, 'missed?': str,
   // "phoneFirst" is what a phone needs before the action, such as opening a menu. The walk fills in "phone".
   'phoneFirst?': list(action), 'phone?': phone,
   'wireframe?': obj({ title: str, elements: list(obj({ type: one('heading', 'text', 'input', 'button', 'list', 'image', 'nav', 'message'), label: str, 'changed?': bool })) }),
@@ -80,7 +92,8 @@ const schemas = {
     skipped: list(obj({ url: str, reason: text })), limitHit: bool,
     marks: list(obj({ itemId: id, status: one('reached', 'blocked', 'unreached'), reason: str })),
   }),
-  proposals: obj({ persona: text, workflows: list(workflow) }),
+  // "ranBy" says who did this research. "separate" is true only for an agent that saw no other researcher's work.
+  proposals: obj({ persona: text, ranBy: obj({ agent: text, separate: bool }), workflows: list(workflow) }),
   workflows: obj({ workflows: list(workflow) }),
   'review-draft': obj({ base: text, run: count, savedAt: text, state: obj({
     decisions: map(decision), drafts: map(str), accurate: map(bool), comments: map(str),
@@ -185,7 +198,7 @@ export function initProject(dir, settings = {}) {
 }
 
 // Captured by a walk, so not part of what a person approved.
-const CAPTURED = new Set(['screenshot', 'url', 'ms', 'fields', 'required', 'box', 'missed', 'captureOmitted', 'phone', 'phoneBox']);
+const CAPTURED = new Set(['screenshot', 'url', 'ms', 'fields', 'required', 'box', 'missed', 'captureOmitted', 'phone', 'phoneBox', 'checked']);
 const canonical = v => Array.isArray(v) ? v.map(canonical)
   : isObj(v) ? Object.fromEntries(Object.keys(v).filter(k => !CAPTURED.has(k)).sort().map(k => [k, canonical(v[k])])) : v;
 export const workflowHash = workflows => createHash('sha256').update(JSON.stringify(canonical(workflows))).digest('hex');

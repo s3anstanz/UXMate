@@ -330,6 +330,6 @@ export async function exploreIos(
     workflowCount: workflows.length,
   };
   writeState(dir, 'exploration', result);
-  writeState(dir, 'proposals/ios', { persona: 'App user', workflows });
+  writeState(dir, 'proposals/ios', { persona: 'App user', ranBy: { agent: 'uxmate crawl', separate: true }, workflows });
   return result;
 }

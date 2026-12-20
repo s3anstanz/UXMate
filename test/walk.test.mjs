@@ -227,13 +227,46 @@ test('a project that is not meant for phones can leave them out', async t => {
   assert.equal(saved()[0].phone, undefined);
 });
 
+test('expected outcomes are checked after each step, and one that is not seen is reported', async t => {
+  const { dir, saved } = await setup(t, [
+    { ...step('home', 'Open tasks', { type: 'goto', url: '/tasks' }, ['new']), expect: [{ role: 'heading', name: 'Tasks' }, { name: 'open tasks' }] },
+    { ...step('new', 'Start a task', { type: 'click', role: 'link', name: 'New task' }), expect: [{ url: '/tasks/new' }, { name: 'Task saved' }, { role: 'link', name: 'New task', absent: true }] },
+  ]);
+  const before = workflowHash(readState(dir, 'workflows').workflows);
+  const r = await walk(dir, 'w');
+  assert.deepEqual(r.outcomes.desktop, { total: 5, passed: 4, failed: [{ step: 'new', expect: '"Task saved" shows', saw: r.outcomes.desktop.failed[0].saw }] });
+  assert.match(r.outcomes.desktop.failed[0].saw, /tasks\/new/);
+  assert.equal(r.outcomes.phone.passed, 4);
+  const [home, next] = saved();
+  assert.deepEqual(home.checked, [{ passed: true }, { passed: true }]);
+  assert.deepEqual(next.checked.map(c => c.passed), [true, false, true]);
+  assert.deepEqual(next.phone.checked.map(c => c.passed), [true, false, true]);
+  assert.equal(workflowHash(readState(dir, 'workflows').workflows), before, 'what the walk saw is not part of what was approved');
+});
+
+test('a wait step holds until something slow appears, and fails in plain words when it never does', async t => {
+  const server = createServer((q, r) => { r.setHeader('content-type', 'text/html'); r.end('<title>t</title><h1>Import</h1><p id="s">Working</p><script>setTimeout(() => { document.getElementById("s").textContent = "Import finished" }, 1200)</script>'); });
+  await new Promise(r => server.listen(0, '127.0.0.1', r));
+  t.after(() => { server.close(); server.closeAllConnections(); });
+  const dir = tempProject(`http://127.0.0.1:${server.address().port}`);
+  writeState(dir, 'workflows', { workflows: [flow('w', [
+    step('open', 'Open', { type: 'goto', url: '/' }, ['done']),
+    { ...step('done', 'Wait for the import', { type: 'wait', role: 'text', name: 'Import finished' }, ['never']), expect: [{ name: 'Working', absent: true }] },
+    step('never', 'Wait for a report', { type: 'wait', name: 'Report ready' }),
+  ])] });
+  const r = await walk(dir, 'w', { screens: ['desktop'] });
+  assert.deepEqual(r.steps.map(s => s.ok), [true, true, false]);
+  assert.deepEqual(r.outcomes.desktop, { total: 1, passed: 1, failed: [] });
+  assert.match(r.steps[2].error, /Waited 15 s, but no text "Report ready" showed/);
+});
+
 test('{unique} names each walk\'s records apart, and cleanup removes only those', async t => {
   const create = [
     step('new', 'Start a task', { type: 'goto', url: '/tasks/new' }, ['title']),
     step('title', 'Name it', { type: 'fill', name: 'Title', value: 'Buy milk {unique}' }, ['next']),
     step('next', 'Next', { type: 'click', role: 'button', name: 'Next' }, ['review']),
     step('review', 'Review', { type: 'click', role: 'button', name: 'Next' }, ['save']),
-    step('save', 'Create', { type: 'click', role: 'button', name: 'Create task' }),
+    { ...step('save', 'Create', { type: 'click', role: 'button', name: 'Create task' }), expect: [{ role: 'link', name: 'Buy milk {unique}' }] },
   ];
   const cleanup = [{ type: 'goto', url: '/tasks' }, { type: 'click', role: 'link', name: 'Buy milk {unique}' }, { type: 'click', role: 'link', name: 'Delete task' }];
   const app = await startSampleApp(0);
@@ -245,6 +278,7 @@ test('{unique} names each walk\'s records apart, and cleanup removes only those'
   const kept = await walk(dir, 'w');
   const made = (await titles()).filter(x => x.startsWith('Buy milk'));
   assert.equal(made.length, 2, 'desktop and phone each made one');
+  assert.deepEqual([kept.outcomes.desktop.passed, kept.outcomes.phone.passed], [1, 1], 'a check can look for the tagged record');
   assert.notEqual(made[0], made[1]);
   assert.deepEqual(made.map(x => x.slice(9)).sort(), [...kept.desktopNotes.tags, ...kept.phoneNotes.tags].sort());
   assert.equal(readState(dir, 'workflows').workflows[0].steps[1].action.value, 'Buy milk {unique}', 'the workflow keeps {unique}');

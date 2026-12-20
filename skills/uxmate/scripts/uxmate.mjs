@@ -9,7 +9,7 @@ import { launchBrowser, PHONE } from './lib/drivers/web.mjs';
 import { finish } from './lib/finish.mjs';
 import { carriedDecisions, describeMemory, ignoreIssue } from './lib/memory.mjs';
 import { report } from './lib/report.mjs';
-import { startReview, submit, walkedUrls } from './lib/review.mjs';
+import { agreements, startReview, submit, walkedUrls } from './lib/review.mjs';
 import { checkIos, fixNext, runProgram } from './lib/setup-ios.mjs';
 import { hasState, initProject, readState, writeState } from './lib/state.mjs';
 import { UNIQUE, walk } from './lib/walk.mjs';
@@ -136,11 +136,14 @@ const commands = {
       for (const [screen, steps] of [[walked.platform === 'ios' ? 'iOS' : 'desktop', walked.steps], ['phone', walked.phone]]) {
         if (!steps) continue;
         const errors = steps.reduce((n, s) => n + (s.consoleErrors?.length ?? 0) + (s.failedRequests?.length ?? 0), 0);
-        say(`${id}, ${screen}: ${steps.filter(s => s.ok).length} of ${steps.length} actions completed · ${errors} error${errors === 1 ? '' : 's'} · outcome unchecked`);
+        const o = walked.outcomes[screen];
+        const outcome = !o.total ? 'outcome unchecked (add "expect" to steps)' : `${o.passed} of ${o.total} expected outcome${o.total === 1 ? '' : 's'} seen`;
+        say(`${id}, ${screen}: ${steps.filter(s => s.ok).length} of ${steps.length} actions completed · ${errors} error${errors === 1 ? '' : 's'} · ${outcome}`);
         if (walked.platform === 'ios' && steps.some(s => s.logsAvailable === false)) say('  Device logs were unavailable for some steps.');
         const notes = screen === 'phone' ? walked.phoneNotes : walked.desktopNotes;
         if (notes?.tags.length) say(`  test data is named with ${notes.tags.join(', ')}`);
         for (const c of notes?.cleanup ?? []) say(c.ok ? `  removed the test data named ${c.tag}` : `  cleanup for ${c.tag} failed: ${c.error}`);
+        for (const f of o.failed) { failed++; say(`  ${f.step} expected ${f.expect}. ${f.saw}`); }
         for (const s of steps) {
           if (s.captureOmitted) say(`  ${s.id} screenshot omitted: ${s.captureOmitted}`);
           if (!s.ok) { failed++; say(`  ${s.id} failed: ${s.error}`); }
@@ -153,6 +156,8 @@ const commands = {
   },
   async review() {
     const review = await startReview(dir);
+    const weak = Object.entries(agreements(dir)).filter(([, a]) => a.independent < a.researchers);
+    if (weak.length) say(`Weak agreement: in ${weak.length} workflow${weak.length === 1 ? '' : 's'}, the researchers who found it were not all separate agents. The board says so. ${weak[0][1].note}`);
     say(`Workflow board: ${review.url}\nWaiting for a person to respond...`);
     if (!opt['no-open']) {
       const [cmd, ...rest] = { darwin: ['open'], win32: ['explorer'] }[process.platform] ?? ['xdg-open'];
