@@ -1,0 +1,49 @@
+# Tidy, the iOS sample app
+
+Tidy is a small offline SwiftUI task app with planted UX bugs. It gives the
+iOS driver a known app to test against, as `sample-app/` does for the web
+driver. [BUGS.json](BUGS.json) is the answer key.
+
+Tidy starts with two tasks. Normal launches keep edits in simulator
+defaults. `--reset` restores the seed tasks, `--memory` discards changes on
+exit, and `--explore` adds a long Settings list for scroll discovery.
+
+## Tests that run anywhere
+
+[fixtures/tasks.json](fixtures/tasks.json) is a reduced accessibility tree
+from a real simulator capture. `test/ios-driver.test.mjs` and
+`test/explore-ios.test.mjs` use it, so the driver is tested in CI without a
+Mac.
+
+## End-to-end checks on a Mac
+
+Install Xcode with an iOS simulator runtime, then from the repository root:
+
+```sh
+npm ci --prefix skills/uxmate/ios-tools
+node sample-ios/walk.mjs
+node sample-ios/explore.mjs
+```
+
+`walk.mjs` builds Tidy, creates a temporary UXMate project under `build`,
+and runs the public `init`, `confirm-backend` and `walk` commands. Its last
+check expects the old task title, which shows the planted lost edit.
+
+`explore.mjs` runs `crawl` with reviewed read-only controls. It checks that
+two rows lead to one task detail, that destructive and unlabeled controls
+stay blocked, and that About Tidy needs a scroll. It then replays the
+proposed About workflow on a fresh simulator.
+
+Each run creates and deletes its own simulator. The first run builds
+WebDriverAgent and can take several minutes. See
+[native workflow recording](../skills/uxmate/references/ios.md) for using
+UXMate on other apps.
+
+## Notes from the first simulator runs
+
+- Appium's JSON source puts the native ID in rawIdentifier and the spoken
+  label in label. The plus button has a null label.
+- The Calendar tab kept its label but changed its name between captures, so
+  tabs are matched by tab bar, role and label.
+- A tap during sheet presentation can return success without changing the
+  screen. The driver waits for a stable screen and never repeats a tap.

@@ -9,6 +9,7 @@ const ID_PART = /^(\d+|[0-9a-f]{8}-[0-9a-f-]{27}|[0-9a-f]{16,}|\d{4}-\d{2}-\d{2}
 /** Pages that differ only by an id or a query value share a shape. */
 export function shapeOf(url) {
   const u = new URL(url);
+  if (u.protocol === 'screen:') return u.href;
   const path = u.pathname.split('/').map(p => ID_PART.test(p) ? ':id' : p).join('/');
   return [path, [...new Set(u.searchParams.keys())].sort().join('&'), u.hash].join('?');
 }
@@ -38,7 +39,9 @@ async function photographOnPhone(dir, config, pages) {
   } finally { await driver.close(); }
 }
 
-export async function crawl(dir, config, { seeds = [] } = {}) {
+export async function crawl(dir, config, options = {}) {
+  if (config.platform === 'ios') return (await import('./explore-ios.mjs')).exploreIos(dir, config, options);
+  const { seeds = [] } = options;
   const driver = await openWeb(dir, config);
   const shots = join(stateDir(dir), 'shots', 'pages');
   const pages = [], skipped = [], seen = new Set(), perShape = new Map();

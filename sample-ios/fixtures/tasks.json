@@ -1,0 +1,114 @@
+{
+  "name": "Tidy",
+  "label": "Tidy",
+  "rawIdentifier": null,
+  "type": "Application",
+  "isVisible": "1",
+  "rect": {
+    "y": 0,
+    "x": 0,
+    "width": 393,
+    "height": 852
+  },
+  "children": [
+    {
+      "name": "tasks.add",
+      "label": null,
+      "rawIdentifier": "tasks.add",
+      "type": "Button",
+      "isVisible": "1",
+      "rect": {
+        "y": 63,
+        "x": 341,
+        "width": 28,
+        "height": 36
+      },
+      "children": []
+    },
+    {
+      "name": "task.1",
+      "label": "Pick up coffee",
+      "rawIdentifier": "task.1",
+      "type": "Button",
+      "isVisible": "1",
+      "rect": {
+        "y": 205,
+        "x": 16,
+        "width": 361,
+        "height": 63
+      },
+      "children": []
+    },
+    {
+      "name": "task.2",
+      "label": "Plan the neighborhood garden party",
+      "rawIdentifier": "task.2",
+      "type": "Button",
+      "isVisible": "1",
+      "rect": {
+        "y": 267,
+        "x": 16,
+        "width": 361,
+        "height": 63
+      },
+      "children": []
+    },
+    {
+      "name": "Tab Bar",
+      "label": "Tab Bar",
+      "rawIdentifier": null,
+      "type": "TabBar",
+      "isVisible": "1",
+      "rect": {
+        "y": 769,
+        "x": 0,
+        "width": 393,
+        "height": 83
+      },
+      "children": [
+        {
+          "name": "Tasks",
+          "label": "Tasks",
+          "rawIdentifier": null,
+          "type": "Button",
+          "isVisible": "1",
+          "rect": {
+            "y": 773,
+            "x": 63,
+            "width": 95,
+            "height": 54
+          },
+          "children": []
+        },
+        {
+          "name": "Calendar",
+          "label": "Calendar",
+          "rawIdentifier": null,
+          "type": "Button",
+          "isVisible": "1",
+          "rect": {
+            "y": 773,
+            "x": 149,
+            "width": 95,
+            "height": 54
+          },
+          "children": []
+        },
+        {
+          "name": "Settings",
+          "label": "Settings",
+          "rawIdentifier": null,
+          "type": "Button",
+          "isVisible": "1",
+          "rect": {
+            "y": 773,
+            "x": 235,
+            "width": 95,
+            "height": 54
+          },
+          "children": []
+        }
+      ]
+    }
+  ]
+}

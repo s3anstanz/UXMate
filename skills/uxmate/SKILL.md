@@ -19,7 +19,11 @@ You run a UX audit and QA campaign in five stages. A person decides what is righ
 6. **Do not change the app.** You find and propose. Building a fix is a separate request.
 7. **Say what you did not check.** Never claim complete coverage, real user research, or accessibility compliance.
 
-## Before you start
+## Recording an iOS workflow
+
+For a native iPhone simulator build, follow `references/ios.md`. Confirm the test environment with the person and obtain approval for the specific actions before recording. Use `uxmate crawl` with reviewed read-only navigation mappings. Inspect skipped controls and the generated `proposals/ios.json` before merging candidates into workflows. Skip browser setup and the second viewport for this path.
+
+## Before you start a web audit
 
 1. Run `uxmate memory`. On a repeat run it lists what the person already rejected, known issues, and accepted improvements. Respect it.
 2. Find how the app starts and its address. Start it, or ask the person to. Then run `uxmate init --url <address>` and `uxmate doctor`.

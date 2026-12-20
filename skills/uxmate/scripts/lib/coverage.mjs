@@ -21,6 +21,10 @@ const addressOf = url => { const u = new URL(url); return /^#!?\//.test(u.hash) 
 export function coverage(inventory, exploration, walked = []) {
   const routes = inventory.items.filter(i => i.path);
   const best = url => {
+    if (url.startsWith('screen://')) {
+      const matches = routes.filter(r => r.path === url);
+      return matches.length === 1 ? matches : [];
+    }
     const hits = routes.filter(r => matchRoute(r.path, addressOf(url)));
     const exact = hits.filter(r => !isDynamic(r.path));
     return exact.length ? exact : hits;
@@ -38,7 +42,7 @@ export function coverage(inventory, exploration, walked = []) {
     if (visited.has(item.id) || mark?.status === 'reached') out.reached.push(item);
     else if (mark) out[mark.status].push({ ...item, reason: mark.reason });
     else {
-      const skip = item.path && exploration.skipped.find(s => { try { return matchRoute(item.path, addressOf(s.url)); } catch { return false; } });
+      const skip = item.path && !item.path.startsWith('screen://') && exploration.skipped.find(s => { try { return !s.url.startsWith('screen://') && matchRoute(item.path, addressOf(s.url)); } catch { return false; } });
       out.unreached.push({ ...item, reason: skip ? skip.reason
         : item.path ? (isRiskyLink(item.path) ? 'Risky address: not opened' : 'No link to it was found')
         : 'Not checked yet: look for it, then use "uxmate mark"' });
