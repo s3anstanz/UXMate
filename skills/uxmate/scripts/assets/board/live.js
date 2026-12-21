@@ -18,7 +18,7 @@ async function take(data) {
   Object.assign(B, data);
   past.length = 0; // answers already sent cannot be undone
   readSizes(); readMap(); recall(); refresh();
-  if (!hasPhone) device = 'desktop'; if (!PHONES.some(p => p.id === model)) model = PHONES[0]?.id; root.dataset.device = device;
+  if (!hasPhone) device = 'desktop'; else if (phoneOnly()) device = 'phone'; if (!PHONES.some(p => p.id === model)) model = PHONES[0]?.id; root.dataset.device = device;
   await Promise.all(sources().map(loadPic)); findUsual(); findChanges();
   const place = new Map(cards), scenes = new Map(islands.map(is => [is.id, is]));
   hush(); stop();
