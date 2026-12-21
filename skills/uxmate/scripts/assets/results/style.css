@@ -3,11 +3,15 @@
 }
 body {
   color-scheme: light;
-  --sea: #eef0f4;
-  --tray: #fbfbfd;
+  --sky:
+    radial-gradient(75% 85% at 10% 0%, #d3d9fa, transparent),
+    radial-gradient(65% 85% at 92% 8%, #f3cfe6, transparent),
+    radial-gradient(100% 80% at 50% 112%, #ffc9a0, transparent);
+  --sea: #f3ecf2;
+  --tray: #fcf9fc;
   --pane: rgba(20, 24, 40, 0.05);
   --edge: rgba(20, 24, 40, 0.1);
-  --wire: #8d93a1;
+  --wire: #7b7188;
   --shade: rgba(24, 28, 50, 0.2);
   --empty: #e3e6ec;
   --ink: #1d1d1f;
@@ -43,20 +47,24 @@ body {
 }
 body.dark {
   color-scheme: dark;
-  --sea: #0c0d10;
-  --tray: #17181c;
+  --sky:
+    radial-gradient(80% 100% at 0% 0%, #2f3a75, transparent),
+    radial-gradient(70% 95% at 100% 0%, #64306a, transparent),
+    radial-gradient(105% 80% at 50% 112%, #a34a38, transparent);
+  --sea: #271d33;
+  --tray: #33283f;
   --pane: rgba(255, 255, 255, 0.06);
   --edge: rgba(255, 255, 255, 0.13);
-  --wire: #7d828f;
+  --wire: #bdb3c9;
   --shade: rgba(0, 0, 0, 0.55);
-  --empty: #24262c;
+  --empty: #3d3049;
   --ink: #f5f5f7;
-  --soft: #c3c5cd;
-  --panel: #1c1d21;
+  --soft: #d0cfd8;
+  --panel: #2c2236;
   --hair: rgba(255, 255, 255, 0.14);
   --fill: rgba(150, 156, 180, 0.22);
   --fill2: rgba(150, 156, 180, 0.34);
-  --glass: rgba(30, 31, 36, 0.74);
+  --glass: rgba(47, 35, 56, 0.72);
   --rim: rgba(255, 255, 255, 0.3);
   --rim2: rgba(255, 255, 255, 0.07);
   --cast: 0 14px 40px rgba(0, 0, 0, 0.5), 0 2px 6px rgba(0, 0, 0, 0.3);
@@ -91,7 +99,8 @@ body {
   --green: var(--good);
   --mint: transparent;
   margin: 0;
-  background: var(--bg);
+  background: var(--sky) var(--bg);
+  background-attachment: fixed;
   color: var(--ink);
   font:
     14px/1.45 -apple-system,

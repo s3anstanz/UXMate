@@ -330,7 +330,7 @@ function placeLabels() {
 }
 
 // --- drawing --------------------------------------------------------------------------
-const INK = ['sea', 'tray', 'pane', 'edge', 'wire', 'accent', 'sketch', 'sketch-ink', 'sketch-line', 'sketch-fill', 'new', 'empty', 'shade', 'low', 'medium', 'high', 'critical', 'flag'];
+const INK = ['tray', 'pane', 'edge', 'wire', 'accent', 'sketch', 'sketch-ink', 'sketch-line', 'sketch-fill', 'new', 'empty', 'shade', 'low', 'medium', 'high', 'critical', 'flag'];
 function palette() { const s = getComputedStyle(root); for (const k of INK) C[k] = s.getPropertyValue(`--${k}`).trim(); sprites.clear(); wake(); }
 const inView = (r, m = 700) => sx(r.x + r.w + m) > 0 && sx(r.x - m) < W && sy(r.y + r.h + m) > 0 && sy(r.y - m) < H;
 const path = (r, rad) => { ctx.beginPath(); ctx.roundRect(r.x, r.y, r.w, r.h, rad); };
@@ -415,7 +415,7 @@ function walkers(t) {
   }
 }
 function draw(t) {
-  ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.globalAlpha = 1; ctx.fillStyle = C.sea; ctx.fillRect(0, 0, W, H);
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.globalAlpha = 1; ctx.clearRect(0, 0, W, H); // the page's own background shows through
   ctx.setTransform(dpr * cam.s, 0, 0, dpr * cam.s, dpr * (W / 2 - cam.x * cam.s), dpr * (H / 2 - cam.y * cam.s)); ctx.imageSmoothingQuality = 'high';
   const light = trayLight();
   for (const is of islands) if (is.w) drawTray(is, light * (1 - is.on));
