@@ -28,7 +28,7 @@ function fixParts(x) {
 }
 const fixText = x => { const p = fixParts(x); return p ? fixRequest(B.project, p.w, p.s, p.f, comment(p.w.id)) : ''; };
 function toggleFix(wf, sid, problem) {
-  if (at.done || !byId.get(wf)) return;
+  if (shut() || !byId.get(wf)) return;
   const on = !inFixes(wf, sid, problem);
   X.fixes = on ? [...X.fixes, { workflowId: wf, stepId: sid, problem }] : X.fixes.filter(x => !sameFix(x, wf, sid, problem));
   save(); syncFixes();
@@ -71,7 +71,7 @@ function redrawReview() {
   renderTop(); renderDock(); refit(); wake();
 }
 function markAccurate(id) {
-  if (at.done) return;
+  if (shut()) return;
   X.accurate[id] = true;
   if (D[id]?.verdict === 'not_real') delete D[id];
   else if (D[id]) D[id].accurate = true;
@@ -90,7 +90,7 @@ function choices(id) {
         option('Flag friction', current === 'bad_ux', () => judge('bad_ux', id)))));
 }
 async function persist(id) {
-  if (saving || sending || at.done) return;
+  if (saving || sending || shut()) return;
   saving = true;
   const state = structuredClone(X);
   for (const [key, value] of Object.entries(state.drafts)) {

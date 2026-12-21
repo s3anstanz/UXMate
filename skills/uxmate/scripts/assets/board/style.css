@@ -222,7 +222,7 @@ dialog.sheet { margin: 12px 12px 12px auto; height: calc(100dvh - 24px); max-hei
 }
 @media (max-width: 480px) { #top button { padding: 0 8px; min-width: 38px; } #top .size { padding: 0 9px; gap: 5px; } }
 @media (max-height: 720px) and (min-width: 761px) { .lane header { min-height: 50px; } .lane .count strong { font-size: 54px; } .lane { padding-block: 14px; gap: 10px; } .racenotes { max-height: 84px; } #dock { padding-block: 12px; } }
-@media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition: none !important; animation: none !important; } }
 @media (prefers-reduced-transparency: reduce) { .glass, #dock, .toast { background: var(--panel); backdrop-filter: none !important; -webkit-backdrop-filter: none; } }
 @media (prefers-contrast: more) { :root { --glass: var(--panel); --soft: var(--ink); --hair: currentColor; --rim2: var(--ink); } }
 
@@ -301,3 +301,31 @@ dialog.sheet { margin: 12px 12px 12px auto; height: calc(100dvh - 24px); max-hei
 .fix-count { min-width: 20px; height: 20px; padding: 0 6px; border-radius: 10px; display: inline-grid; place-items: center; font-size: 12px; line-height: 1; font-weight: 700; background: var(--flag); color: #fff; }
 .agent-notes { width: 100%; font: 13px/1.5 ui-monospace, Menlo, monospace; padding: 12px 14px; border-radius: 14px; border: 0; background: var(--fill); color: var(--ink); resize: vertical; margin: 10px 0 12px; }
 .fixes ul { list-style: none; display: grid; gap: 6px; margin-top: 8px; } .fixes li { display: flex; align-items: center; gap: 12px; } .fixes li > span { flex: 1; } .fixes small { color: var(--soft); }
+
+/* While the audit runs: what is happening now, how far along it is, and somewhere for the first screens to land. */
+#dock.live { grid-template-columns: minmax(200px, 1fr) minmax(0, 560px) minmax(150px, 1fr); }
+.doing { display: grid; gap: 11px; min-width: 0; }
+.doing > p { font-size: 19px; line-height: 1.25; font-weight: 620; letter-spacing: -.014em; display: flex; gap: 12px; align-items: center; min-height: 24px; }
+.beat { flex: none; width: 10px; height: 10px; border-radius: 50%; background: var(--accent); position: relative; }
+.beat::after { content: ""; position: absolute; inset: 0; border-radius: 50%; background: inherit; animation: beat 2s ease-out infinite; }
+@keyframes beat { from { opacity: .6; scale: 1; } to { opacity: 0; scale: 2.8; } }
+.stuck .beat { background: var(--medium); } .stuck .beat::after { animation: none; opacity: 0; }
+.path { list-style: none; display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 5px; font-size: 13px; color: var(--soft); }
+.path li { border-top: 5px solid var(--seg); border-radius: 2px; padding-top: 6px; } .path .over { border-color: var(--ink); } .path .here { border-color: var(--accent); color: var(--ink); font-weight: 600; }
+.marks { display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: 14px; font-weight: 500; } .marks > span { display: flex; gap: 6px; align-items: center; }
+.marks u { width: 16px; height: 16px; border-radius: 50%; display: grid; place-items: center; font-size: 11px; line-height: 1; text-decoration: none; color: transparent; box-shadow: inset 0 0 0 2px var(--seg); } .marks .ok u { background: #197a3b; color: #fff; box-shadow: none; }
+#dock .side .warn { color: var(--ink); font-weight: 550; max-width: 30ch; }
+#wait { position: absolute; inset: var(--top) 0 var(--dock); display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; } #wait[hidden] { display: none; }
+#wait .column { display: grid; gap: 20px; justify-items: center; }
+.frame { position: relative; width: min(190px, 72%); aspect-ratio: 1.6; border-radius: 12px; overflow: hidden; background: var(--pane); box-shadow: inset 0 0 0 1.5px var(--hair); }
+.frame.first { width: min(46vw, (100vh - var(--top) - var(--dock) - 64px) * 1.6); border-radius: 16px; }
+.frame::after { content: ""; position: absolute; inset: 0; background: linear-gradient(105deg, transparent 35%, color-mix(in srgb, var(--panel) 75%, transparent) 50%, transparent 65%) 115% 0 / 300% 100% no-repeat; animation: pass 3.6s linear infinite var(--d, 0s); }
+[data-theme=dark] .frame::after { background-image: linear-gradient(105deg, transparent 35%, rgba(255,255,255,.17) 50%, transparent 65%); }
+@keyframes pass { from { background-position: 115% 0; } to { background-position: -15% 0; } }
+.frame.in::after, #wait.still .frame::after { display: none; } .frame.in { box-shadow: 0 0 0 1px var(--edge), 0 14px 34px var(--shade); }
+.frame img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: top; opacity: 0; transform: scale(.97); transition: opacity .6s var(--out), transform .7s var(--out); } .frame.in img { opacity: 1; transform: none; }
+@media (max-width: 1000px) and (min-width: 761px) { #dock.live { grid-template-columns: 170px minmax(0, 1fr) 130px; gap: 16px; } }
+@media (max-width: 760px) {
+  #wait { grid-template-columns: 1fr; } #wait .column:not(:nth-child(2)) { display: none; } .frame.first { width: min(76vw, (100vh - var(--top) - var(--dock) - 48px) * 1.6); }
+  .doing > p { font-size: 16px; } .path { font-size: 0; } .path li { padding-top: 0; }
+}
