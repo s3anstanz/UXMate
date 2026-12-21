@@ -7,6 +7,15 @@ export function isAllowed(url, config) {
   return [...LOCAL, ...(config.allowedHosts ?? [])].some(h => h === u.hostname || h === u.host);
 }
 
+/** Whether an address is inside a part of the app the person said to leave alone, such as "/admin". */
+export function isOffLimits(url, config) {
+  const inside = (path, area) => path === area || path.startsWith(`${area}/`);
+  try {
+    const u = new URL(url), hash = u.hash.replace(/^#!?/, '').split('?')[0];
+    return (config.offLimits ?? []).some(a => { const area = a.replace(/\/+$/, ''); return inside(decodeURIComponentSafe(u.pathname), area) || inside(decodeURIComponentSafe(hash), area); });
+  } catch { return false; }
+}
+
 const SIGN_IN = /(^|[/#])(log-?in|sign-?in|sso)(\/|$)/i;
 const pageOf = u => u.origin + u.pathname.replace(/\/+$/, '') + (/^#!?\//.test(u.hash) ? u.hash.split('?')[0] : '');
 /** True for an address that looks like a sign-in page, or is the one the person named. */
