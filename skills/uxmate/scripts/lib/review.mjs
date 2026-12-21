@@ -5,7 +5,7 @@ import { basename, join, resolve, sep } from 'node:path';
 import { agreement, agreementNote, researcherRuns } from './agreement.mjs';
 import { coverage } from './coverage.mjs';
 import { shapeOf } from './crawl.mjs';
-import { PHONE } from './drivers/web.mjs';
+import { PHONE, phonesFor } from './drivers/web.mjs';
 import { compareFlows } from './compare.mjs';
 import { carriedDecisions, loadMemory, remember } from './memory.mjs';
 import { hasState, readState, stateDir, workflowHash, writeState } from './state.mjs';
@@ -35,6 +35,15 @@ export function fixRequest(project, w, s, f, note) {
   ].join('\n');
 }
 
+/** Gives a screen each phone picture a workflow step has and it lacks, one phone at a time. */
+function fillPhones(node, s) {
+  if (!node.phone?.screenshot && s.phone?.screenshot) node.phone = s.phone;
+  const has = d => node.phone?.device === d || node.otherPhones?.[d]?.screenshot;
+  const more = Object.entries(s.otherPhones ?? {});
+  if (s.phone?.device && s.phone !== node.phone) more.push([s.phone.device, s.phone]);
+  for (const [d, c] of more) if (c.screenshot && !has(d)) node.otherPhones = { ...node.otherPhones, [d]: c };
+}
+
 /** Screens grouped by shape, each joined to the screen it was first found from. */
 export function buildMap(exploration, workflows = []) {
   const nodes = new Map(), byUrl = new Map();
@@ -42,7 +51,7 @@ export function buildMap(exploration, workflows = []) {
     const id = shapeOf(p.url);
     byUrl.set(p.url, id);
     if (nodes.has(id)) nodes.get(id).count++;
-    else nodes.set(id, { id, title: p.title || p.url, url: p.url, screenshot: p.screenshot, phone: p.phone, depth: 0, count: 1, parent: null });
+    else nodes.set(id, { id, title: p.title || p.url, url: p.url, screenshot: p.screenshot, phone: p.phone, otherPhones: p.otherPhones, depth: 0, count: 1, parent: null });
   }
   const first = exploration.pages[0] && byUrl.get(exploration.pages[0].url);
   const placed = new Set(first ? [first] : []);
@@ -59,11 +68,11 @@ export function buildMap(exploration, workflows = []) {
   for (const n of nodes.values()) if (!placed.has(n.id)) Object.assign(n, { unlinked: true, depth: 1 });
   for (const w of workflows) for (const s of w.steps) {
     const id = s.url && shapeOf(s.url);
-    if (id && nodes.has(id) && !nodes.get(id).phone?.screenshot && s.phone?.screenshot) nodes.get(id).phone = s.phone;
+    if (id && nodes.has(id)) fillPhones(nodes.get(id), s);
     if (!id || nodes.has(id)) continue;
     const before = w.steps.find(x => x.url && x.next.some(n => n.to === s.id));
     const parent = before ? nodes.get(shapeOf(before.url)) : undefined;
-    nodes.set(id, { id, title: s.label, url: s.url, screenshot: s.screenshot ?? '', phone: s.phone, depth: parent ? parent.depth + 1 : 1, count: 1, parent: parent?.id ?? null });
+    nodes.set(id, { id, title: s.label, url: s.url, screenshot: s.screenshot ?? '', phone: s.phone, otherPhones: s.otherPhones, depth: parent ? parent.depth + 1 : 1, count: 1, parent: parent?.id ?? null });
   }
   return { nodes: [...nodes.values()] };
 }
@@ -201,8 +210,9 @@ function boardData(dir) {
   const draft = hasState(dir, 'review-draft') ? readState(dir, 'review-draft') : null;
   const previous = Object.fromEntries(workflows.filter(w => memory.verdicts[w.id] && !decisions[w.id]).map(w => [w.id, memory.verdicts[w.id]]));
   const last = new Map((hasState(dir, 'baseline/workflows') ? readState(dir, 'baseline/workflows').workflows : []).map(w => [w.id, w]));
-  const compare = Object.fromEntries(workflows.filter(w => last.has(w.id)).map(w => [w.id, { ...compareFlows(last.get(w.id), w), steps: last.get(w.id).steps.map(s => ({ ...fromBaseline(s), ...(s.phone ? { phone: fromBaseline(s.phone) } : {}) })) }]));
+  const compare = Object.fromEntries(workflows.filter(w => last.has(w.id)).map(w => [w.id, { ...compareFlows(last.get(w.id), w), steps: last.get(w.id).steps.map(s => ({ ...fromBaseline(s), ...(s.phone ? { phone: fromBaseline(s.phone) } : {}), ...(s.otherPhones ? { otherPhones: Object.fromEntries(Object.entries(s.otherPhones).map(([k, v]) => [k, fromBaseline(v)])) } : {}) })) }]));
   const exploration = hasState(dir, 'exploration') ? readState(dir, 'exploration') : null;
+  let phones = []; try { phones = phonesFor(readState(dir, 'config')).map(({ id, name, width, height }) => ({ id, name, width, height })); } catch {}
   const shape = url => { try { return shapeOf(url); } catch { return null; } };
   return {
     agreement: agreements(dir, workflows),
@@ -213,7 +223,7 @@ function boardData(dir) {
       return w ? [{ id: w.id, unchanged: i.hash === workflowHash([w]) }] : [];
     }),
     project: basename(resolve(dir)), workflows, decisions, previous, compare, isFirstRun: !last.size,
-    settledBefore: Object.keys(decisions).filter(id => memory.verdicts[id].run < memory.run), improvements: memory.improvements, issues: memory.issues.filter(i => i.status === 'open'), base: workflowHash(workflows), runsPerWorkflow: LENSES.length, phone: PHONE,
+    settledBefore: Object.keys(decisions).filter(id => memory.verdicts[id].run < memory.run), improvements: memory.improvements, issues: memory.issues.filter(i => i.status === 'open'), base: workflowHash(workflows), runsPerWorkflow: LENSES.length, phone: phones[0] ?? PHONE, phones,
     map: exploration ? buildMap(exploration, workflows) : null, limitHit: exploration?.limitHit ?? false,
     paths: Object.fromEntries(workflows.map(w => [w.id, [...new Set(w.steps.map(s => s.url && shape(s.url)).filter(Boolean))]])),
     coverage: exploration && hasState(dir, 'inventory') ? coverage(readState(dir, 'inventory'), exploration, walkedUrls(workflows)) : null,

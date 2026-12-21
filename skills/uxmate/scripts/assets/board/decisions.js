@@ -4,13 +4,15 @@ const accurate = id => X.accurate[id] ?? (!!D[id] && D[id].accurate !== false &&
 const comment = id => drafts[id] ?? X.comments[id] ?? D[id]?.comment ?? '';
 const stamp = t => new Date(t).toLocaleTimeString();
 let saving = false, savedAt = B.draft?.savedAt;
-const phoneSteps = w => w.all.filter(s => s.phone?.wide || s.friction.some(f => f.only === 'phone'));
+const phoneSteps = w => w.all.filter(s => tooWideOn(s).length || s.friction.some(f => f.only === 'phone'));
 async function inspectPhone(w) {
   const affected = phoneSteps(w);
   const current = device === 'phone' ? cards.get(at.key)?.step.id : null;
   const step = affected[(affected.findIndex(s => s.id === current) + 1) % affected.length];
   if (!step) return;
-  await setDevice('phone');
+  // Show the phone the problem is on: the one in view if it has it, or else the first that does.
+  const wide = tooWideOn(step), there = wide.some(p => p.id === model) || step.friction.some(f => f.only === 'phone') && model === PHONES[0]?.id ? model : wide[0]?.id ?? PHONES[0]?.id;
+  await setDevice('phone', there);
   if (at.wf !== w.id || device !== 'phone') return;
   const card = now().cards.find(c => c.kind !== 'prop' && c.step.id === step.id);
   if (card) goStep(card.key, Math.max(0, card.step.friction.findIndex(f => f.only === 'phone')));
@@ -175,7 +177,7 @@ function reviewText() {
       `    Goal — ${literal(w.goal)}`,
       comment(w.id) && `    Comment — ${literal(comment(w.id))}`,
       (w.added || X.edits[w.id]) && '    Steps — ' + literal(w.steps.map(s => s.label).join(' → ')),
-      ...phoneSteps(w).map(s => '    Phone — ' + literal([s.label, ...s.friction.filter(f => f.only === 'phone').map(f => f.problem)].join(' · '))),
+      ...phoneSteps(w).map(s => '    Phone — ' + literal([s.label, ...s.friction.filter(f => f.only === 'phone').map(f => f.problem), ...tooWideOn(s).map(p => `too wide for ${p.name} (${onPhone(s, p.id).wide} px on a ${p.width} px screen)`)].join(' · '))),
       ...fixesOf(w.id).map(x => '    Fix — ' + literal(`${x.problem} (step: ${fixParts(x)?.s.label ?? x.stepId})`)),
     ].filter(Boolean).join('\n'))].join('\n\n');
 }

@@ -188,13 +188,31 @@ test('every step is also recorded on a phone, with the same comments found there
   assert.deepEqual([r.steps.map(s => s.ok), r.phone.map(s => s.ok)], [[true, true], [true, true]]);
   assert.equal(home.phone.screenshot, 'shots/w/phone/home.png');
   const png = readFileSync(join(dir, '.uxmate', home.phone.screenshot));
-  assert.deepEqual([png.readUInt32BE(16), png.readUInt32BE(20)], [780, 1328], 'a phone-size picture, at twice the pixels so it is sharp');
+  assert.deepEqual([png.readUInt32BE(16), png.readUInt32BE(20)], [804, 1388], 'an iPhone 18 Pro-size picture, at twice the pixels so it is sharp');
   assert.ok(settings.action.phoneBox.every(n => n >= 0 && n <= 1));
   assert.equal(home.phone.wide, undefined);
   assert.ok(settings.phone.wide > 600, 'says how wide the page really is');
   const [x, , w] = settings.friction[0].phoneBox;
   assert.ok(w > .7 && Math.abs(x + w - 1) < .01, 'the outline runs to the edge where the table is cut off');
   assert.equal(workflowHash(readState(dir, 'workflows').workflows), before, 'phone pictures do not void an approval');
+  assert.deepEqual(r.otherPhones.map(o => o.device.name), ['iPhone 18 Pro Max', 'iPhone SE'], 'the other phones are walked too');
+  const se = settings.otherPhones['iphone-se'];
+  assert.equal(se.screenshot, 'shots/w/phones/iphone-se/settings.png');
+  assert.deepEqual([home.phone.device, se.device], ['iphone-18-pro', 'iphone-se'], 'each picture names the phone that took it');
+  const small = readFileSync(join(dir, '.uxmate', se.screenshot));
+  assert.deepEqual([small.readUInt32BE(16), small.readUInt32BE(20)], [750, 1096], 'each phone has its own size');
+  assert.ok(se.wide > 600 && se.actionBox.every(n => n >= 0 && n <= 1));
+  assert.ok(se.boxes[0][2] > .7, 'each phone keeps its own outline of the problem');
+  assert.equal(home.otherPhones['iphone-18-pro-max'].wide, undefined);
+});
+
+test('config.json can choose which phones to record', async t => {
+  const { dir, saved } = await setup(t, [step('home', 'Open tasks', { type: 'goto', url: '/tasks' })], { phones: ['iphone-se'] });
+  const r = await walk(dir, 'w');
+  assert.equal(r.phoneName, 'iPhone SE', 'the first phone named is the main one');
+  assert.deepEqual([r.otherPhones, saved()[0].otherPhones], [[], undefined]);
+  writeState(dir, 'config', { ...readState(dir, 'config'), phones: ['iphone-99'] });
+  await assert.rejects(walk(dir, 'w'), /No phone "iphone-99". Use one of: iphone-18-pro/);
 });
 
 async function menuApp(t) {
@@ -274,6 +292,7 @@ test('{unique} names each walk\'s records apart, and cleanup removes only those'
   const titles = async () => [...(await (await fetch(`${app.url}/tasks`)).text()).matchAll(/href="\/tasks\/\d+">([^<]+)</g)].map(m => m[1]);
 
   const dir = tempProject(app.url);
+  writeState(dir, 'config', { ...readState(dir, 'config'), phones: ['iphone-18-pro'] });
   writeState(dir, 'workflows', { workflows: [flow('w', create)] });
   const kept = await walk(dir, 'w');
   const made = (await titles()).filter(x => x.startsWith('Buy milk'));

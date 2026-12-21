@@ -34,6 +34,7 @@ function nasty() {
 }
 // The same workflows with phone pictures, one step that fails there, and comments that belong to one size only.
 const onPhone = w => ({ ...w, steps: w.steps.map((s, i) => ({ ...s, phone: i === 1 ? { missed: 'Could not be performed. No visible link named "Settings" on http://localhost:3000/a/long/address' } : { screenshot: 'shots/x/phone.png', ...(i % 3 ? {} : { wide: 745 }) }, ...(i % 4 ? {} : { phoneFirst: [{ type: 'click', role: 'button', name: 'Menu' }] }),
+  otherPhones: { 'iphone-18-pro-max': { screenshot: 'shots/x/phone.png' }, 'iphone-se': { screenshot: 'shots/x/se.png', ...(i % 2 ? {} : { wide: 745 }) } },
   friction: s.friction.map((f, k) => ({ ...f, ...(k % 3 === 1 ? { only: 'phone' } : {}), ...(f.box ? { phoneBox: [.1, .4, .9, .1] } : {}) })) })) });
 const explored = dir => writeState(dir, 'exploration', { pages: Array.from({ length: 17 }, (_, i) => ({ url: `http://x.test/${'abcdefghijklmnopq'[i]}`, title: i % 4 ? `Screen ${i}` : `A screen with quite a long name, number ${i}`, screenshot: 'shots/x/one.png', controls: [], links: i ? [] : 'bcdefghij'.split('').map(l => ({ url: `http://x.test/${l}`, text: '' })), consoleErrors: [], failedRequests: [] })), skipped: [], limitHit: true, marks: [{ itemId: 'admin', status: 'blocked', reason: 'Needs an admin account, and nobody provided one for this run' }] });
 
@@ -41,7 +42,8 @@ async function open(t, workflows, { width, height, shape = [512, 350], motion = 
   if (phone) workflows = workflows.map(onPhone);
   const dir = projectWith(workflows); if (map) { explored(dir); writeState(dir, 'inventory', { items: [{ id: 'admin', kind: 'role', name: 'Administrator of the whole workspace', source: 'a:1' }] }); }
   writeFileSync(join(dir, '.uxmate', 'shots', 'x', 'one.png'), png(...shape));
-  writeFileSync(join(dir, '.uxmate', 'shots', 'x', 'phone.png'), png(390, 664));
+  writeFileSync(join(dir, '.uxmate', 'shots', 'x', 'phone.png'), png(402, 694));
+  writeFileSync(join(dir, '.uxmate', 'shots', 'x', 'se.png'), png(375, 548));
   const review = await startReview(dir), page = await browser.newPage({ viewport: { width, height }, reducedMotion: motion ? 'no-preference' : 'reduce' }), errors = [];
   page.on('pageerror', e => errors.push(e.message)); page.on('console', m => m.type() === 'error' && errors.push(m.text()));
   t.after(async () => { await page.close(); await review.close(); });
@@ -147,6 +149,9 @@ for (const [width, height] of [[390, 844], [567, 941], [760, 900], [761, 900], [
     assert.deepEqual(await sweep(page, `desktop ${width}x${height}`), []);
     await page.keyboard.press('h'); await page.locator('#top').getByRole('button', { name: /^Phone/ }).click(); await page.locator('html[data-device=phone]').waitFor(); await calm(page);
     assert.deepEqual(await sweep(page, `phone ${width}x${height}`), []);
+    await page.keyboard.press('h'); await page.keyboard.press('s'); await page.keyboard.press('s'); await calm(page);
+    assert.equal(await page.locator('#top .model').inputValue(), 'iphone-se');
+    assert.deepEqual(await sweep(page, `iPhone SE ${width}x${height}`), []);
     assert.deepEqual(errors, []);
   });
 }
@@ -161,12 +166,50 @@ test('a problem that only happens on a phone is shown on the phone screen it hap
   assert.ok(await ratio() > 1);
   await top.getByRole('button', { name: 'Phone, 1 problem only there' }).click(); await page.locator('html[data-device=phone]').waitFor(); await calm(page);
   await page.locator('#dock').getByRole('heading', { name: 'Change my notifications' }).waitFor();
-  assert.ok(Math.abs(await ratio() - 390 / 664) < .02, 'still on the same screen, now phone-shaped');
-  await page.locator('#labels .foot').getByText('The page is 745 px wide, and this phone screen is 390 px').waitFor();
+  assert.ok(Math.abs(await ratio() - 402 / 694) < .02, 'still on the same screen, now phone-shaped');
+  await page.locator('#labels .foot').getByText('The page is 745 px wide, and this phone screen is 402 px').waitFor();
   await page.getByRole('button', { name: 'Comment B: The table runs off a phone screen' }).click();
   await page.locator('#labels .notes').getByText('Half the columns are hidden').waitFor();
   await page.reload(); await page.locator('html[data-device=phone][data-ready]').waitFor();
   await top.getByRole('button', { name: 'Desktop', exact: true }).click(); await page.locator('html[data-device=desktop]').waitFor();
+});
+
+test('on a phone, a menu picks which phone, and says which ones a page is too wide for', async t => {
+  const flows = twoSizes(), [one, two] = flows[0].steps;
+  one.otherPhones = { 'iphone-18-pro-max': { screenshot: 'shots/x/phone.png' } };
+  two.otherPhones = { 'iphone-18-pro-max': { screenshot: 'shots/x/phone.png' }, 'iphone-se': { screenshot: 'shots/x/se.png', wide: 745, boxes: [null, [.1, .5, .9, .2]] } };
+  const { page, errors } = await open(t, flows, { width: 1040, height: 941, map: false });
+  const top = page.locator('#top'), table = page.locator('#labels .hit[data-step=two]'), ratio = async () => { const b = await table.boundingBox(); return b.width / b.height; };
+  assert.equal(await top.getByRole('combobox', { name: 'Phone' }).count(), 0, 'no phone menu on desktop screens');
+  await page.locator('.place').click(); await page.locator('[data-step=two]').click(); await calm(page);
+  await page.keyboard.press('d'); await page.locator('html[data-device=phone]').waitFor(); await calm(page);
+  const menu = top.getByRole('combobox', { name: 'Phone' });
+  assert.deepEqual(await menu.locator('option').allTextContents(), ['iPhone 18 Pro ⚠', 'iPhone 18 Pro Max', 'iPhone SE ⚠']);
+  assert.equal(await menu.locator('option').last().getAttribute('aria-label'), 'iPhone SE, 1 screen too wide');
+  await menu.selectOption('iphone-se'); await calm(page);
+  await page.locator('#labels .foot').getByText('The page is 745 px wide, and this iPhone SE screen is 375 px').waitFor();
+  assert.ok(Math.abs(await ratio() - 375 / 548) < .02, 'the picture is the small phone\'s shape');
+  await page.getByRole('button', { name: 'Comment B: The table runs off a phone screen' }).waitFor();
+  await page.reload(); await page.locator('html[data-device=phone][data-ready]').waitFor();
+  assert.equal(await top.getByRole('combobox', { name: 'Phone' }).inputValue(), 'iphone-se', 'the board remembers the phone');
+  await page.keyboard.press('s'); await calm(page);
+  assert.equal(await top.getByRole('combobox', { name: 'Phone' }).inputValue(), 'iphone-18-pro', 'S goes round to the next phone');
+  assert.deepEqual(errors, []);
+});
+
+test('each picture shows under the phone that took it, even after the phone list changes', async t => {
+  const flows = twoSizes();
+  // Recorded when iPhone SE was the main phone, and iPhone 18 Pro another.
+  for (const s of flows[0].steps) { s.phone = { device: 'iphone-se', screenshot: 'shots/x/se.png' }; s.otherPhones = { 'iphone-18-pro': { screenshot: 'shots/x/phone.png' } }; }
+  const { page, errors } = await open(t, flows, { width: 1040, height: 941, map: false });
+  const table = page.locator('#labels .hit[data-step=two]'), ratio = async () => { const b = await table.boundingBox(); return b.width / b.height; };
+  await page.locator('.place').click(); await page.locator('[data-step=two]').click(); await calm(page);
+  await page.keyboard.press('d'); await page.locator('html[data-device=phone]').waitFor(); await calm(page);
+  assert.equal(await page.locator('#top .model').inputValue(), 'iphone-18-pro');
+  assert.ok(Math.abs(await ratio() - 402 / 694) < .02, 'the main phone shows its own picture, not the old main one');
+  await page.locator('#top .model').selectOption('iphone-se'); await calm(page);
+  assert.ok(Math.abs(await ratio() - 375 / 548) < .02, 'the old main picture shows under iPhone SE');
+  assert.deepEqual(errors, []);
 });
 
 test('the list has the problems of both sizes, and a verdict says which size it was given on', async t => {
@@ -201,6 +244,9 @@ for (const [width, height] of [[390, 844], [600, 941], [761, 900], [920, 900], [
   test(`wider letters do not break the layout at ${width} by ${height}`, async t => {
     const { page } = await open(t, nasty(), { width, height, phone: true, font: 'Verdana, "DejaVu Sans", sans-serif' });
     assert.deepEqual(await sweep(page, `${width}x${height}`), []);
+    // The phone menu takes the Phone button's place, so check it too.
+    await page.keyboard.press('h'); await page.keyboard.press('d'); await page.locator('html[data-device=phone]').waitFor();
+    assert.deepEqual(await sweep(page, `phone ${width}x${height}`), []);
   });
 }
 

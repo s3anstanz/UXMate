@@ -308,6 +308,16 @@ test('the app map includes screens only a workflow reached', () => {
   assert.deepEqual(nodes.map(n => [n.title, n.depth, n.parent]), [['Home', 0, null], ['Step two', 1, nodes[0].id]]);
 });
 
+test('a screen takes each phone picture it lacks from a workflow, one phone at a time', () => {
+  const pro = { device: 'iphone-18-pro', screenshot: 'shots/pages/phone/001.png' };
+  const home = { url: 'http://localhost/', title: 'Home', screenshot: 'shots/pages/001.png', phone: pro, otherPhones: { 'iphone-18-pro-max': { device: 'iphone-18-pro-max', screenshot: 'max.png' } }, controls: [], links: [], consoleErrors: [], failedRequests: [] };
+  const w = flow('a', { steps: [step('one', [], { url: 'http://localhost/', phone: { device: 'iphone-18-pro', screenshot: 'walk-pro.png' }, otherPhones: { 'iphone-se': { device: 'iphone-se', screenshot: 'walk-se.png' }, 'iphone-18-pro-max': { device: 'iphone-18-pro-max', screenshot: 'walk-max.png' } } })] });
+  const [node] = buildMap({ pages: [home], skipped: [], marks: [], limitHit: false }, [w]).nodes;
+  assert.equal(node.phone, pro, 'the crawl\'s own picture stays');
+  assert.deepEqual(Object.fromEntries(Object.entries(node.otherPhones).map(([k, v]) => [k, v.screenshot])), { 'iphone-18-pro-max': 'max.png', 'iphone-se': 'walk-se.png' });
+  assert.equal(home.otherPhones['iphone-se'], undefined, 'the exploration itself is not changed');
+});
+
 test('side paths are not counted as steps', async t => {
   const { page } = await board(t, [flow('w', { proposal, steps: [step('one', [['two', 'a'], ['three', 'b']]), step('two'), step('three')] })]);
   await visit(page, /Flow w/);

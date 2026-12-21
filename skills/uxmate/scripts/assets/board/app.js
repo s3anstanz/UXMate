@@ -74,16 +74,18 @@ const goMapOr = () => pages.length ? goMap() : goHome();
 const up = () => at.mode === 'step' ? goRoute(at.wf) : at.mode === 'map' && at.key ? goMap() : goHome();
 
 /** Shows the whole board at the other size, staying on the same workflow and screen. */
-async function setDevice(d) {
-  if (!hasPhone || d === device || at.done || dialog.open) return;
-  const racedKind = racing; hush(); stop(); glide = null; device = d; root.dataset.device = d; try { localStorage.setItem('uxmate-device', d); } catch {}
-  refresh(); await Promise.all(sources().map(loadPic)); if (device !== d) return;
+async function setDevice(d, m = model) {
+  if (!hasPhone || d === device && m === model || at.done || dialog.open) return;
+  const racedKind = racing; hush(); stop(); glide = null; device = d; model = m; root.dataset.device = d; try { localStorage.setItem('uxmate-device', d); localStorage.setItem('uxmate-phone', m); } catch {}
+  refresh(); await Promise.all(sources().map(loadPic)); if (device !== d || model !== m) return;
   findUsual(); findChanges(); crowd = null; at.note = 0; build(); if (at.key && !cards.has(at.key)) { at.key = null; if (at.mode === 'step') at.mode = 'route'; }
   settle({ ms: 0 });
   // The new pictures take the old ones' place at once. Nothing flies in.
   for (const is of islands) { const here = is === scene(); is.on = is.show = here ? 1 : 0; is.near = here && focus() ? 1 : 0; for (const c of is.cards) { c.a = (here ? c.live : c.kind === 'now') ? 1 : 0; c.dim = here && focus() && focus() !== c ? 1 : 0; } }
-  wake(); if (racedKind) openRace(racedKind); say(d === 'phone' ? 'Phone screens' : 'Desktop screens');
+  wake(); if (racedKind) openRace(racedKind); say(d === 'phone' ? `${PHONES.length > 1 ? phoneNow().name : 'Phone'} screens` : 'Desktop screens');
 }
+/** Steps to the next phone size, from the main phone through the rest and round again. */
+const nextPhone = () => { if (PHONES.length < 2) return setDevice('phone'); setDevice('phone', device === 'phone' ? PHONES[(PHONES.findIndex(p => p.id === model) + 1) % PHONES.length].id : model); };
 
 // --- the race: two versions side by side --------------------------------------------
 let race = null, racing = null;
@@ -161,7 +163,14 @@ function renderTop() {
   const group = (cls, ...kids) => h('div', { class: `glass ${cls}` }, kids), w = byId.get(at.wf), v = D[at.wf]?.verdict;
   const whole = h('button', { 'aria-current': String(at.mode === 'home'), onclick: goHome }, narrow() ? null : icon('home'), 'All workflows');
   const there = hasPhone ? onlyThere(w ? [w] : WF) : 0, size = (d, label) => h('button', { class: 'size', 'aria-pressed': String(device === d), 'aria-label': d === 'phone' && there ? `Phone, ${plural(there, 'problem')} only there` : label, title: `${label} screens`, onclick: () => setDevice(d) }, icon(d), W >= 920 || narrow() && W >= 590 ? h('span', {}, label) : null, d === 'phone' && there ? h('b', { class: 'more-there' }, there) : null);
-  const sizes = hasPhone ? h('div', { class: 'sizes', role: 'group', 'aria-label': 'Screen size' }, size('desktop', 'Desktop'), size('phone', 'Phone')) : null;
+  // Once there is more than one phone, the pressed Phone button becomes a menu of phones. Each name says how many of its screens are too wide for it.
+  // The name shrinks with the window: "iPhone 18 Pro · 2 too wide", then "iPhone 18 Pro ⚠", "18 Pro ⚠", and "Pro" on the narrowest.
+  const wideHere = p => (w ? [w] : WF).reduce((n, x) => n + x.all.filter(s => onPhone(s, p.id)?.wide).length, 0);
+  const named = p => { const n = wideHere(p); if (W >= 1280) return `${p.name}${n ? ` · ${plural(n, 'too wide')}` : ''}`; if (W < 480) return p.name.replace(/^iPhone (\d+e?$)?(\d+ )?/, (m, only) => only ?? '');
+    return `${W >= 920 && !narrow() || narrow() && W >= 590 ? p.name : p.name.replace(/^iPhone /, '')}${n ? ' ⚠' : ''}`; };
+  const models = () => h('span', { class: 'size picked' }, icon('phone'), h('select', { class: 'model', 'aria-label': 'Phone', title: 'Which phone (S)', onchange: e => { e.target.blur(); setDevice('phone', e.target.value); } },
+    PHONES.map(p => h('option', { value: p.id, selected: p.id === model, 'aria-label': `${p.name}${wideHere(p) ? `, ${plural(wideHere(p), 'screen')} too wide` : ''}` }, named(p)))));
+  const sizes = hasPhone ? h('div', { class: 'sizes', role: 'group', 'aria-label': 'Screen size' }, size('desktop', 'Desktop'), device === 'phone' && PHONES.length > 1 ? models() : size('phone', 'Phone')) : null;
   const rest = [pages.length ? h('button', { 'aria-current': String(at.mode === 'map'), onclick: goMap }, 'All screens') : null, h('button', { id: 'list', onclick: openList }, 'List'), narrow() ? null : h('button', { id: 'keys', onclick: openKeys }, 'Keys'),
     hasPhone && W < 480 ? null : h('button', { class: 'round', 'aria-label': 'Switch between light and dark', title: 'Light or dark', onclick: flip }, icon('theme'))];
   // One name at a time, always whole. The menu has the rest.
@@ -326,7 +335,7 @@ function openWhy(w) {
     w.dissent.length ? [h('h4', {}, 'Where the researchers disagreed'), list(w.dissent)] : null, slow > 1000 ? h('p', {}, `The slowest step took ${(slow / 1000).toFixed(1)} seconds.`) : null, built(w));
 }
 function openKeys() {
-  const rows = [['1 2 3', 'Feels good, Flag friction, Exclude'], ['V', 'Confirm accurate steps'], ['U T K', 'Use the proposed flow, try another, keep current'], ['F', 'Add the open problem to fixes'], ['C', 'Comment'], ['Z', 'Undo'], ['↵', 'Do the next thing'], ['← →', 'Step along the route'], ['↑ ↓', 'Main path, side paths, proposed flow'], ['Space', 'Play or pause'], ['R', 'Race the current flow against the proposed one'], ['B', 'Race this run against the last one'], ['E', 'Edit this workflow'], ['A', 'Add a workflow'], ['I', 'Why it’s here'], ['N P', 'Next or previous workflow'], ['Esc', 'Back out one level'], ['H', 'All workflows'], ['M', 'All screens'], ...(hasPhone ? [['D', 'Desktop or phone screens']] : []), ['L', 'Everything as a list'], ['+ −', 'Zoom']];
+  const rows = [['1 2 3', 'Feels good, Flag friction, Exclude'], ['V', 'Confirm accurate steps'], ['U T K', 'Use the proposed flow, try another, keep current'], ['F', 'Add the open problem to fixes'], ['C', 'Comment'], ['Z', 'Undo'], ['↵', 'Do the next thing'], ['← →', 'Step along the route'], ['↑ ↓', 'Main path, side paths, proposed flow'], ['Space', 'Play or pause'], ['R', 'Race the current flow against the proposed one'], ['B', 'Race this run against the last one'], ['E', 'Edit this workflow'], ['A', 'Add a workflow'], ['I', 'Why it’s here'], ['N P', 'Next or previous workflow'], ['Esc', 'Back out one level'], ['H', 'All workflows'], ['M', 'All screens'], ...(hasPhone ? [['D', 'Desktop or phone screens']] : []), ...(PHONES.length > 1 ? [['S', 'Next phone size']] : []), ['L', 'Everything as a list'], ['+ −', 'Zoom']];
   show('Keys', '', h('div', { class: 'keys' }, rows.map(([k, t]) => [h('div', {}, k.split(' ').map(key)), h('span', {}, t)])), h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: keysOn, onchange: e => { keysOn = e.target.checked; } }), 'Single-key shortcuts on'), h('label', { class: 'check', style: 'margin-top:12px' }, h('input', { type: 'checkbox', checked: autoplay, onchange: e => { autoplay = e.target.checked; try { localStorage.setItem('uxmate-autoplay', autoplay ? 'on' : 'off'); } catch {} } }), 'Play each workflow the first time I open it'));
 }
 
@@ -343,7 +352,7 @@ addEventListener('keydown', e => {
   if (k === 'Enter') { e.preventDefault(); if (e.repeat) return; if (at.mode === 'home') return $('.btn.big')?.click(); if (at.wf) return judged(D[at.wf]) ? (todo(at.wf) ? onward() : reviewScope()) : skipWalk() || stepBy(1); return goHome(); }
   if (k === ' ') { e.preventDefault(); space(); return; }
   if (!keysOn && !(e.metaKey || e.ctrlKey)) return;
-  const map = { v: () => at.wf && markAccurate(at.wf), 1: () => judge('right'), 2: () => judge('bad_ux'), 3: () => judge('not_real'), u: () => choose('accept'), t: () => choose('retry'), k: () => choose('keep_current'), z: undo, f: toggleOpenFix, c: () => $('#dock .note input')?.focus(), h: goHome, 0: goHome, m: goMapOr, a: openAdd, e: () => at.wf && openEdit(byId.get(at.wf)), r: () => at.wf && openRace('proposal'), b: () => at.wf && openRace('since'), l: openList, d: () => setDevice(device === 'phone' ? 'desktop' : 'phone'), '?': openKeys, i: () => at.wf && openWhy(byId.get(at.wf)), n: () => hop(1), p: () => hop(at.wf ? -1 : 0), '+': () => { nudge(1.4); }, '=': () => { nudge(1.4); }, '-': () => { nudge(1 / 1.4); } };
+  const map = { v: () => at.wf && markAccurate(at.wf), 1: () => judge('right'), 2: () => judge('bad_ux'), 3: () => judge('not_real'), u: () => choose('accept'), t: () => choose('retry'), k: () => choose('keep_current'), z: undo, f: toggleOpenFix, c: () => $('#dock .note input')?.focus(), h: goHome, 0: goHome, m: goMapOr, a: openAdd, e: () => at.wf && openEdit(byId.get(at.wf)), r: () => at.wf && openRace('proposal'), b: () => at.wf && openRace('since'), l: openList, d: () => setDevice(device === 'phone' ? 'desktop' : 'phone'), s: nextPhone, '?': openKeys, i: () => at.wf && openWhy(byId.get(at.wf)), n: () => hop(1), p: () => hop(at.wf ? -1 : 0), '+': () => { nudge(1.4); }, '=': () => { nudge(1.4); }, '-': () => { nudge(1 / 1.4); } };
   if (map[k]) { e.preventDefault(); map[k](); }
 });
 $('#skip').addEventListener('click', e => { e.preventDefault(); openList(); });

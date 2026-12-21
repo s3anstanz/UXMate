@@ -55,15 +55,33 @@ const described = ({ role, name, url, absent }) => {
   return absent ? (url !== undefined ? `the address still started with ${url}` : `"${name}" was still showing`) : what;
 };
 
-/** The part of a page an iPhone shows between the browser's own bars. A phone-size window, not a real phone. */
-export const PHONE = { width: 390, height: 664 };
+/**
+ * Phones a page can be recorded on. Each size is the part of the page Safari shows between its own bars
+ * (the screen in points, less about 180 for the bars on a phone with Face ID). Phone-size windows, not real phones.
+ */
+export const PHONES = [
+  { id: 'iphone-18-pro', name: 'iPhone 18 Pro', width: 402, height: 694 },
+  { id: 'iphone-18-pro-max', name: 'iPhone 18 Pro Max', width: 440, height: 776 },
+  { id: 'iphone-se', name: 'iPhone SE', width: 375, height: 548 },
+  { id: 'iphone-air', name: 'iPhone Air', width: 420, height: 732 },
+  { id: 'iphone-17e', name: 'iPhone 17e', width: 390, height: 664 },
+];
+/** The phones recorded unless config.json names others. */
+export const DEFAULT_PHONES = ['iphone-18-pro', 'iphone-18-pro-max', 'iphone-se'];
+/** The phones a project records, main one first. An empty list when it records none. */
+export function phonesFor(config) {
+  if (config.phone === false || config.platform === 'ios') return [];
+  return (config.phones ?? DEFAULT_PHONES).map(id => PHONES.find(p => p.id === id) ?? (() => { throw new Error(`No phone "${id}". Use one of: ${PHONES.map(p => p.id).join(', ')}`); })());
+}
+/** The main phone: the one the researchers judge, and the size used when no other is named. */
+export const PHONE = PHONES[0];
 
 /** Operates a web app. Main-page navigation is confined to allowed hosts, redirects included. */
 export async function openWeb(dir, config, { phone = false, viewport = phone ? PHONE : { width: 1280, height: 800 } } = {}) {
   if (!config.baseUrl) throw new Error('Set baseUrl first: uxmate init --url http://localhost:3000');
   if (!isAllowed(config.baseUrl, config)) throw new Error(`${config.baseUrl} is not an allowed host. Add a test host to allowedHosts in .uxmate/config.json`);
   const browser = await launchBrowser(dir);
-  const context = await browser.newContext({ viewport, serviceWorkers: 'block', ...(phone ? { isMobile: true, hasTouch: true, deviceScaleFactor: 2 } : {}) });
+  const context = await browser.newContext({ viewport: { width: viewport.width, height: viewport.height }, serviceWorkers: 'block', ...(phone ? { isMobile: true, hasTouch: true, deviceScaleFactor: 2 } : {}) });
   const refused = [];
   let logs = { consoleErrors: [], failedRequests: [] };
 

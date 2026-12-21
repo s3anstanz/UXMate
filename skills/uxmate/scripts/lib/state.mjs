@@ -54,11 +54,14 @@ const outcome = (v, at, out) => {
 };
 const outcomes = (v, at, out) => Array.isArray(v) ? list(outcome)(v, at, out) : outcome(v, at, out);
 const checked = list(obj({ passed: bool, 'saw?': str }));
-const phone = obj({ 'screenshot?': str, 'url?': str, 'ms?': num, 'missed?': str, 'wide?': num, 'checked?': checked });
+// "device" is the phone that took it, from the phones in config.json.
+const phone = obj({ 'device?': str, 'screenshot?': str, 'url?': str, 'ms?': num, 'missed?': str, 'wide?': num, 'checked?': checked });
+// Phones other than the main one, by id. "boxes" follows the step's friction, in order; "actionBox" is the action's.
+const otherPhones = map(obj({ 'device?': str, 'screenshot?': str, 'url?': str, 'ms?': num, 'missed?': str, 'wide?': num, 'checked?': checked, 'actionBox?': list(num), 'boxes?': list((v, at, out) => v === null || list(num)(v, at, out)) }));
 const step = obj({
   id, label: text, 'action?': action, 'expect?': outcomes, 'checked?': checked, 'expectedScreen?': text, 'captureOmitted?': text, 'screenshot?': str, 'url?': str, 'ms?': num, 'fields?': num, 'required?': num, 'missed?': str,
   // "phoneFirst" is what a phone needs before the action, such as opening a menu. The walk fills in "phone".
-  'phoneFirst?': list(action), 'phone?': phone,
+  'phoneFirst?': list(action), 'phone?': phone, 'otherPhones?': otherPhones,
   'wireframe?': obj({ title: str, elements: list(obj({ type: one('heading', 'text', 'input', 'button', 'list', 'image', 'nav', 'message'), label: str, 'changed?': bool })) }),
   // "only" is for a problem that one size of screen has and the other does not.
   // "at" names the control the problem is about; "box" is where the walk found it (0 to 1).
@@ -76,7 +79,7 @@ const workflow = obj({
 const nativePath = list(obj({ action, url: text, viewport: text, title: text }));
 const schemas = {
   config: obj({
-    platform: one('web', 'ios'), 'baseUrl?': str, allowedHosts: list(str), allowDestructive: bool, 'allowCleanup?': bool, 'phone?': bool,
+    platform: one('web', 'ios'), 'baseUrl?': str, allowedHosts: list(str), allowDestructive: bool, 'allowCleanup?': bool, 'phone?': bool, 'phones?': list(text),
     maxPages: count, maxPerRoute: count, maxWorkflows: count, 'login?': list(action),
     'ios?': obj({ bundleId: text, appPath: text, device: text, testBackendConfirmed: bool,
       'navigation?': list(destination), 'maxActions?': count, 'maxDepth?': count, 'maxDurationSeconds?': count,
@@ -88,7 +91,7 @@ const schemas = {
     pages: list(obj({ url: text, title: str, 'screenshot?': str, 'captureOmitted?': text, 'path?': nativePath,
       'alternatePaths?': list(nativePath), 'screenId?': text, 'stateId?': text,
       'association?': obj({ status: one('verified','ambiguous','unverified','unmatched'), itemIds:list(id), evidence:text }),
-      'scrolls?': list(obj({ path: nativePath, viewport:text, controls:list(any), 'screenshot?':text, 'captureOmitted?':text })), controls: list(any), links: list(any), consoleErrors: list(str), failedRequests: list(str), 'phone?': phone })),
+      'scrolls?': list(obj({ path: nativePath, viewport:text, controls:list(any), 'screenshot?':text, 'captureOmitted?':text })), controls: list(any), links: list(any), consoleErrors: list(str), failedRequests: list(str), 'phone?': phone, 'otherPhones?': otherPhones })),
     skipped: list(obj({ url: str, reason: text })), limitHit: bool,
     marks: list(obj({ itemId: id, status: one('reached', 'blocked', 'unreached'), reason: str })),
   }),
@@ -198,7 +201,7 @@ export function initProject(dir, settings = {}) {
 }
 
 // Captured by a walk, so not part of what a person approved.
-const CAPTURED = new Set(['screenshot', 'url', 'ms', 'fields', 'required', 'box', 'missed', 'captureOmitted', 'phone', 'phoneBox', 'checked']);
+const CAPTURED = new Set(['screenshot', 'url', 'ms', 'fields', 'required', 'box', 'missed', 'captureOmitted', 'phone', 'otherPhones', 'phoneBox', 'checked']);
 const canonical = v => Array.isArray(v) ? v.map(canonical)
   : isObj(v) ? Object.fromEntries(Object.keys(v).filter(k => !CAPTURED.has(k)).sort().map(k => [k, canonical(v[k])])) : v;
 export const workflowHash = workflows => createHash('sha256').update(JSON.stringify(canonical(workflows))).digest('hex');

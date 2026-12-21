@@ -253,7 +253,7 @@ const expectation = ({ role, name, url, absent, accessibilityIdentifier: id }) =
 /** What the walk checked after this step, with any outcome it did not see first. */
 const checkFacts = s => s.wireframe || !s.checked ? [] : [].concat(s.expect ?? []).map((e, i) => [s.checked[i]?.passed ? `Checked: ${expectation(e)}` : `Check failed: ${expectation(e)}`, !s.checked[i]?.passed]).sort((a, b) => b[1] - a[1]);
 /** What the phone showed that the picture alone may not make plain. */
-const phoneFacts = s => device !== 'phone' || s.wireframe ? [] : [s.wide && `The page is ${s.wide} px wide, and this phone screen is ${B.phone.width} px`, s.phoneFirst?.length && `Extra on a phone: ${s.phoneFirst.map(a => a.name || a.value || a.type).join(', then ')}`].filter(Boolean);
+const phoneFacts = s => device !== 'phone' || s.wireframe ? [] : [s.wide && `The page is ${s.wide} px wide, and this ${PHONES.length > 1 ? phoneNow().name : 'phone'} screen is ${phoneNow().width} px`, s.phoneFirst?.length && `Extra on a phone: ${s.phoneFirst.map(a => a.name || a.value || a.type).join(', then ')}`].filter(Boolean);
 const badge = (c, i) => c.step.friction.length > 1 ? LETTERS[i % 26].toUpperCase() : '!';
 /** Every problem has a pin on the screen that opens its own comment. Comments sit in space kept for them, never on a screen. */
 function addNotes(is, c, add, alive, near) {
