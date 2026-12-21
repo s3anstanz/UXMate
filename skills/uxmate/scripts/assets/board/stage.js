@@ -70,7 +70,7 @@ function pageIsland() {
   is.cards = order.map((n, i) => ({ key: `map/${n.id}`, is, node: n, kind: 'page', ...shape(aspectOf(pageShot(n))), name: `${title.get(n.id)}${n.count > 1 ? ` (${n.count} alike)` : ''}`, sub: `${from(n, i)}${pageShot(n) ? '' : `${from(n, i) ? '. ' : ''}No ${device === 'phone' ? 'phone ' : ''}screenshot`}`, a: 0, dim: 0 }));
   is.groups = [{ kind: 'page', cards: is.cards }];
   if (gapsIn().length) {
-    const gaps = gapsIn().map(u => ({ key: `gap/${u.id}`, is, kind: 'gap', name: u.name, sub: u.reason, w: 0, h: 0, a: 0, dim: 0 }));
+    const gaps = gapsIn().map(u => ({ key: `gap/${u.id}`, is, kind: 'gap', name: u.name, sub: u.reason.replace(/^(Not checked yet):.*/, '$1'), w: 0, h: 0, a: 0, dim: 0 }));
     is.cards = [...is.cards, ...gaps]; is.groups.push({ kind: 'gap', cards: gaps, title: `Not reached: ${gaps.length}`, flat: true });
   }
   return is;
@@ -269,7 +269,7 @@ function addNotes(is, c, add, alive, near) {
     });
   });
   const items = all.map((f, i) => h('section', { class: 'remark' }, h('button', { class: 'ask-note', onclick: () => openNote(c, i) }, h('span', { class: `mark ${f.severity}` }, badge(c, i)), h('span', {}, f.problem)),
-    h('div', { class: 'body' }, h('p', {}, dot(f.why)), h('p', { class: 'src' }, `${f.severity[0].toUpperCase()}${f.severity.slice(1)} severity${f.verified === false ? ', not verified' : ''}.${f.evidence ? ` ${dot(f.evidence)}` : ''}`, f.box ? '' : ' Applies to the whole screen.'), c.kind === 'prop' ? null : fixActions(c.wf, c.step.id, f))));
+    h('div', { class: 'body' }, h('p', {}, dot(f.why)), h('p', { class: 'src' }, `${f.severity[0].toUpperCase()}${f.severity.slice(1)} severity${f.verified === false ? ', not verified' : ''}.${f.evidence ? ` ${dot(f.evidence)}` : ''}`, f.box ? '' : ' Applies to the whole screen.'), c.kind === 'prop' || B.live ? null : fixActions(c.wf, c.step.id, f))));
   c.notes = h('div', { class: 'notes', role: 'group', 'aria-label': 'Comments on this screen' }, items);
   c.mark = (n, root = c.notes) => [...root.children].forEach((el, i) => { el.classList.toggle('open', i === n); el.firstChild.setAttribute('aria-expanded', String(i === n)); if (i === n && root.isConnected && root.scrollHeight > root.clientHeight) root.scrollTop = el.offsetTop - 6; });
   c.mark(0);
@@ -330,7 +330,7 @@ function placeLabels() {
 }
 
 // --- drawing --------------------------------------------------------------------------
-const INK = ['sea', 'tray', 'pane', 'edge', 'wire', 'accent', 'sketch', 'sketch-ink', 'sketch-line', 'sketch-fill', 'new', 'empty', 'shade', 'low', 'medium', 'high', 'critical', 'flag'];
+const INK = ['tray', 'pane', 'edge', 'wire', 'accent', 'sketch', 'sketch-ink', 'sketch-line', 'sketch-fill', 'new', 'empty', 'shade', 'low', 'medium', 'high', 'critical', 'flag'];
 function palette() { const s = getComputedStyle(root); for (const k of INK) C[k] = s.getPropertyValue(`--${k}`).trim(); sprites.clear(); wake(); }
 const inView = (r, m = 700) => sx(r.x + r.w + m) > 0 && sx(r.x - m) < W && sy(r.y + r.h + m) > 0 && sy(r.y - m) < H;
 const path = (r, rad) => { ctx.beginPath(); ctx.roundRect(r.x, r.y, r.w, r.h, rad); };
@@ -382,9 +382,16 @@ function drawIsland(is, base) {
     ctx.globalAlpha = a; soft(c, 22, C.shade, 0, 14);
     if (c.kind === 'prop') { sketch(c); continue; }
     picture(c.node ? pageShot(c.node) : c.step.screenshot, c); path(c, Math.max(c.w, c.h) * ROUND);
+    if (sweeping() && (c.node || !pics.get(c.step.screenshot)?.mips.length)) sweep(c);
     ctx.strokeStyle = c.worst ? C[c.worst] : C.edge; ctx.lineWidth = (c.worst ? 2 : 1) / cam.s; ctx.stroke();
   }
   ctx.globalAlpha = 1;
+}
+/** Slow light over a screen while the agent works on something the page cannot see. The path to fill is already set. */
+function sweep(c) {
+  const u = (performance.now() / 3600 - (c.x + c.y * .4) / 9000) % 1, x = c.x + ((u + 1) % 1 * 2.4 - .7) * c.w, g = ctx.createLinearGradient(x - c.w * .3, c.y, x + c.w * .3, c.y + c.h * .25);
+  for (const [at, k] of [[0, 0], [.5, 1], [1, 0]]) g.addColorStop(at, `rgba(255,255,255,${k * (root.dataset.theme === 'dark' ? .16 : .55)})`);
+  ctx.fillStyle = g; ctx.fill();
 }
 function drawTray(is, a) {
   if (a < .01 || !is.tray || !inView(is.tray)) return;
@@ -415,7 +422,7 @@ function walkers(t) {
   }
 }
 function draw(t) {
-  ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.globalAlpha = 1; ctx.fillStyle = C.sea; ctx.fillRect(0, 0, W, H);
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.globalAlpha = 1; ctx.clearRect(0, 0, W, H); // the page's own background shows through
   ctx.setTransform(dpr * cam.s, 0, 0, dpr * cam.s, dpr * (W / 2 - cam.x * cam.s), dpr * (H / 2 - cam.y * cam.s)); ctx.imageSmoothingQuality = 'high';
   const light = trayLight();
   for (const is of islands) if (is.w) drawTray(is, light * (1 - is.on));
@@ -442,6 +449,7 @@ function tick(t) {
     }
   }
   if (!at.walking && at.ring < 1) near(at, 'ring', 1);
+  if (sweeping()) dirty = true;
   if (at.done === 'approve' && !still.matches) dirty = true;
   if (!dirty || race) return; dirty = false;
   placeLabels(); draw(t);

@@ -30,10 +30,13 @@ export function isRiskyLink(url, text = '') {
 }
 function decodeURIComponentSafe(s) { try { return decodeURIComponent(s); } catch { return s; } }
 
+/** Whether config.json has sign-in steps that can run here, with every secret they need set. */
+export const hasLoginSteps = config => Boolean(config.login?.length) && config.login.every(a => { try { resolveValue(a.value); return true; } catch { return false; } });
+
 /** "$NAME" means: read it from the environment, so secrets stay out of state files. */
 export function resolveValue(value = '') {
   const m = /^\$([A-Z_][A-Z0-9_]*)$/.exec(value);
   if (!m) return value;
-  if (process.env[m[1]] === undefined) throw new Error(`Set the ${m[1]} environment variable first, or for a web app run "uxmate login" to sign in yourself`);
+  if (process.env[m[1]] === undefined) throw new Error(`Set the ${m[1]} environment variable first`);
   return process.env[m[1]];
 }

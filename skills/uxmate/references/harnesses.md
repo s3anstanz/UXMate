@@ -10,6 +10,8 @@ The files you produce are the same everywhere. Only the way you share out the wo
 
 **If nobody is there to respond,** such as in a scheduled run, never wait at the board. Workflows whose earlier verdicts still apply keep them. List the rest as needing review, and stop before testing anything unapproved. If the person asked for `uxmate auto`, follow "Auto" in `SKILL.md` instead.
 
+**The live page** runs in the background after `uxmate live` returns. If your sandbox ends background programs, the page stops and the audit goes on without it. Run `uxmate live` again to bring it back. The person's sign-in is held by another background program, so it can be lost the same way. They then sign in once more.
+
 **Permissions.** The scripts need to start a browser, open the app's address, and write to `.uxmate/`. Ask for those and nothing broader. If your sandbox blocks a browser from starting or from reaching the app's local address, ask the person to allow that one command rather than turning the sandbox off.
 
 If `uxmate doctor` says Playwright is missing, show the person its install command and ask before running it.

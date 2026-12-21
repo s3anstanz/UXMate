@@ -2,7 +2,7 @@
 
 Each assignment has a workflow and a lens. A tester writes `results/<assignment id>.json` every time, and one file in `findings/` for each problem. Always submit a result even if you filed a finding. If you could not finish, use `blocked` and explain where you stopped in `notes`. Save evidence screenshots in `.uxmate/shots/findings/`.
 
-Start every assignment from a clean session. Use your own browser tool, or write steps and run `uxmate walk`. If the person signed in with `uxmate login`, use `uxmate walk` for signed-in pages, because only it has that sign-in. Do not ask them to sign in again elsewhere. Run those walks one at a time: some apps refuse a sign-in that two browsers renew at once.
+Start every assignment from a clean session. Use your own browser tool, or write steps and run `uxmate walk`. If the person signed in for this audit, use `uxmate walk` for signed-in pages, because only it has that sign-in. Do not ask them to sign in again elsewhere. Run those walks one at a time: some apps refuse a sign-in that two browsers renew at once.
 
 ## Lenses
 

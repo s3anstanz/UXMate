@@ -39,16 +39,28 @@ const key = k => h('kbd', { 'aria-hidden': 'true' }, k);
 
 // --- state ----------------------------------------------------------------
 // What the person has done so far: kept in this browser until it is sent.
-const store = `uxmate-${B.run}-${B.base}`;
-const X = { decisions: B.decisions ?? {}, edits: {}, added: [], drafts: {}, accurate: {}, comments: {}, fixes: [], ...B.draft?.state };
-try { Object.assign(X, JSON.parse(localStorage.getItem(store)) ?? {}); } catch {}
-const D = X.decisions, drafts = X.drafts;
+let store, D, drafts;
+const X = {};
+/** Picks up the answers for the version of the workflows on screen. */
+function recall() {
+  store = `uxmate-${B.run}-${B.base}`;
+  Object.assign(X, { decisions: B.decisions ?? {}, edits: {}, added: [], drafts: {}, accurate: {}, comments: {}, fixes: [], ...B.draft?.state });
+  // While the audit is still running, only what was already decided shows. Answers come at the review.
+  if (!B.live) try { Object.assign(X, JSON.parse(localStorage.getItem(store)) ?? {}); } catch {}
+  D = X.decisions; drafts = X.drafts;
+}
+recall();
 const save = () => { try { localStorage.setItem(store, JSON.stringify(X)); } catch {} };
 // Desktop or phone: which size of screen the whole board is showing. On a phone, "model" says which phone.
-const hasPhone = B.workflows.some(w => w.steps.some(s => s.phone)) || !!B.map?.nodes.some(n => n.phone);
-// The main phone always; other phones only once a walk or crawl has recorded them.
+let hasPhone, PHONES;
+/** Which sizes of screen there are pictures for. */
+const readSizes = () => {
+  hasPhone = B.workflows.some(w => w.steps.some(s => s.phone)) || !!B.map?.nodes.some(n => n.phone);
+  // The main phone always; other phones only once a walk or crawl has recorded them.
+  PHONES = (B.phones?.length ? B.phones : [B.phone]).filter((p, i) => !i || B.workflows.some(w => w.steps.some(s => tookAny(s, p.id))) || !!B.map?.nodes.some(n => tookAny(n, p.id)));
+};
 const tookAny = (s, id) => s.phone?.device === id || !!s.otherPhones?.[id];
-const PHONES = (B.phones?.length ? B.phones : [B.phone]).filter((p, i) => !i || B.workflows.some(w => w.steps.some(s => tookAny(s, p.id))) || !!B.map?.nodes.some(n => tookAny(n, p.id)));
+readSizes();
 let device = 'desktop', model = PHONES[0]?.id;
 try { if (hasPhone && localStorage.getItem('uxmate-device') === 'phone') device = 'phone'; const m = localStorage.getItem('uxmate-phone'); if (PHONES.some(p => p.id === m)) model = m; } catch {}
 root.dataset.device = device;
@@ -76,6 +88,8 @@ function refresh() {
 }
 refresh();
 const SAID = { right: 'Seems right', bad_ux: 'Bad UX', not_real: 'Not a real workflow' };
+/** Nothing can be judged once the review is sent, or while the audit is still running. */
+const shut = () => !!(at.done || B.live);
 const at = { mode: 'home', wf: null, key: null, note: 0, walking: false, paused: false, ring: 1, hurt: null, pointer: null, lit: null, done: null, problem: '' };
 const past = [], walked = new Set();
 const settled = isSettled, tested = isTested;
@@ -84,9 +98,14 @@ const todo = from => { const i = WF.findIndex(w => w.id === from); return WF.sli
 const troubles = w => w.steps.reduce((n, s) => n + s.friction.length, 0);
 let keysOn = true;
 
-const pages = B.map?.nodes ?? [], cover = { reached: [], blocked: [], unreached: [], undocumented: [], ...B.coverage }, gapsIn = () => [...cover.blocked, ...cover.unreached];
-const ends = pages.map(n => /( [·|–—-] [^·|–—]+)$/.exec(n.title)?.[1]).filter(Boolean);
-const tail = ends.length > 1 && new Set(ends).size === 1 ? ends[0] : '';
+let pages, cover, tail;
+function readMap() {
+  pages = B.map?.nodes ?? []; cover = { reached: [], blocked: [], unreached: [], undocumented: [], ...B.coverage };
+  const ends = pages.map(n => /( [·|–—-] [^·|–—]+)$/.exec(n.title)?.[1]).filter(Boolean);
+  tail = ends.length > 1 && new Set(ends).size === 1 ? ends[0] : '';
+}
+readMap();
+const gapsIn = () => [...cover.blocked, ...cover.unreached];
 const pageTitle = n => tail && n.title.endsWith(tail) ? n.title.slice(0, -tail.length) : n.title;
 const pageShot = n => device === 'phone' ? onPhone(n)?.screenshot : n.screenshot;
 

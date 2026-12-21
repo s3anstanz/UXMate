@@ -22,6 +22,8 @@ Run it again after a release and it remembers your decisions and known issues, s
 
 ## How it works
 
+When you run it on your own computer, a page opens in your browser at the start. It shows what the agent is doing, and your screens and workflows land on it as each stage finishes. The same tab becomes the board you review, then follows the testing. Closing it does not stop the audit, and `uxmate live` opens it again. `uxmate auto` skips the page and sends you the report.
+
 1. **Map.** It reads your code and lists every screen, form, role and state.
 2. **Explore.** It opens the running app and records everything it can reach. Anything it could not reach is listed with the reason.
 3. **Define.** Three independent reviewers work out the key workflows from different evidence: the code, the live app, and the docs and tests. A judge merges their answers and keeps any disagreements visible. Each reviewer records whether it ran as a separate agent. When one agent played every role, the board says so and counts their agreement as one finding.
@@ -87,9 +89,9 @@ The assistant runs UXMate's scripts in a terminal. Let it start a browser and op
 
 Everything it records goes in `.uxmate/` inside your project, so the next run, or a teammate, can pick up where the last one stopped. Setting up adds two lines to your `.gitignore`: `.uxmate/*` keeps screenshots and results out of git, and `!.uxmate/memory.json` shares past decisions and known issues with your team.
 
-If your app needs signing in, a browser window opens and you sign in the way you normally do, whether that is a password, a code, a magic link or single sign-on. Press **I'm signed in** and that is it: UXMate reuses the sign-in until it expires. UXMate never sees your password. A test account is best, because walks create records in the account you use. Some providers, Google among them, may refuse to sign in inside an automated browser; use another way in if that happens.
+If your app needs signing in, the live page asks you to. Press **Sign in**, sign in the way you normally do in the window that opens, whether that is a password, a code, a magic link or single sign-on, and it closes by itself. UXMate never sees your password and never saves the sign-in: it stays in memory and is gone when the audit ends. A test account is best, because walks create records in the account you use. Some providers, Google among them, may refuse to sign in inside an automated browser; use another way in if that happens.
 
-The sign-in is kept in `~/.uxmate/` in your home folder, never in your project. `uxmate logout` forgets it. For an agent running where nobody can sign in, set a test account's `UXMATE_EMAIL` and `UXMATE_PASSWORD` as environment variables there.
+For an agent running where nobody can sign in, set a test account's `UXMATE_EMAIL` and `UXMATE_PASSWORD` as environment variables there.
 
 Records a walk creates get their own names, and can be removed afterwards if you allow it.
 
@@ -136,7 +138,7 @@ Your own assistant does the thinking, so the quality and cost depend on the mode
 - Risky actions such as Delete are refused unless you allow them.
 - Nothing is tested until you approve it on the board, or ask for `auto`. Approval is checked in code. If the workflows change after you approve, you are asked again.
 - It proposes improvements but never changes your app.
-- Your password is never saved. The sign-in it gives you is, in a file in your home folder that only your user account can read. Treat that file like a password.
+- Your password is never seen or saved. The sign-in it gives you is kept in memory and wiped when the audit ends.
 
 **Simulated users are not real users.** Their findings are labelled as simulated and are best treated as leads. UXMate does not replace research with real people or a full accessibility audit. It helps you walk into that research already knowing where the rough spots are.
 

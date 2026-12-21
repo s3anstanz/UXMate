@@ -1,5 +1,5 @@
 import { randomBytes } from 'node:crypto';
-import { appendFileSync, existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { basename, join, resolve, sep } from 'node:path';
 import { agreement, agreementNote, researcherRuns } from './agreement.mjs';
@@ -217,15 +217,19 @@ export const walkedUrls = workflows => workflows.flatMap(w => w.steps.map(s => s
 
 const fromBaseline = s => s.screenshot ? { ...s, screenshot: `baseline/${s.screenshot}` } : s;
 
-/** What the board shows. Verdicts carry over only while a workflow is unchanged. */
-function boardData(dir) {
-  const { workflows } = readState(dir, 'workflows');
-  const memory = loadMemory(dir), decisions = carriedDecisions(dir);
+/**
+ * What the board shows. Verdicts carry over only while a workflow is unchanged.
+ * `live` is where a running audit is. Its `shows` names the files this audit has written, so older ones stay out.
+ */
+export function boardData(dir, live) {
+  const shows = name => !live?.shows || live.shows.includes(name), judged = !live || live.stage > 3;
+  const workflows = shows('workflows') && (!live || hasState(dir, 'workflows')) ? readState(dir, 'workflows').workflows : [];
+  const memory = loadMemory(dir), decisions = judged && workflows.length ? carriedDecisions(dir) : {};
   const draft = hasState(dir, 'review-draft') ? readState(dir, 'review-draft') : null;
   const previous = Object.fromEntries(workflows.filter(w => memory.verdicts[w.id] && !decisions[w.id]).map(w => [w.id, memory.verdicts[w.id]]));
-  const last = new Map((hasState(dir, 'baseline/workflows') ? readState(dir, 'baseline/workflows').workflows : []).map(w => [w.id, w]));
+  const last = new Map((judged && hasState(dir, 'baseline/workflows') ? readState(dir, 'baseline/workflows').workflows : []).map(w => [w.id, w]));
   const compare = Object.fromEntries(workflows.filter(w => last.has(w.id)).map(w => [w.id, { ...compareFlows(last.get(w.id), w), steps: last.get(w.id).steps.map(s => ({ ...fromBaseline(s), ...(s.phone ? { phone: fromBaseline(s.phone) } : {}), ...(s.otherPhones ? { otherPhones: Object.fromEntries(Object.entries(s.otherPhones).map(([k, v]) => [k, fromBaseline(v)])) } : {}) })) }]));
-  const exploration = hasState(dir, 'exploration') ? readState(dir, 'exploration') : null;
+  const exploration = shows('exploration') && hasState(dir, 'exploration') ? readState(dir, 'exploration') : null;
   let phones = []; try { phones = phonesFor(readState(dir, 'config')).map(({ id, name, width, height }) => ({ id, name, width, height })); } catch {}
   const shape = url => { try { return shapeOf(url); } catch { return null; } };
   return {
@@ -271,50 +275,89 @@ export function boardCopy(dir) {
   return boardPage().replace('<script type="module">', () => `<script type="application/json" id="copy">${json}</script>\n<script type="module">`);
 }
 
-export async function startReview(dir) {
-  boardData(dir); // fail early, before opening a page
-  writeReviewMarkdown(dir);
-  const token = randomBytes(24).toString('base64url');
+/** When each picture on the board was taken, so an open tab knows which ones to load again. */
+function shotTimes(dir, data) {
+  const times = {};
+  const collect = v => {
+    if (!v || typeof v !== 'object') return;
+    if (typeof v.screenshot === 'string' && !(v.screenshot in times)) { try { times[v.screenshot] = statSync(join(stateDir(dir), v.screenshot)).mtimeMs; } catch { times[v.screenshot] = 0; } }
+    Object.values(v).forEach(collect);
+  };
+  collect(data); return times;
+}
+
+/**
+ * Serves the board to this computer only, at an address with a secret in it. `port` and `token` reuse an
+ * earlier address, so an open tab carries on. `routes` adds answers: JSON for an object, HTML for text, a PNG for bytes.
+ */
+export async function serveBoard(dir, { port = 0, token = randomBytes(24).toString('base64url'), data, routes = {} }) {
   const shotFolders = ['shots', join('baseline', 'shots')].map(f => join(resolve(stateDir(dir)), f) + sep);
-  let finish, submitted = false;
-  const done = new Promise(r => { finish = r; });
   const server = createServer(async (req, res) => {
     const send = (status, body, type = 'text/plain; charset=utf-8') => { res.writeHead(status, { 'content-type': type, 'cache-control': 'no-store', 'referrer-policy': 'no-referrer', 'x-content-type-options': 'nosniff' }); res.end(body); };
+    const json = body => send(200, JSON.stringify(body), 'application/json');
     try {
       const url = new URL(req.url, 'http://127.0.0.1');
       if (url.searchParams.get('t') !== token || req.headers.host !== `127.0.0.1:${server.address().port}`) return send(403, 'This link is not valid.');
-      if (req.method === 'POST' && ['/submit', '/save'].includes(url.pathname)) {
-        if (submitted) return send(409, 'This review was already sent.');
-        let raw = '';
-        for await (const chunk of req) { raw += chunk; if (raw.length > 5e6) return send(413, 'Too much data'); }
-        let approval;
-        try {
-          const data = JSON.parse(raw);
-          if (submitted || data.base !== workflowHash(readState(dir, 'workflows').workflows) || data.run !== loadMemory(dir).run)
-            return send(409, 'The workflows changed. Reload it to review the current version.');
-          if (url.pathname === '/save') {
-            const savedAt = new Date().toISOString();
-            writeState(dir, 'review-draft', { base: data.base, run: data.run, savedAt, state: data.state });
-            return send(200, JSON.stringify({ savedAt }), 'application/json');
-          }
-          approval = submit(dir, data);
-          submitted = true;
-        } catch (e) { return send(409, e.message); }
-        send(200, JSON.stringify({ status: approval.status }), 'application/json');
-        return finish(approval);
+      const route = routes[`${req.method} ${url.pathname}`];
+      if (route) {
+        const body = await route(req, send);
+        if (res.writableEnded) return;
+        return body === null ? send(404, 'Not found') : Buffer.isBuffer(body) ? send(200, body, 'image/png') : typeof body === 'string' ? send(200, body, 'text/html; charset=utf-8') : json(body);
       }
       if (url.pathname === '/') return send(200, boardPage(), 'text/html; charset=utf-8');
-      if (url.pathname === '/data') return send(200, JSON.stringify(boardData(dir)), 'application/json');
+      if (url.pathname === '/data') { const board = data(); return json(board.follow ? { ...board, shots: shotTimes(dir, board) } : board); }
       if (/^\/(baseline\/)?shots\//.test(url.pathname)) {
         const file = resolve(stateDir(dir), '.' + decodeURIComponent(url.pathname));
         if (shotFolders.some(f => file.startsWith(f)) && file.endsWith('.png') && existsSync(file)) return send(200, readFileSync(file), 'image/png');
       }
       send(404, 'Not found');
-    } catch (e) { send(500, e.message); }
+    } catch (e) { if (!res.writableEnded) send(500, e.message); }
   });
-  await new Promise((r, j) => { server.once('error', j); server.listen(0, '127.0.0.1', r); });
+  const listen = () => new Promise((r, j) => { server.once('error', j); server.listen(port, '127.0.0.1', () => { server.off('error', j); r(); }); });
+  // An address being handed over can take a moment to come free.
+  for (let tries = port ? 50 : 1; ; tries--) {
+    try { await listen(); break; } catch (e) { if (e.code !== 'EADDRINUSE' || tries <= 1) throw e; await new Promise(r => setTimeout(r, 50)); }
+  }
   return {
-    url: `http://127.0.0.1:${server.address().port}/?t=${token}`, done,
+    port: server.address().port, token, url: `http://127.0.0.1:${server.address().port}/?t=${token}`,
     close: () => new Promise(r => { server.close(r); server.closeIdleConnections(); setTimeout(() => server.closeAllConnections(), 300).unref(); }),
   };
+}
+
+/** Opens the review and waits for an answer. With `at`, it answers at the live page's address, which the tab goes on following. */
+export async function startReview(dir, at) {
+  boardData(dir); // fail early, before opening a page
+  writeReviewMarkdown(dir);
+  let finish, submitted = false, asked = 0;
+  const round = randomBytes(6).toString('hex'); // so an open tab can tell one review from the next
+  const done = new Promise(r => { finish = r; });
+  const answer = path => async (req, send) => {
+    if (submitted) return send(409, 'This review was already sent.');
+    let raw = '';
+    for await (const chunk of req) { raw += chunk; if (raw.length > 5e6) return send(413, 'Too much data'); }
+    let approval;
+    try {
+      const data = JSON.parse(raw);
+      if (submitted || data.base !== workflowHash(readState(dir, 'workflows').workflows) || data.run !== loadMemory(dir).run)
+        return send(409, 'The workflows changed. Reload it to review the current version.');
+      if (path === 'save') {
+        const savedAt = new Date().toISOString();
+        writeState(dir, 'review-draft', { base: data.base, run: data.run, savedAt, state: data.state });
+        return { savedAt };
+      }
+      approval = submit(dir, data);
+      submitted = true;
+    } catch (e) { return send(409, e.message); }
+    setImmediate(finish, approval);
+    return { status: approval.status };
+  };
+  const routes = {
+    'POST /submit': answer('submit'), 'POST /save': answer('save'),
+    ...(at ? { 'GET /pulse': () => { asked = Date.now(); return { live: null, round }; }, 'GET /live': () => ({ live: null, watching: Date.now() - asked < 5000 }) } : {}),
+  };
+  const data = () => ({ ...boardData(dir), ...(at ? { live: null, round, follow: true } : {}) });
+  const server = await serveBoard(dir, { ...(at ? { port: at.port, token: at.token } : {}), data, routes })
+    // The address may be taken. A new one still lets the person answer.
+    .catch(e => { if (!at) throw e; return serveBoard(dir, { data, routes }); });
+  return { url: server.url, done, close: server.close, sameAddress: !!at && server.port === at.port };
 }

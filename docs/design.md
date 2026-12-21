@@ -128,6 +128,24 @@ How it does that:
 - A gesture always ends on a tidy view: all workflows, one workflow, or one screen.
 - `test/collisions.mjs` finds overlaps and cut-off text. `test/board-layout.test.mjs` runs it.
 
+## The live page
+
+`uxmate live` starts a small background server and opens the board before there is anything on it.
+
+- It works out the stage from the files the audit writes. No agent has to report progress.
+- The page asks once a second whether anything changed, and takes in new data without reloading.
+  Screens that were already there keep their place.
+- It never looks blank or falsely busy. The app's first screen shows while the code is read, light passes over
+  the screens during stages with no pictures of their own, and after ten quiet minutes the motion
+  stops and the page says the agent may have stopped.
+- `uxmate review` takes over the same address, so the open tab becomes the review. Nothing can be judged
+  before that.
+- It listens on this computer only and needs the token in its link, like the review. `live.json` holds that
+  token, so only the current user can read it.
+- It does not open on a build server, in a remote session, or where there is no display. `uxmate auto` never
+  starts it.
+- It ends by itself when the audit is over or after 30 quiet minutes with nobody watching.
+
 ## Portability rules
 
 - `SKILL.md` uses only the open format's `name` and `description` fields.
@@ -148,8 +166,9 @@ How it does that:
   as Delete, Buy, Send, or Sign Out, and starts from a fresh install.
 - The web crawler only follows links and opens pages; it does not submit forms or
   press buttons. Destructive actions by testers require `allowDestructive`.
-- The person signs in themselves, in a window `uxmate login` opens. Only the resulting session is saved: in their home folder, readable
-  only by them, and without cookies for sites the app does not contact. It never goes in `.uxmate/`. Unattended runs use a test account from environment variables.
+- The person signs in themselves, in a window the live page opens. A background process holds the resulting session in memory, hands it to
+  `crawl` and `walk` on this computer, and ends with the audit. It is never written to a file, and cookies for sites the app does not
+  contact are dropped. Unattended runs use a test account from environment variables.
 - The approval gate is enforced in code: `uxmate assign` refuses to run unless the
   current `workflows.json` matches what was approved. Later edits void approval.
 - `uxmate auto` is the exception, for unattended runs. Each call says what the agent must do next, until the

@@ -1,31 +1,30 @@
-import { after, test } from 'node:test';
+import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { execFile, execFileSync } from 'node:child_process';
+import { execFile } from 'node:child_process';
 import { createServer } from 'node:http';
-import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { launchBrowser } from '../skills/uxmate/scripts/lib/drivers/web.mjs';
 import { crawl } from '../skills/uxmate/scripts/lib/crawl.mjs';
-import { forgetSession, login, readSession } from '../skills/uxmate/scripts/lib/session.mjs';
+import { beginAudit, serveLive, serving, takeOver } from '../skills/uxmate/scripts/lib/live.mjs';
+import { forgetSession, readSession, signInStatus } from '../skills/uxmate/scripts/lib/session.mjs';
+import { renewed, serveSignIn } from '../skills/uxmate/scripts/lib/signin.mjs';
 import { readState, writeState } from '../skills/uxmate/scripts/lib/state.mjs';
 import { walk } from '../skills/uxmate/scripts/lib/walk.mjs';
-import { flow, step, tempDir, tempProject } from './helpers.mjs';
+import { flow, step, tempProject } from './helpers.mjs';
 
-// Saved sign-ins go in the home folder, so give the tests one of their own.
-const realHome = process.env.HOME, home = tempDir();
-process.env.HOME = process.env.USERPROFILE = home;
 delete process.env.UXMATE_EMAIL; delete process.env.UXMATE_PASSWORD;
-after(() => { process.env.HOME = realHome; });
 const CLI = fileURLToPath(new URL('../skills/uxmate/scripts/uxmate.mjs', import.meta.url));
 const run = (dir, ...args) => new Promise(r => execFile(process.execPath, [CLI, ...args], { cwd: dir }, (e, out, err) => r({ code: e?.code ?? 0, out, err })));
-const savedFiles = () => { const f = join(home, '.uxmate', 'sessions'); return existsSync(f) ? readdirSync(f).map(n => join(f, n)) : []; };
+const until = async (what, ms = 20000) => { for (const end = Date.now() + ms; Date.now() < end; await sleep(50)) { const v = await what(); if (v) return v; } assert.fail(`never happened: ${what}`); };
 
 /**
  * An app that sends people to a sign-in site on another host, like a hosted single sign-on page.
  * Its token works once: every page replaces it and refuses the old one.
  */
-async function startApp(t, { sticks = true } = {}) {
+async function startApp(t, { sticks = true, open = false } = {}) {
   const live = new Set(), app = { opened: [], revoke: () => live.clear() };
   let n = 0;
   const issue = () => { const token = `token-${++n}`; live.add(token); return token; };
@@ -38,6 +37,7 @@ async function startApp(t, { sticks = true } = {}) {
   const port = await listen((q, r) => {
     const path = new URL(q.url, 'http://x').pathname, token = /token=([\w-]+)/.exec(q.headers.cookie ?? '')?.[1];
     if (path === '/callback') { r.writeHead(303, { location: '/home', ...(sticks ? { 'set-cookie': `token=${issue()}; Path=/; HttpOnly` } : {}) }); return r.end(); }
+    if (path === '/' && open) return html(r, '<title>Shop</title><h1>Anyone can see this</h1>');
     if (path === '/home' && !sticks && !app.shown) { app.shown = true; return html(r, '<title>Home</title><h1>Home</h1>'); }
     if (!live.delete(token)) { r.writeHead(302, { location: `http://auth.localhost:${authPort}/` }); return r.end(); }
     app.opened.push(path);
@@ -56,15 +56,23 @@ const person = act => async dir => {
 };
 const signsIn = person(async page => {
   await page.getByRole('link', { name: 'Verify' }).click();
-  await page.getByRole('button', { name: /signed in/ }).click();
 });
 
-test('signing in once through another site is enough to crawl and walk, with no variables set', async t => {
+/** Runs the process that holds the sign-in inside this one, so a test can stand in for the person. */
+async function holder(t, dir, options) {
+  const ended = serveSignIn(dir, options);
+  await until(() => signInStatus(dir));
+  t.after(async () => { await forgetSession(dir); await ended; });
+  return { ended, settled: () => until(async () => { const s = await signInStatus(dir); return s.state !== 'open' && s; }) };
+}
+const everything = dir => readdirSync(join(dir, '.uxmate'), { recursive: true, withFileTypes: true }).filter(f => f.isFile()).map(f => readFileSync(join(f.parentPath, f.name), 'latin1')).join('\n');
+
+test('signing in once through another site is enough to crawl and walk, and nothing is saved', async t => {
   const app = await startApp(t), dir = tempProject(app.url, { phones: ['iphone-se'], login: [{ type: 'fill', name: 'Email', value: '$UXMATE_EMAIL' }] });
   const config = readState(dir, 'config');
-  await assert.rejects(crawl(dir, config), /uxmate login/);
-  const { title } = await login(dir, config, { launch: signsIn });
-  assert.equal(title, 'Home');
+  await assert.rejects(crawl(dir, config), /needs to sign in first/);
+  const { ended, settled } = await holder(t, dir, { launch: signsIn });
+  assert.deepEqual((await settled()).state, 'done', 'the window closes by itself');
   const visits = app.authVisits;
 
   const x = await crawl(dir, config);
@@ -78,55 +86,104 @@ test('signing in once through another site is enough to crawl and walk, with no 
   assert.deepEqual([...w.steps, ...w.phone].map(s => s.ok), [true, true, true, true]);
   assert.equal(app.authVisits, visits, 'the sign-in site was never needed again');
 
-  await t.test('and is kept privately, outside the project, without the sign-in site\'s cookies', () => {
-    const [file] = savedFiles();
-    if (process.platform !== 'win32') assert.equal(statSync(file).mode & 0o777, 0o600);
-    const saved = readFileSync(file, 'utf8');
-    assert.match(saved, /token-/);
-    assert.doesNotMatch(saved, /provider/);
-    for (const f of readdirSync(join(dir, '.uxmate')).filter(f => f.endsWith('.json'))) assert.doesNotMatch(readFileSync(join(dir, '.uxmate', f), 'utf8'), /token-/);
+  await t.test('no file holds it, and the sign-in site\'s own cookies are not kept at all', async () => {
+    const { state } = await readSession(dir, config);
+    assert.deepEqual(state.cookies.map(c => c.name), ['token']);
+    assert.ok(!everything(dir).includes(state.cookies[0].value));
+    if (process.platform !== 'win32') assert.equal(statSync(join(dir, '.uxmate', 'signin.json')).mode & 0o777, 0o600);
   });
-  await t.test('and an expired sign-in says so', async () => {
+  await t.test('only this computer, with the token, can ask for it', async () => {
+    const { port } = readState(dir, 'signin');
+    for (const query of ['', '?t=wrong']) assert.equal((await fetch(`http://127.0.0.1:${port}/session${query}`)).status, 403);
+  });
+  await t.test('a workflow about signing in starts signed out', async () => {
+    writeState(dir, 'workflows', { workflows: [flow('w', { steps: [step('in', [], { action: { type: 'goto', url: '/login' } })] })] });
+    assert.match((await walk(dir, 'w', { screens: ['desktop'] })).steps[0].error, /auth\.localhost.*not an allowed host/);
+  });
+  await t.test('an expired sign-in is dropped, and says so', async () => {
     app.revoke();
-    await assert.rejects(crawl(dir, config), /asked to sign in again.*uxmate login/);
+    await assert.rejects(crawl(dir, config), /asked to sign in again/);
+    assert.deepEqual([await readSession(dir, config), (await signInStatus(dir)).problem], [null, 'Your app signed you out.']);
   });
-  await t.test('and logout forgets it', async () => {
-    assert.match((await run(dir, 'logout')).out, /Forgot/);
-    assert.equal(readSession(dir, config), undefined);
-    assert.match((await run(dir, 'logout')).out, /no saved/);
+  await t.test('a new audit wipes it and ends the process that held it', async () => {
+    await beginAudit(dir); await ended;
+    assert.equal(await signInStatus(dir), null);
+    assert.equal(existsSync(join(dir, '.uxmate', 'signin.json')), false);
   });
 });
 
-test('worktrees of one project share a sign-in, and other projects do not', async t => {
-  const app = await startApp(t), main = tempProject(app.url), config = readState(main, 'config');
-  const git = (...args) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.test', ...args], { cwd: main, stdio: 'pipe' });
-  git('init'); git('commit', '--allow-empty', '-m', 'x');
-  const tree = join(tempDir(), 'tree');
-  git('worktree', 'add', tree);
-  mkdirSync(join(tree, 'src'));
-  await login(main, config, { launch: signsIn });
-  assert.ok(readSession(tree, config));
-  assert.ok(readSession(join(tree, 'src'), config));
-  assert.equal(readSession(tempProject(app.url), config), undefined);
-  assert.equal(readSession(main, { ...config, baseUrl: 'http://localhost:1' }), undefined);
-  forgetSession(tree, config);
-  assert.equal(readSession(main, config), undefined);
+test('a sign-in that is not finished, or does not last, is explained', async t => {
+  const app = await startApp(t), settle = async (url, options) => { const dir = tempProject(url), h = await holder(t, dir, options); return h.settled(); };
+  const closes = person(async p => { await p.getByRole('link', { name: 'Verify' }).waitFor(); await p.close(); });
+  const forgetful = await startApp(t, { sticks: false });
+  const [late, closed, lost] = await Promise.all([
+    settle(app.url, { launch: person(async () => {}), wait: 1500 }), settle(app.url, { launch: closes }),
+    settle(forgetful.url, { launch: person(async p => { await p.getByRole('link', { name: 'Verify' }).click(); await p.getByRole('heading', { name: 'Home' }).waitFor(); await p.waitForTimeout(5000); await p.close(); }) }),
+  ]);
+  assert.match(late.problem, /Nobody finished/); assert.match(closed.problem, /window was closed/); assert.match(lost.problem, /asked again in a new window/);
 });
 
-test('a sign-in that is not finished, or does not last, is not saved', async t => {
-  const before = savedFiles().length;
-  const app = await startApp(t), dir = tempProject(app.url), config = readState(dir, 'config');
-  await assert.rejects(login(dir, config, { launch: person(async () => {}), timeout: 1500 }), /Nobody finished/);
-  await assert.rejects(login(dir, config, { launch: person(async p => { await p.getByRole('link', { name: 'Verify' }).waitFor(); await p.close(); }) }), /window was closed/);
-  const forgetful = await startApp(t, { sticks: false }), other = tempProject(forgetful.url);
-  await assert.rejects(login(other, readState(other, 'config'), { launch: signsIn }), /asked again in a new window/);
-  assert.equal(savedFiles().length, before);
+test('an app with a public first page waits until the person has signed in', async t => {
+  const app = await startApp(t, { open: true }), dir = tempProject(app.url);
+  let page; await holder(t, dir, { launch: person(async p => { page = p; }) });
+  await until(() => page?.url().startsWith(app.url)); await sleep(2500);
+  assert.equal((await signInStatus(dir)).state, 'open');
+  await page.goto(`${app.url}/home`); await page.getByRole('link', { name: 'Verify' }).click();
+  await until(async () => (await signInStatus(dir)).state === 'done');
 });
 
-test('a workflow about signing in starts signed out', async t => {
-  const app = await startApp(t), dir = tempProject(app.url, { phone: false });
-  await login(dir, readState(dir, 'config'), { launch: signsIn });
-  writeState(dir, 'workflows', { workflows: [flow('w', { steps: [step('in', [], { action: { type: 'goto', url: '/login' } })] })] });
-  const [s] = (await walk(dir, 'w')).steps;
-  assert.match(s.error, /auth\.localhost.*not an allowed host/);
+test('it ends by itself when nothing uses it and no page is open', async t => {
+  const app = await startApp(t), dir = tempProject(app.url), { ended } = await holder(t, dir, { launch: signsIn, idle: 300 });
+  await Promise.race([ended, sleep(20000).then(() => assert.fail('still holding the sign-in'))]);
+});
+
+test('renewing replaces what was there at sign-in, and keeps out what a walk added', () => {
+  const at = (local, db) => [{ origin: 'http://a.test', localStorage: local, indexedDB: db }];
+  const session = { id: '1', uses: 0, kept: ['a.test'], state: { cookies: [], origins: at([{ name: 'token', value: 'old' }], ['old']) } };
+  const now = { cookies: [{ name: 's', domain: 'a.test' }, { name: 'x', domain: 'other.test' }], origins: at([{ name: 'token', value: 'new' }, { name: 'draft', value: 'hi' }], ['new']) };
+  assert.deepEqual(renewed(session, now).state, { cookies: [now.cookies[0]], origins: at([{ name: 'token', value: 'new' }], ['new']) });
+});
+
+test('being sent to a sign-in page inside a hash-routed app is noticed', async t => {
+  const server = createServer((q, r) => { r.setHeader('content-type', 'text/html'); r.end('<link rel="icon" href="data:,"><h1></h1><script>const go=()=>{if(location.hash==="#/private")location.hash="#/enter";document.querySelector("h1").innerHTML=location.hash==="#/enter"?"<input type=password>":"Home"};onhashchange=go;go()</script>'); });
+  await new Promise(r => server.listen(0, '127.0.0.1', r)); t.after(() => { server.close(); server.closeAllConnections(); });
+  const dir = tempProject(`http://127.0.0.1:${server.address().port}`);
+  const { settled } = await holder(t, dir, { launch: person(async p => { await p.getByRole('heading', { name: 'Home' }).waitFor(); await p.evaluate(() => { location.hash = '#/enter'; }); await p.waitForTimeout(600); await p.evaluate(() => { location.hash = '#/home'; }); }) });
+  assert.equal((await settled()).state, 'done');
+  const x = await crawl(dir, { ...readState(dir, 'config'), phone: false }, { seeds: ['/#/private'] });
+  assert.match(x.skipped[0].reason, /asked to sign in again/);
+});
+
+test('the live page asks for the sign-in, holds the crawl until it is there, and shows the app from inside', async t => {
+  const app = await startApp(t), dir = tempProject(app.url, { phones: ['iphone-se'] });
+  await beginAudit(dir);
+  const ended = serveLive(dir), up = await until(() => serving(dir));
+  t.after(async () => { await takeOver(dir); await ended; });
+  const browser = await launchBrowser(dir); t.after(() => browser.close());
+  const page = await browser.newPage({ reducedMotion: 'reduce' });
+  await page.goto(`http://127.0.0.1:${up.port}/?t=${up.token}`);
+  await page.getByRole('button', { name: 'Sign in', exact: true }).waitFor();
+  // The first window is closed again without signing in. The page says so, and offers another.
+  let tries = 0; const opens = (...a) => (tries++ ? signsIn : person(async p => { await p.getByRole('link', { name: 'Verify' }).waitFor(); await p.close(); }))(...a);
+  await holder(t, dir, { launch: opens });
+  await page.locator('#dock').getByText('The window was closed').waitFor();
+  const crawled = run(dir, 'crawl');
+  await sleep(1500);
+  assert.equal(existsSync(join(dir, '.uxmate', 'exploration.json')), false);
+  await page.getByRole('button', { name: 'Try again' }).click();
+  await page.locator('#dock').getByText('Finish signing in').waitFor();
+  const r = await crawled;
+  assert.equal(r.code, 0, r.err); assert.match(r.out, /Waiting for the person.*Opened 3 pages/s);
+  await page.locator('#dock').getByText('You are signed in').waitFor();
+});
+
+test('choosing to continue signed out lets the audit go on', async t => {
+  const app = await startApp(t, { open: true }), dir = tempProject(app.url, { baseUrl: `${app.url}/home`, phone: false });
+  await beginAudit(dir);
+  const ended = serveLive(dir), up = await until(() => serving(dir)), at = path => `http://127.0.0.1:${up.port}/${path}?t=${up.token}`;
+  t.after(async () => { await takeOver(dir); await ended; });
+  const state = async () => (await (await fetch(at('live'))).json()).live.signIn.state;
+  await until(async () => await state() === 'needed');
+  await fetch(at('skip'), { method: 'POST' });
+  assert.equal(await state(), 'skipped');
 });
