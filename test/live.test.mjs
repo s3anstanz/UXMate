@@ -135,7 +135,7 @@ test('a file caught halfway through being written changes nothing on the page', 
 });
 
 test('the same tab becomes the review, answers it, and goes back to following the audit', async t => {
-  const dir = await project(); let server = await live(t, dir);
+  const dir = await project(), server = await live(t, dir);
   writeState(dir, 'workflows', { workflows: [recorded('a')] });
   const { page, errors, loads } = await watch(t, server.url);
   await page.locator('#labels .place').getByText('Flow a').waitFor();
@@ -152,6 +152,28 @@ test('the same tab becomes the review, answers it, and goes back to following th
   assert.match(out.join(''), /Too many screens/);
   await page.locator('#dock').getByText('Working on your feedback').waitFor();
   assert.equal(loads(), 1); assert.deepEqual(errors, []);
+});
+
+test('undo in a second review never brings back an answer from the first', async t => {
+  const dir = await project(), server = await live(t, dir);
+  writeState(dir, 'workflows', { workflows: [recorded('a')] });
+  const { page, errors } = await watch(t, server.url);
+  const review = () => { const child = spawn(process.execPath, [CLI, 'review', '--no-open', '--dir', dir]); t.after(() => child.kill()); return new Promise(r => child.once('exit', r)); };
+  const first = review();
+  await page.getByRole('button', { name: /Review first/ }).click();
+  await page.getByRole('button', { name: 'Flag friction', exact: true }).click();
+  await page.getByLabel(/What bothers you/).fill('Too long');
+  await page.getByRole('button', { name: 'Review scope' }).click();
+  await page.getByRole('button', { name: 'Send feedback to agent' }).click();
+  await first;
+  writeState(dir, 'workflows', { workflows: [recorded('b')] });
+  await page.locator('#labels .place').getByText('Flow b').waitFor();
+  review();
+  await page.getByRole('button', { name: /Review first/ }).waitFor();
+  await page.keyboard.press('z');
+  await sleep(300);
+  assert.deepEqual(errors, []);
+  await page.locator('#dock').getByText('0 of 1 reviewed').waitFor();
 });
 
 test('a finished audit offers the report', async t => {

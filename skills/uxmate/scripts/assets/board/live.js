@@ -16,6 +16,7 @@ async function take(data) {
   }));
   for (const k of Object.keys(B)) delete B[k];
   Object.assign(B, data);
+  past.length = 0; // answers already sent cannot be undone
   readSizes(); readMap(); recall(); refresh();
   if (!hasPhone) device = 'desktop'; if (!PHONES.some(p => p.id === model)) model = PHONES[0]?.id; root.dataset.device = device;
   await Promise.all(sources().map(loadPic)); findUsual(); findChanges();
