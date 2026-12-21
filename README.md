@@ -40,11 +40,13 @@ Start with **Overview** or **All screens**. Open a workflow to confirm its steps
 
 ## Read your results
 
-Open `.uxmate/report.html` after running `uxmate report`. Start with incomplete checks, then filter findings by type or device. Select a finding to inspect the steps, expected and observed behavior, and screenshot evidence. Keyboard users can tab through the findings and dismiss dialogs with Escape.
+Open `.uxmate/report.html` after running `uxmate report`. **Workflows** is the whole board: every journey, screen and rough spot, on desktop and phones. **Findings** lists the test results. In Findings, start with incomplete checks, then filter findings by type or device. Select a finding to inspect the steps, expected and observed behavior, and screenshot evidence. Keyboard users can tab through the findings and dismiss dialogs with Escape.
 
 Use **Copy fix request** to prepare a prompt for your assistant. **Recheck issue** prepares instructions for a saved bug. Neither action runs code. After `uxmate finish`, open the numbered report under `.uxmate/runs/` for the saved issue IDs. The Markdown report is still available.
 
-The HTML works offline and contains the referenced local screenshots. Review sensitive content before sharing a report or pasting a draft.
+Click a screenshot to open it at window size, then zoom in if you need to. Phone screenshots appear in a phone of the right shape, with the model and screen size.
+
+The HTML works offline and contains every screenshot, so it can be large. Review sensitive content before sharing a report or pasting a draft.
 
 ## Follow up on one bug
 
@@ -89,6 +91,18 @@ If your app needs signing in, use a test account. Set its details in the termina
 
 Records a walk creates get their own names, and can be removed afterwards if you allow it.
 
+### Hand the whole audit to an agent
+
+To get a finished report without answering questions along the way, send your agent this:
+
+> Use UXMate to audit this app start to finish without me. You may test it.
+
+The second sentence matters: it gives permission to test. The agent maps the app, records the workflows, runs two checks on each of the five most important ones, and sends you one report file with the workflow board and the bugs in it. If it needs a test login or a browser, it asks once at the start.
+
+The same words work when one agent hands the job to another, such as a bot asking Cursor. Have it pass on your request word for word.
+
+Your verdicts stay yours. Nothing is marked right or wrong for you. Judge the workflows in the report's **Workflows** view, then use **Copy for chat** to send your review back to the agent. If the agent runs on your computer, you can also say "open the UXMate board". An agent working alone lists its bugs as unconfirmed, because a second agent has to reproduce them. This works for web apps only; iPhone apps still need your approval along the way.
+
 ### iPhone apps
 
 UXMate can explore and record workflows in a native iPhone app running in the simulator. You need a Mac with Xcode and an iOS simulator runtime. Ask your assistant to "Use UXMate to set up iOS testing for this app." It runs `uxmate setup-ios` to check your Mac and create a dedicated simulator, so your own simulators are left alone. The pinned Appium tools are then installed once, with `npm ci` in the skill's `ios-tools` folder.
@@ -116,7 +130,7 @@ Your own assistant does the thinking, so the quality and cost depend on the mode
 
 - Only apps on your own computer are opened by default. You have to name any other test site.
 - Risky actions such as Delete are refused unless you allow them.
-- Approval is checked in code. If the workflows change after you approve, you are asked again.
+- Nothing is tested until you approve it on the board, or say in your request that the agent may test. Approval is checked in code. If the workflows change after you approve, you are asked again.
 - It proposes improvements but never changes your app.
 - Passwords come from environment variables and are not saved.
 

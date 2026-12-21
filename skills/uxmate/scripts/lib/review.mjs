@@ -8,6 +8,7 @@ import { shapeOf } from './crawl.mjs';
 import { PHONE, phonesFor } from './drivers/web.mjs';
 import { compareFlows } from './compare.mjs';
 import { carriedDecisions, loadMemory, remember } from './memory.mjs';
+import { screenshot } from './results.mjs';
 import { hasState, readState, stateDir, workflowHash, writeState } from './state.mjs';
 
 export { workflowHash };
@@ -137,6 +138,19 @@ export function submit(dir, { action, decisions = {}, edits = {}, added = [], fi
   return approval;
 }
 
+/**
+ * Opens a small first round of tests when the person asked for a whole audit without them.
+ * It is permission to test, not a verdict: only decisions the person already made are kept.
+ */
+export function approveFirstRound(dir) {
+  if (readState(dir, 'config').platform === 'ios') throw new Error('A first round works for web apps only. Run "uxmate review" for an iOS app.');
+  if (hasState(dir, 'approval') && readState(dir, 'approval').status !== 'approved') throw new Error('The reviewer asked for changes. Address them, then run "uxmate review" again.');
+  const { workflows } = readState(dir, 'workflows');
+  const approval = { status: 'approved', firstRound: true, hash: workflowHash(workflows), notes: '', decisions: carriedDecisions(dir) };
+  writeState(dir, 'approval', approval);
+  return approval;
+}
+
 /** The flagged problems the person added to fixes. Ones that no longer exist are dropped. */
 function findFixes(workflows, fixes) {
   const out = [];
@@ -235,6 +249,26 @@ function boardPage() {
   const read = name => readFileSync(new URL(`../assets/board/${name}`, import.meta.url), 'utf8');
   const shared = `${editSteps}\n${fixRequest}\n${isTested.toString().replace(/^/, 'const isTested = ')};\n${isSettled.toString().replace(/^/, 'const isSettled = ')};`;
   return read('index.html').replace(/\/\* @include (\S+) \*\//g, (_, name) => name === 'shared' ? shared : read(name));
+}
+
+/**
+ * The board as one page that works without the server, for the report. Its pictures are inside it,
+ * and answers leave by "Copy for chat", because nothing is waiting to receive them.
+ */
+export function boardCopy(dir) {
+  const data = boardData(dir), shots = {};
+  const collect = v => {
+    if (!v || typeof v !== 'object') return;
+    if (typeof v.screenshot === 'string' && !(v.screenshot in shots)) {
+      const url = screenshot(stateDir(dir), v.screenshot);
+      if (url) shots[v.screenshot] = url;
+    }
+    Object.values(v).forEach(collect);
+  };
+  collect(data);
+  // App text is never executable here: "<" is escaped, so it cannot end the script element.
+  const json = JSON.stringify({ data, shots }).replaceAll('<', '\\u003c');
+  return boardPage().replace('<script type="module">', () => `<script type="application/json" id="copy">${json}</script>\n<script type="module">`);
 }
 
 export async function startReview(dir) {

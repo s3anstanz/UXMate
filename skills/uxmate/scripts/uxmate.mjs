@@ -9,7 +9,7 @@ import { launchBrowser, phonesFor } from './lib/drivers/web.mjs';
 import { finish } from './lib/finish.mjs';
 import { carriedDecisions, describeMemory, ignoreIssue } from './lib/memory.mjs';
 import { report } from './lib/report.mjs';
-import { agreements, startReview, submit, walkedUrls } from './lib/review.mjs';
+import { agreements, approveFirstRound, startReview, submit, walkedUrls } from './lib/review.mjs';
 import { checkIos, fixNext, runProgram } from './lib/setup-ios.mjs';
 import { hasState, initProject, readState, writeState } from './lib/state.mjs';
 import { UNIQUE, walk } from './lib/walk.mjs';
@@ -31,6 +31,7 @@ const HELP = `UXMate
   uxmate decide <workflow> <verdict>     Record a decision given in chat: right, bad_ux, not_real
        [--comment] [--proposal accept|retry|keep_current] [--test-current]
   uxmate approve                         Approve after every workflow is settled
+  uxmate approve --first-round           Test the top workflows first, when the person asked for that
   uxmate assign                          Hand out test work for approved workflows
   uxmate handoff <issue>                 Print a fix request for an open bug without editing
   uxmate recheck <issue>                 Assign one approved bug recheck (partial coverage)
@@ -48,7 +49,7 @@ const { values: opt, positionals: [command = 'help', ...args] } = parseArgs({
     dir: { type: 'string' }, url: { type: 'string' }, seed: { type: 'string', multiple: true }, reason: { type: 'string' }, all: { type: 'boolean' }, only: { type: 'string' },
     'no-open': { type: 'boolean' }, comment: { type: 'string' }, proposal: { type: 'string' }, 'test-current': { type: 'boolean' }, help: { type: 'boolean' },
     ios: {type:'boolean'}, app: {type:'string'}, bundle: {type:'string'}, 'approve-actions': {type:'boolean'},
-    fix: { type: 'boolean' }, yes: { type: 'boolean' },
+    fix: { type: 'boolean' }, yes: { type: 'boolean' }, 'first-round': { type: 'boolean' },
   },
 });
 const dir = resolve(opt.dir ?? '.');
@@ -179,6 +180,10 @@ const commands = {
     say(`Recorded ${verdict} for ${id}`);
   },
   approve() {
+    if (opt['first-round']) {
+      approveFirstRound(dir);
+      return say('First round open. No verdicts were recorded. Run "uxmate assign" next.');
+    }
     submit(dir, { action: 'approve', decisions: carriedDecisions(dir) });
     say('Approved. Run "uxmate assign" next.');
   },

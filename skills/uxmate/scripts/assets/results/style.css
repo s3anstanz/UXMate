@@ -878,3 +878,133 @@ textarea {
     backdrop-filter: none;
   }
 }
+
+/* The workflow board fills the window under the header. */
+.views {
+  display: flex;
+  gap: 4px;
+  margin-left: 12px;
+}
+.views button[aria-pressed='true'] {
+  font-weight: 600;
+  background: color-mix(in srgb, currentColor 14%, transparent);
+}
+body.on-board {
+  display: flex;
+  flex-direction: column;
+  height: 100dvh;
+  overflow: hidden;
+}
+#board {
+  flex: 1;
+  width: 100%;
+  min-height: 0;
+  border: 0;
+}
+
+.views button {
+  white-space: nowrap;
+}
+figcaption b {
+  display: block;
+  color: var(--ink);
+}
+figcaption b:empty {
+  display: none;
+}
+.shot {
+  display: contents;
+}
+.shot.phone {
+  display: block;
+  position: relative;
+  box-sizing: content-box;
+  height: 340px;
+  max-width: 100%;
+  overflow: hidden;
+  background: #fff;
+  border: 5px solid #1c1c1e;
+  border-radius: 26px;
+}
+.shot.phone img {
+  position: absolute;
+  left: 0;
+  width: 100%;
+  max-height: none;
+  border-radius: 0;
+}
+dialog.picture {
+  width: 96vw;
+  max-width: none;
+  height: 94dvh;
+  max-height: none;
+  padding: 16px 20px;
+}
+dialog.picture[open] {
+  display: flex;
+  flex-direction: column;
+}
+dialog.picture #heading {
+  font-size: 17px;
+}
+dialog.picture #content {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+dialog.picture p {
+  margin: 4px 0;
+  overflow-wrap: anywhere;
+}
+.zoom-area {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  margin-top: 8px;
+  overflow: auto;
+}
+.zoom-area img {
+  width: auto;
+  max-width: 100%;
+  max-height: 100%;
+  margin: auto;
+  cursor: zoom-in;
+}
+.zoom-area .shot.phone {
+  height: calc(100% - 10px);
+  margin: 0 auto;
+}
+.zoom-area .shot.phone img {
+  width: 100%;
+  max-height: none;
+  margin: 0;
+}
+.zoom-area.zoomed img {
+  cursor: zoom-out;
+}
+.zoom-area.zoomed > .shot:not(.phone) img {
+  flex: none;
+  width: 180%;
+  max-width: none;
+  max-height: none;
+}
+.zoom-area.zoomed .shot.phone {
+  flex: none;
+  max-width: none;
+  height: 200%;
+}
+@media (max-width: 600px) {
+  .views {
+    margin-left: 0;
+  }
+  nav .sep,
+  nav small {
+    display: none;
+  }
+}
+@media (max-width: 420px) {
+  nav strong {
+    display: none;
+  }
+}

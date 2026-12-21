@@ -100,9 +100,12 @@ async function persist(id) {
     delete state.drafts[key];
   }
   try {
-    const res = await fetch(link('save'), { method: 'POST', body: JSON.stringify({ base: B.base, run: B.run, state }) });
-    if (!res.ok) throw new Error(await res.text());
-    savedAt = (await res.json()).savedAt;
+    if (COPY) savedAt = new Date().toISOString();
+    else {
+      const res = await fetch(link('save'), { method: 'POST', body: JSON.stringify({ base: B.base, run: B.run, state }) });
+      if (!res.ok) throw new Error(await res.text());
+      savedAt = (await res.json()).savedAt;
+    }
     for (const [key, value] of Object.entries(state.comments)) {
       X.comments[key] = value;
       if (D[key]) D[key].comment = value;
@@ -192,11 +195,12 @@ function reviewScope(message) {
   const pending = openCall(), count = runs();
   show('Review test scope', 'sheet scope',
     h('p', { class: 'soft', role: 'status' }, message || (savedAt ? 'Last saved locally at ' + stamp(savedAt) : 'Review your decisions before sending.')),
-    h('p', {}, 'Save a local draft or send all feedback to the waiting agent. Sending includes unsaved comments and leaves tests unapproved.'),
+    h('p', {}, COPY ? 'This board came with a report, so no agent is waiting. Copy your review and paste it into the chat with your agent.'
+      : 'Save a local draft or send all feedback to the waiting agent. Sending includes unsaved comments and leaves tests unapproved.'),
     h('div', { class: 'opts' }, h('button', { class: 'btn', onclick: () => persist() }, 'Save review'), copyButton(),
-      h('button', { class: 'btn send', disabled: !touched(), onclick: () => finish('feedback') }, 'Send feedback to agent')),
+      COPY ? null : h('button', { class: 'btn send', disabled: !touched(), onclick: () => finish('feedback') }, 'Send feedback to agent')),
     X.fixes.length ? h('section', { class: 'fixes' }, h('h3', {}, `Fixes for your agent (${X.fixes.length})`),
-      h('p', { class: 'soft' }, 'Sending or approving hands each one to your agent as its own fix request, in .uxmate/fixes.md.'),
+      h('p', { class: 'soft' }, COPY ? 'Copy for chat includes these. Agent notes has the full request for each one.' : 'Sending or approving hands each one to your agent as its own fix request, in .uxmate/fixes.md.'),
       h('ul', {}, X.fixes.map(x => h('li', {}, h('span', {}, x.problem, h('small', {}, ` · ${byId.get(x.workflowId)?.title ?? x.workflowId}`)),
         h('button', { class: 'walk', onclick: () => openAgentNotes(x) }, 'Agent notes'),
         h('button', { class: 'btn', 'aria-label': `Remove ${x.problem} from fixes`, onclick: () => toggleFix(x.workflowId, x.stepId, x.problem) }, 'Remove'))))) : null,
@@ -207,7 +211,7 @@ function reviewScope(message) {
     h('h3', {}, plural(count, 'check') + ' selected'),
     h('p', {}, 'Includes user, happy path, edge, accessibility and device checks for selected flows, plus relevant bug and improvement rechecks.'),
     h('p', {}, 'Testing can change test data. It does not authorize source edits.'),
-    pending ? h('p', { class: 'soft' }, 'Resolve pending decisions or send feedback for revision before testing.') :
+    COPY ? null : pending ? h('p', { class: 'soft' }, 'Resolve pending decisions or send feedback for revision before testing.') :
       WF.length ? h('button', { class: 'btn go', onclick: () => finish('approve') }, count ? 'Approve and run ' + plural(count, 'check') : 'Finalize without testing') : h('p', {}, 'No checks selected.'));
 }
 

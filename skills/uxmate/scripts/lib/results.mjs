@@ -1,13 +1,14 @@
 import { lstatSync, readFileSync, writeFileSync } from 'node:fs';
 import { basename, join, resolve } from 'node:path';
+import { PHONES } from './drivers/web.mjs';
 import { stateDir } from './state.mjs';
 
 const asset = (name) => readFileSync(new URL('../assets/results/' + name, import.meta.url), 'utf8');
 
 // Snapshot only explicit local screenshot references. The archived HTML must
 // survive a new walk replacing the working shots directory.
-function screenshot(root, path) {
-  if (!/^shots\/(?:[\w-]+\/)*[\w.-]+\.png$/.test(path)) return;
+export function screenshot(root, path) {
+  if (!/^(?:baseline\/)?shots\/(?:[\w-]+\/)*[\w.-]+\.png$/.test(path)) return;
   try {
     let file = root;
     for (const part of path.split('/')) {
@@ -25,7 +26,7 @@ function screenshot(root, path) {
 
 export function writeResults(
   dir,
-  { run, target, assignments, issueIds, unconfirmed, findings, sections, lists, untested, nameOf },
+  { run, scope, assignments, issueIds, unconfirmed, findings, sections, lists, untested, nameOf, board, openOn },
 ) {
   const root = stateDir(dir),
     images = Object.create(null);
@@ -69,7 +70,7 @@ export function writeResults(
   const paths = Object.keys(images).filter(path => images[path]);
   const gallery = paths.map(path => `<img alt="" src="${images[path]}">`).join('');
   const data = {
-    scope: target ? `Partial coverage: ${target} only.` : '',
+    scope,
     project: basename(resolve(dir)),
     run,
     total: assignments.length,
@@ -78,6 +79,8 @@ export function writeResults(
     lists,
     untested,
     imagePaths: paths,
+    openOn,
+    phones: PHONES,
   };
   // No raw app text belongs in executable markup, even in a local report.
   const json = JSON.stringify(data).replaceAll('<', '\\u003c');
@@ -85,6 +88,7 @@ export function writeResults(
     .replace('<!--SCREENSHOTS-->', () => gallery)
     .replace('/*STYLE*/', () => asset('style.css'))
     .replace('/*SCRIPT*/', () => asset('app.js'))
-    .replace('/*DATA*/', () => json);
+    .replace('/*DATA*/', () => json)
+    .replace('/*BOARD*/', () => JSON.stringify(board ?? null).replaceAll('<', '\\u003c'));
   writeFileSync(join(root, 'report.html'), html);
 }

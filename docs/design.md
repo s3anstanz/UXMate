@@ -113,6 +113,8 @@ and Apple's license are always left to the person, with the exact step to take.
 - **Desktop and Phone** - a switch for the whole board. The same workflows, recorded again in a
   phone-size window. Problems that only one size has appear only there, and the switch says how
   many are on the phone. Native iOS apps get workflows of their own, not this switch.
+- **In the report** - `report.html` carries a copy of the board that needs no server, so a person who was
+  not there for the run still sees every journey. Answers leave it by "Copy for chat".
 - **Why** - who it is for, the evidence, and where the researchers disagreed.
 - **All screens** - a grid of every screen, where each was reached from, and what was
   not reached.
@@ -149,6 +151,8 @@ How it does that:
 - Credentials come from environment variables and are never written to state.
 - The approval gate is enforced in code: `uxmate assign` refuses to run unless the
   current `workflows.json` matches what was approved. Later edits void approval.
+- A person can allow a small first round in their request (`uxmate approve --first-round`): two checks
+  on each of the top five workflows. It is permission to test, so it records no verdicts.
 - The number of agents is shown before approval.
 - `uxmate walk` refuses risky actions unless `allowDestructive` is set.
 - Simulated-user findings are labeled as simulated.

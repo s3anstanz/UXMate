@@ -2,6 +2,8 @@ import { hasState, listState, readState, workflowHash, writeState } from './stat
 import { loadMemory } from './memory.mjs';
 import { isTested, LENSES } from './review.mjs';
 
+const FIRST_ROUND = { workflows: 5, lenses: ['happy', 'edge'] };
+
 /** Hands out test work, but only for the exact workflows a person approved. */
 export function assign(dir, target) {
   const { workflows } = readState(dir, 'workflows');
@@ -9,10 +11,14 @@ export function assign(dir, target) {
   const approval = readState(dir, 'approval');
   if (approval.status !== 'approved') throw new Error('The reviewer asked for changes. Address them, then run "uxmate review" again.');
   if (approval.hash !== workflowHash(workflows)) throw new Error('The workflows changed since they were approved. Run "uxmate review" again.');
-  const tested = workflows.filter(w => isTested(approval.decisions[w.id]));
+  if (target && approval.firstRound) throw new Error('A recheck needs a workflow the person has reviewed. Run "uxmate review".');
+  // A first round may test workflows nobody has judged yet, but never ones the person turned down.
+  const allowed = workflows.filter(w => isTested(approval.decisions[w.id]) || (approval.firstRound && !approval.decisions[w.id]));
+  const tested = approval.firstRound ? allowed.sort((a, b) => b.score - a.score).slice(0, FIRST_ROUND.workflows) : allowed;
+  const lenses = approval.firstRound ? FIRST_ROUND.lenses : LENSES;
   const memory = loadMemory(dir);
   const assignments = [
-    ...tested.flatMap(w => LENSES.map(lens => ({ id: `${w.id}--${lens}`, workflowId: w.id, lens }))),
+    ...tested.flatMap(w => lenses.map(lens => ({ id: `${w.id}--${lens}`, workflowId: w.id, lens }))),
     ...memory.issues.filter(i => i.kind === 'bug' && i.status === 'open' && tested.some(w => w.id === i.workflowId))
       .map(i => ({ id: `${i.id}--recheck`, workflowId: i.workflowId, lens: 'recheck', issueId: i.id })),
     // Nobody can have built an improvement in the run that accepted it.

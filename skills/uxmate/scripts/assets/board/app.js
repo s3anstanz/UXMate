@@ -135,7 +135,7 @@ const runs = () => WF.reduce((n, w) => n + checks(w), 0);
 const touched = () => WF.some(w => comment(w.id) || accurate(w.id)) || X.fixes.length || Object.keys(D).length || Object.keys(X.edits).length || X.added.length;
 let sending = false;
 async function finish(kind) {
-  if (saving || sending || at.done) return;
+  if (COPY || saving || sending || at.done) return;
   if (kind === 'approve' && (openCall() || !WF.length)) { const t = todo(null) ?? openCall(); dialog.close(); return t && visit(t.id); }
   if (kind === 'feedback' && !touched()) { say('Add feedback first.'); return; }
   sending = true; at.problem = '';
@@ -203,7 +203,7 @@ function progress(home) {
   return h('div', { class: 'side' },
     at.problem ? h('p', { class: 'problem', role: 'alert' }, at.problem) :
       h('p', { class: 'count' }, `${WF.length-left.length} of ${WF.length} reviewed`, h('span', { class: 'meter', 'aria-hidden': 'true' }, h('span', { style: `width:${WF.length ? (WF.length - left.length) / WF.length * 100 : 0}%` }))),
-    h('div', { class: 'acts' }, h('button', { class: 'btn', onclick: () => persist() }, 'Save review'),
+    h('div', { class: 'acts' }, COPY ? copyButton() : h('button', { class: 'btn', onclick: () => persist() }, 'Save review'),
       h('button', { class: 'btn', 'aria-label': X.fixes.length ? `Review scope, ${plural(X.fixes.length, 'fix', 'fixes')}` : null, onclick: () => reviewScope() }, 'Review scope', X.fixes.length ? h('b', { class: 'fix-count', 'aria-hidden': 'true' }, X.fixes.length) : null)));
 }
 const space = () => { if (race) return race.toggle(); if (at.walking) return pause(); if (at.wf) play(at.wf); };

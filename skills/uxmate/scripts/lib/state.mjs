@@ -105,7 +105,7 @@ const schemas = {
   }) }),
   approval: obj({
     status: one('approved', 'changes_requested'), hash: text, notes: str,
-    decisions: map(decision),
+    decisions: map(decision), 'firstRound?': bool,
   }),
   assignments: obj({ 'target?': id, assignments: list(obj({ id, workflowId: id, lens: one('ux', 'happy', 'edge', 'accessibility', 'device', 'recheck', 'verify'), 'issueId?': id })) }),
   findings: obj({
