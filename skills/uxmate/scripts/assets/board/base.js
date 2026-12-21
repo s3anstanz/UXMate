@@ -42,15 +42,24 @@ const X = { decisions: B.decisions ?? {}, edits: {}, added: [], drafts: {}, accu
 try { Object.assign(X, JSON.parse(localStorage.getItem(store)) ?? {}); } catch {}
 const D = X.decisions, drafts = X.drafts;
 const save = () => { try { localStorage.setItem(store, JSON.stringify(X)); } catch {} };
-// Desktop or phone: which size of screen the whole board is showing.
+// Desktop or phone: which size of screen the whole board is showing. On a phone, "model" says which phone.
 const hasPhone = B.workflows.some(w => w.steps.some(s => s.phone)) || !!B.map?.nodes.some(n => n.phone);
-let device = 'desktop'; try { if (hasPhone && localStorage.getItem('uxmate-device') === 'phone') device = 'phone'; } catch {}
+// The main phone always; other phones only once a walk or crawl has recorded them.
+const PHONES = (B.phones?.length ? B.phones : [B.phone]).filter((p, i) => !i || B.workflows.some(w => w.steps.some(s => s.otherPhones?.[p.id])) || !!B.map?.nodes.some(n => n.otherPhones?.[p.id]));
+let device = 'desktop', model = PHONES[0]?.id;
+try { if (hasPhone && localStorage.getItem('uxmate-device') === 'phone') device = 'phone'; const m = localStorage.getItem('uxmate-phone'); if (PHONES.some(p => p.id === m)) model = m; } catch {}
 root.dataset.device = device;
+const phoneNow = () => PHONES.find(p => p.id === model) ?? B.phone;
+/** What one phone recorded for a step or page: the main phone's is "phone", the others' are in "otherPhones". */
+const onPhone = (s, id = model) => id === PHONES[0]?.id ? s.phone : s.otherPhones?.[id];
+/** The phones a step's page runs off the side of. */
+const tooWideOn = s => PHONES.filter(p => onPhone(s, p.id)?.wide);
 /** A step as it looks at the current size. Problems that only the other size has are left out. */
 function seen(s) {
   if (!hasPhone) return s;
   const friction = s.friction.filter(f => !f.only || f.only === device); if (device === 'desktop') return { ...s, friction };
-  return { ...s, screenshot: s.phone?.screenshot, url: s.phone?.url, ms: s.phone?.ms, missed: s.phone ? s.phone.missed : 'No phone screenshot yet', wide: s.phone?.wide, checked: s.phone?.checked, friction: friction.map(f => ({ ...f, box: f.phoneBox })), ...(s.action ? { action: { ...s.action, box: s.action.phoneBox } } : {}) };
+  const p = onPhone(s), main = model === PHONES[0]?.id, box = (f, i) => main ? f.phoneBox : p?.boxes?.[i] ?? undefined;
+  return { ...s, screenshot: p?.screenshot, url: p?.url, ms: p?.ms, missed: p ? p.missed : `No ${PHONES.length > 1 ? phoneNow().name : 'phone'} screenshot yet`, wide: p?.wide, checked: p?.checked, friction: friction.map(f => ({ ...f, box: box(f, s.friction.indexOf(f)) })), ...(s.action ? { action: { ...s.action, box: main ? s.action.phoneBox : p?.actionBox } } : {}) };
 }
 const onlyThere = list => list.reduce((n, w) => n + phoneSteps(w).length, 0);
 const WF = [], byId = new Map();
@@ -76,7 +85,7 @@ const pages = B.map?.nodes ?? [], cover = { reached: [], blocked: [], unreached:
 const ends = pages.map(n => /( [·|–—-] [^·|–—]+)$/.exec(n.title)?.[1]).filter(Boolean);
 const tail = ends.length > 1 && new Set(ends).size === 1 ? ends[0] : '';
 const pageTitle = n => tail && n.title.endsWith(tail) ? n.title.slice(0, -tail.length) : n.title;
-const pageShot = n => device === 'phone' ? n.phone?.screenshot : n.screenshot;
+const pageShot = n => device === 'phone' ? onPhone(n)?.screenshot : n.screenshot;
 
 // --- pictures, with smaller copies so far views stay sharp and cheap --------
 const pics = new Map(), ROUND = .022;
@@ -97,7 +106,7 @@ function loadPic(src) {
 }
 // A step with no screenshot takes the shape of the others.
 let usual = 1024 / 700;
-function findUsual() { const srcs = [...WF.flatMap(w => w.steps.map(s => s.screenshot)), ...pages.map(pageShot)], p = srcs.map(s => pics.get(s)).find(p => p?.mips.length); usual = p ? p.w / p.h : device === 'phone' ? B.phone.width / B.phone.height : 1024 / 700; }
+function findUsual() { const srcs = [...WF.flatMap(w => w.steps.map(s => s.screenshot)), ...pages.map(pageShot)], p = srcs.map(s => pics.get(s)).find(p => p?.mips.length); usual = p ? p.w / p.h : device === 'phone' ? phoneNow().width / phoneNow().height : 1024 / 700; }
 const sources = () => [...WF.flatMap(w => w.steps.map(s => s.screenshot)), ...pages.map(pageShot), ...Object.values(B.compare ?? {}).flatMap(c => c.steps.map(s => seen(s).screenshot))].filter(Boolean);
 const aspectOf = src => { const p = pics.get(src); return p?.mips.length ? p.w / p.h : usual; };
 

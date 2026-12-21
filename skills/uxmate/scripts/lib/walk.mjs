@@ -1,7 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import { existsSync, mkdirSync, readdirSync, rmSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { openWeb, PHONE } from './drivers/web.mjs';
+import { openWeb, PHONE, phonesFor } from './drivers/web.mjs';
 import { readState, stateDir, writeState } from './state.mjs';
 import { isRiskyLink, isRiskyName } from './safety.mjs';
 
@@ -170,7 +170,7 @@ export async function walkSteps(dir, config, steps, shotFolder, { open, approveA
 
 const put = (o, key, value) => { if (value === undefined || value === null) delete o[key]; else o[key] = value; };
 
-/** Records a workflow on a desktop and on a phone. `options.screens` can ask for just one of them. */
+/** Records a workflow on a desktop and on each phone in the config. `options.screens` can ask for just desktop or just phones. */
 export async function walk(dir, workflowId, { screens = ['desktop', 'phone'], ...options } = {}) {
   const config = readState(dir, 'config'), out = {};
   const state = readState(dir, 'workflows');
@@ -191,14 +191,14 @@ export async function walk(dir, workflowId, { screens = ['desktop', 'phone'], ..
   }
   const folder = ios ? `shots/${workflowId}/ios-${Date.now()}` : `shots/${workflowId}`, root = join(stateDir(dir), folder);
   if (screens.includes('desktop')) {
-    if (!ios && existsSync(root)) for (const f of readdirSync(root)) if (f !== 'phone') rmSync(join(root, f), { recursive: true, force: true });
+    if (!ios && existsSync(root)) for (const f of readdirSync(root)) if (f !== 'phone' && f !== 'phones') rmSync(join(root, f), { recursive: true, force: true });
     out.desktopNotes = {};
     out.steps = await walkSteps(dir, config, workflow.steps, folder, { cleanup: workflow.cleanup, ...options, notes: out.desktopNotes });
     for (const r of out.steps) {
       const step = workflow.steps.find(s => s.id === r.id);
       for (const key of ['screenshot', 'url', 'ms', 'fields', 'required', 'checked']) put(step, key, r.ok ? r[key] : undefined);
       if (ios) {
-        delete step.phone;
+        delete step.phone; delete step.otherPhones;
         if (step.action) delete step.action.phoneBox;
         step.friction.forEach(f => delete f.phoneBox);
         put(step, 'captureOmitted', r.captureOmitted);
@@ -208,20 +208,36 @@ export async function walk(dir, workflowId, { screens = ['desktop', 'phone'], ..
       step.friction.forEach((f, i) => put(f, 'box', r.boxes?.[i]));
     }
   }
-  if (!ios && screens.includes('phone') && config.phone !== false) {
+  const phones = screens.includes('phone') ? phonesFor(config) : [];
+  if (phones.length) {
     rmSync(join(root, 'phone'), { recursive: true, force: true });
-    out.phoneNotes = {};
-    out.phone = await walkSteps(dir, config, workflow.steps, `${folder}/phone`, { cleanup: workflow.cleanup, ...options, phone: true, notes: out.phoneNotes });
-    for (const r of out.phone) {
-      const step = workflow.steps.find(s => s.id === r.id);
-      step.phone = r.ok ? { screenshot: r.screenshot, url: r.url, ms: r.ms, ...(r.wide ? { wide: r.wide } : {}), ...(r.checked ? { checked: r.checked } : {}) } : { missed: whyMissed(r) };
-      if (step.action) put(step.action, 'phoneBox', r.actionBox);
-      step.friction.forEach((f, i) => put(f, 'phoneBox', r.boxes?.[i]));
+    rmSync(join(root, 'phones'), { recursive: true, force: true });
+    workflow.steps.forEach(step => delete step.otherPhones);
+    out.otherPhones = [];
+    for (const [i, device] of phones.entries()) {
+      // The main phone keeps its old place, so researchers and earlier runs find it. Other phones sit beside it.
+      const notes = {}, viewport = { width: device.width, height: device.height };
+      const results = await walkSteps(dir, config, workflow.steps, i ? `${folder}/phones/${device.id}` : `${folder}/phone`, { cleanup: workflow.cleanup, ...options, phone: true, viewport, notes });
+      for (const r of results) {
+        const step = workflow.steps.find(s => s.id === r.id);
+        const shot = r.ok ? { screenshot: r.screenshot, url: r.url, ms: r.ms, ...(r.wide ? { wide: r.wide } : {}), ...(r.checked ? { checked: r.checked } : {}) } : { missed: whyMissed(r) };
+        if (!i) {
+          step.phone = shot;
+          if (step.action) put(step.action, 'phoneBox', r.actionBox);
+          step.friction.forEach((f, n) => put(f, 'phoneBox', r.boxes?.[n]));
+        } else {
+          const boxes = r.boxes?.some(Boolean) ? r.boxes.map(b => b ?? null) : undefined;
+          (step.otherPhones ??= {})[device.id] = { ...shot, ...(r.actionBox ? { actionBox: r.actionBox } : {}), ...(boxes ? { boxes } : {}) };
+        }
+      }
+      if (!i) Object.assign(out, { phone: results, phoneNotes: notes, phoneName: device.name });
+      else out.otherPhones.push({ device, steps: results, notes });
     }
   }
   writeState(dir, 'workflows', state);
   out.outcomes = {};
   if (out.steps) out.outcomes.desktop = outcomes(workflow.steps, out.steps);
   if (out.phone) out.outcomes.phone = outcomes(workflow.steps, out.phone);
+  for (const o of out.otherPhones ?? []) o.outcomes = outcomes(workflow.steps, o.steps);
   return out;
 }

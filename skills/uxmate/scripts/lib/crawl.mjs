@@ -1,6 +1,6 @@
 import { mkdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
-import { openWeb } from './drivers/web.mjs';
+import { openWeb, phonesFor } from './drivers/web.mjs';
 import { hasState, readState, stateDir, writeState } from './state.mjs';
 import { isAllowed, isRiskyLink } from './safety.mjs';
 
@@ -22,19 +22,21 @@ export function normalise(url, base) {
   return u.href;
 }
 
-/** Opens the same pages again at phone size. */
-async function photographOnPhone(dir, config, pages) {
-  const driver = await openWeb(dir, config, { phone: true }), folder = join(stateDir(dir), 'shots', 'pages', 'phone');
+/** Opens the same pages again at a phone's size. The main phone fills "phone"; others fill "otherPhones". */
+async function photographOnPhone(dir, config, pages, device, main) {
+  const driver = await openWeb(dir, config, { phone: true, viewport: { width: device.width, height: device.height } });
+  const at = main ? 'shots/pages/phone' : `shots/pages/phones/${device.id}`, folder = join(stateDir(dir), at);
+  const keep = (p, shot) => { if (main) p.phone = shot; else (p.otherPhones ??= {})[device.id] = shot; };
   mkdirSync(folder, { recursive: true });
   try {
     await driver.start();
     for (const action of config.login ?? []) await driver.act(action);
     for (const p of pages) {
       const file = p.screenshot.split('/').at(-1);
-      try { await driver.goto(p.url); } catch (e) { p.phone = { missed: e.message }; continue; }
+      try { await driver.goto(p.url); } catch (e) { keep(p, { missed: e.message }); continue; }
       await driver.screenshot(join(folder, file));
       const wide = await driver.wide();
-      p.phone = { screenshot: `shots/pages/phone/${file}`, ...(wide ? { wide } : {}) };
+      keep(p, { screenshot: `${at}/${file}`, ...(wide ? { wide } : {}) });
     }
   } finally { await driver.close(); }
 }
@@ -88,7 +90,7 @@ export async function crawl(dir, config, options = {}) {
     }
   } finally { await driver.close(); }
 
-  if (config.phone !== false && pages.length) await photographOnPhone(dir, config, pages);
+  if (pages.length) for (const [i, device] of phonesFor(config).entries()) await photographOnPhone(dir, config, pages, device, !i);
 
   const marks = hasState(dir, 'exploration') ? readState(dir, 'exploration').marks : [];
   const result = { pages, skipped, limitHit, marks };

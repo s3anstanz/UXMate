@@ -5,7 +5,7 @@ import { parseArgs } from 'node:util';
 import { assign, handoff } from './lib/assign.mjs';
 import { coverage } from './lib/coverage.mjs';
 import { crawl } from './lib/crawl.mjs';
-import { launchBrowser, PHONE } from './lib/drivers/web.mjs';
+import { launchBrowser, phonesFor } from './lib/drivers/web.mjs';
 import { finish } from './lib/finish.mjs';
 import { carriedDecisions, describeMemory, ignoreIssue } from './lib/memory.mjs';
 import { report } from './lib/report.mjs';
@@ -25,7 +25,7 @@ const HELP = `UXMate
   uxmate mark <item> <status> [--reason] Record an item as reached, blocked, or unreached
   uxmate coverage                        Compare the code with what was reached
   uxmate validate <name>                 Check a state file, such as workflows
-  uxmate walk <workflow> | --all         Perform workflows and capture each step, on desktop and phone
+  uxmate walk <workflow> | --all         Perform workflows and capture each step, on desktop and phones
        [--only desktop|phone]
   uxmate review [--no-open]              Open the workflow board and wait for a person
   uxmate decide <workflow> <verdict>     Record a decision given in chat: right, bad_ux, not_real
@@ -90,9 +90,12 @@ const commands = {
       if (x.limitHit) say(`Partial exploration: ${x.limits.join(', ')}. ${x.remaining} candidates remain.`);
     } else say(`Opened ${x.pages.length} pages and skipped ${x.skipped.length}.${x.limitHit ? ' A limit was reached, so this is not everything.' : ''}`);
     for (const s of x.skipped) say(`  skipped ${s.control?.name || s.control?.accessibilityIdentifier || s.url}: ${s.reason}`);
-    const problems = new Map();
+    const problems = new Map(), phones = phonesFor(readState(dir, 'config'));
     for (const p of x.pages) {
-      if (p.phone?.wide) say(`  too wide for a phone: ${p.url} is ${p.phone.wide} px and the phone shows ${PHONE.width}`);
+      for (const [i, d] of phones.entries()) {
+        const wide = (i ? p.otherPhones?.[d.id] : p.phone)?.wide;
+        if (wide) say(`  too wide for ${d.name}: ${p.url} is ${wide} px and the phone shows ${d.width}`);
+      }
       for (const error of [...p.consoleErrors, ...p.failedRequests]) {
         const url = new URL(p.url);
         const key = JSON.stringify([url.origin, url.pathname, url.hash, error]);
@@ -133,21 +136,23 @@ const commands = {
       const fills = w?.steps.some(s => s.action?.type === 'fill' && !/^\$[A-Z_]/.test(s.action.value ?? '') && !s.action.value?.includes(UNIQUE));
       if (fills && !w.cleanup?.length) say(`${id} types fixed values with no ${UNIQUE} and has no cleanup. If it creates records, every walk adds more with the same names.`);
       const walked = await walk(dir, id, { ...(only ? { screens: [only] } : {}), approveActions: opt['approve-actions'] });
-      for (const [screen, steps] of [[walked.platform === 'ios' ? 'iOS' : 'desktop', walked.steps], ['phone', walked.phone]]) {
+      const main = phonesFor(readState(dir, 'config'))[0];
+      const runs = [[walked.platform === 'ios' ? 'iOS' : 'desktop', walked.steps, walked.outcomes.desktop, walked.desktopNotes],
+        [walked.phoneName, walked.phone, walked.outcomes.phone, walked.phoneNotes, main],
+        ...(walked.otherPhones ?? []).map(o => [o.device.name, o.steps, o.outcomes, o.notes, o.device])];
+      for (const [screen, steps, o, notes, device] of runs) {
         if (!steps) continue;
         const errors = steps.reduce((n, s) => n + (s.consoleErrors?.length ?? 0) + (s.failedRequests?.length ?? 0), 0);
-        const o = walked.outcomes[screen];
         const outcome = !o.total ? 'outcome unchecked (add "expect" to steps)' : `${o.passed} of ${o.total} expected outcome${o.total === 1 ? '' : 's'} seen`;
         say(`${id}, ${screen}: ${steps.filter(s => s.ok).length} of ${steps.length} actions completed · ${errors} error${errors === 1 ? '' : 's'} · ${outcome}`);
         if (walked.platform === 'ios' && steps.some(s => s.logsAvailable === false)) say('  Device logs were unavailable for some steps.');
-        const notes = screen === 'phone' ? walked.phoneNotes : walked.desktopNotes;
         if (notes?.tags.length) say(`  test data is named with ${notes.tags.join(', ')}`);
         for (const c of notes?.cleanup ?? []) say(c.ok ? `  removed the test data named ${c.tag}` : `  cleanup for ${c.tag} failed: ${c.error}`);
         for (const f of o.failed) { failed++; say(`  ${f.step} expected ${f.expect}. ${f.saw}`); }
         for (const s of steps) {
           if (s.captureOmitted) say(`  ${s.id} screenshot omitted: ${s.captureOmitted}`);
           if (!s.ok) { failed++; say(`  ${s.id} failed: ${s.error}`); }
-          if (s.wide) say(`  ${s.id} is too wide: the page is ${s.wide} px and the phone shows ${PHONE.width}`);
+          if (s.wide) say(`  ${s.id} is too wide on ${screen}: the page is ${s.wide} px and the phone shows ${device.width}`);
           for (const e of [...(s.consoleErrors ?? []), ...(s.failedRequests ?? [])]) say(`  ${s.id} problem: ${e}`);
         }
       }
