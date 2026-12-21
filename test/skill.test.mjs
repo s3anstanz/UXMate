@@ -51,3 +51,9 @@ test('the README only mentions commands and files that exist', () => {
   assert.ok(links.length > 2);
   for (const l of links) assert.ok(existsSync(join(root, l)), l);
 });
+
+test('no file still has merge conflict markers', () => {
+  const files = execFileSync('git', ['ls-files', '-z'], { cwd: root, encoding: 'utf8' }).split('\0').filter(f => /\.(md|mjs|js|json|css|html|sh|yml|swift)$/.test(f));
+  assert.ok(files.length > 20);
+  for (const f of files) assert.ok(!/^(<{7}|>{7})( |$)|^={7}$/m.test(readFileSync(join(root, f), 'utf8')), f);
+});

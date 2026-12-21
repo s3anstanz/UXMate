@@ -8,7 +8,7 @@ PORT=4399 node "$root/sample-app/server.mjs" & app=$!
 trap 'kill $app 2>/dev/null || true' EXIT
 
 cd "$project"
-npx --yes skills@1 add "$root" -a claude-code -a codex -y
+npx --yes skills@1 add "$root" -a claude-code -a codex -a cursor -y
 for f in .claude .agents; do test -s "$f/skills/uxmate/SKILL.md"; test -s "$f/skills/uxmate/scripts/assets/board/app.js"; done
 skill="$project/.claude/skills/uxmate/scripts"
 uxmate() { node "$skill/uxmate.mjs" "$@"; }
