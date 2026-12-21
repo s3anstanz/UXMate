@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
-import { readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { readState, writeState } from '../skills/uxmate/scripts/lib/state.mjs';
 import { startSampleApp } from '../sample-app/server.mjs';
@@ -155,4 +155,28 @@ test('auto is refused for iOS and never opens a recheck or changed workflows', a
   assert.match((await run(dir, 'recheck', 'issue-1')).err, /person has reviewed/);
   writeState(dir, 'workflows', { workflows: [flow('a', { title: 'Changed' })] });
   assert.match((await run(dir, 'assign')).err, /changed since/);
+});
+
+test('auto stops when a started run no longer matches its workflows, or is only a recheck', async () => {
+  const shown = title => flow('a', { title, steps: [{ id: 'one', label: 'Open', screenshot: 'shots/x/one.png', friction: [], next: [] }] });
+  const dir = projectWith([shown('First')]), auto = () => run(dir, 'auto');
+  writeState(dir, 'inventory', { items: [] });
+  writeState(dir, 'exploration', { pages: [], skipped: [], limitHit: false, marks: [] });
+  await auto();
+  const { assignments } = readState(dir, 'assignments'), approval = readState(dir, 'approval');
+  for (const { id } of assignments) writeState(dir, `results/${id}`, { assignmentId: id, by: 'tester', outcome: 'passed', notes: '' });
+  // Every result is in, so without these checks the next call would archive them.
+  writeState(dir, 'workflows', { workflows: [shown('Changed')] });
+  assert.match((await auto()).err, /changed after testing started/);
+  writeState(dir, 'workflows', { workflows: [shown('First')] });
+  writeState(dir, 'approval', { ...approval, status: 'changes_requested' });
+  assert.match((await auto()).err, /asked for changes/);
+  writeState(dir, 'approval', approval);
+  writeState(dir, 'assignments', { target: 'issue-1', assignments: [{ id: 'issue-1--recheck', workflowId: 'a', lens: 'recheck', issueId: 'issue-1' }] });
+  assert.match((await auto()).err, /recheck of issue-1 is in progress/);
+  assert.equal(existsSync(join(dir, '.uxmate', 'runs')), false);
+  // Following the advice for changed workflows starts a fresh first round.
+  writeState(dir, 'workflows', { workflows: [shown('Changed')] });
+  for (const f of ['assignments.json', 'results']) rmSync(join(dir, '.uxmate', f), { recursive: true });
+  assert.match((await auto()).out, /test these 2 assignments/);
 });

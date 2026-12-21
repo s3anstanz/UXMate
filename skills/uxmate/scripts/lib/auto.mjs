@@ -23,15 +23,22 @@ export function auto(dir) {
   const { workflows } = readState(dir, 'workflows');
   if (!workflows.some(w => w.steps.some(s => s.screenshot || s.missed))) return todo('Stage 3: run "uxmate walk --all" to record every workflow.');
 
+  const approval = hasState(dir, 'approval') ? readState(dir, 'approval') : null;
+  const current = approval?.status === 'approved' && approval.hash === workflowHash(workflows);
   if (!hasState(dir, 'assignments')) {
     const last = join(stateDir(dir), 'runs', String(loadMemory(dir).run - 1));
     // Nothing was walked since the last run was saved, so there is no new audit to test yet.
     if (existsSync(last) && statSync(last).mtimeMs >= statSync(join(stateDir(dir), 'workflows.json')).mtimeMs) {
       return { done: true, report: join(last, 'report.html'), next: 'To start a new audit, repeat stages 1 to 3 and run "uxmate walk --all" first.' };
     }
-    const approval = hasState(dir, 'approval') ? readState(dir, 'approval') : null;
-    if (approval?.status !== 'approved' || approval.hash !== workflowHash(workflows)) approveFirstRound(dir);
+    if (!current) approveFirstRound(dir);
     assign(dir);
+  } else {
+    // Results only count for the workflows they were tested against, so check on every later call.
+    const { target } = readState(dir, 'assignments');
+    if (target) throw new Error(`A recheck of ${target} is in progress, which is not a full audit. Record its result and run "uxmate finish", then run "uxmate auto" again.`);
+    if (approval && approval.status !== 'approved') throw new Error('The reviewer asked for changes. Address them, then run "uxmate review" again.');
+    if (!current) throw new Error('The workflows changed after testing started, so earlier results no longer match them. Move assignments.json, results/ and findings/ out of .uxmate, then run "uxmate auto" again.');
   }
   const { assignments } = readState(dir, 'assignments');
   const results = new Set(listState(dir, 'results').map(r => r.assignmentId));
