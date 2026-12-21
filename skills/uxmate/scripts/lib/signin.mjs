@@ -49,6 +49,12 @@ async function tryOut(dir, config, state, url) {
   } finally { await browser.close(); }
 }
 
+/** What the page asks for right now. Signing in can take several steps at one address, so the address alone is not enough. */
+const glance = page => page.evaluate(() => {
+  const shown = [...document.querySelectorAll('h1, h2, input, select, textarea')].filter(e => e.checkVisibility?.() ?? e.offsetParent);
+  return shown.map(e => /^H/.test(e.tagName) ? e.innerText.replace(/\d+/g, '#') : [e.tagName, e.type, e.name, e.id].join(' ')).join('\n'); // no values, and no ticking clocks
+}).catch(() => '');
+
 /**
  * Opens a window where the person signs in however the app asks: password, code, link or single sign-on. They drive
  * it, so it may visit any site. It closes by itself once they are past the sign-in page and the sign-in is shown to work.
@@ -79,11 +85,11 @@ async function signInWindow(dir, config, { launch, wait, confirmed, stopped, tel
       }
       const sure = confirmed();
       if (!sure && (!inside || wall)) { steady = null; continue; }
-      const url = inside?.url() ?? config.baseUrl;
-      if (steady?.url !== url) steady = { url, since: Date.now() };
+      const url = inside?.url() ?? config.baseUrl, step = `${url}\n${inside ? await glance(inside) : ''}`;
+      if (steady?.step !== step) steady = { step, since: Date.now() };
       // An app whose first page is public waits until the person has been to its sign-in page, or says they are in.
-      if (!sure && (!asked || tried === url || Date.now() - steady.since < 1500)) continue;
-      tried = url;
+      if (!sure && (!asked || tried === step || Date.now() - steady.since < 1500)) continue;
+      tried = step;
       check(true);
       const session = await tryOut(dir, config, await snapshot(context), url).finally(() => check(false));
       if (session) return session;

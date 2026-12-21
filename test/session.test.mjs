@@ -244,3 +244,31 @@ test('a sign-in that ends partway is noticed wherever it shows, and one closed p
     await startSignIn(dir);
   }
 });
+
+test('a sign-in with several steps at one address is tried again after each step', async t => {
+  // The password field goes away before the code is asked for, and the server's session only counts after the code.
+  const good = new Set(); let looks = 0;
+  const app = createServer((q, r) => {
+    const id = /in=(\w+)/.exec(q.headers.cookie ?? '')?.[1];
+    if (q.url === '/password') { r.writeHead(200, { 'set-cookie': 'in=half; Path=/' }); return r.end(); }
+    if (q.url === '/code') { good.add(id); return r.end(); }
+    looks++;
+    r.writeHead(200, { 'content-type': 'text/html' });
+    r.end(good.has(id) ? '<link rel="icon" href="data:,"><h1>Home</h1>' : `<link rel="icon" href="data:,"><main><input type="password"><button>Next</button></main><script>
+      const main = document.querySelector('main'), show = html => { main.innerHTML = html; };
+      document.querySelector('button').onclick = async () => { await fetch('/password'); show('<p>One moment</p>'); setTimeout(() => {
+        show('<label>Code<input name="code"></label><button>Verify</button>');
+        document.querySelector('button').onclick = async () => { await fetch('/code'); show('<h1>Home</h1>'); };
+      }, 4000); };</script>`);
+  });
+  await new Promise(r => app.listen(0, '127.0.0.1', r)); t.after(() => { app.close(); app.closeAllConnections(); });
+  const dir = tempProject(`http://127.0.0.1:${app.address().port}`);
+  const { settled } = await holder(t, dir, { launch: person(async p => {
+    await p.getByRole('button', { name: 'Next' }).click();
+    await p.getByLabel('Code').waitFor();
+    assert.ok(looks > 1, 'it was tried too early once');
+    await p.waitForTimeout(500);
+    await p.getByRole('button', { name: 'Verify' }).click();
+  }) });
+  assert.equal((await settled()).state, 'done');
+});
