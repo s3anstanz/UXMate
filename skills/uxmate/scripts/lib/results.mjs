@@ -26,7 +26,7 @@ export function screenshot(root, path) {
 
 export function writeResults(
   dir,
-  { run, scope, assignments, issueIds, unconfirmed, findings, sections, lists, untested, nameOf, board, openOn },
+  { run, scope, workflows, assignments, issueIds, unconfirmed, findings, sections, lists, untested, nameOf, board },
 ) {
   const root = stateDir(dir),
     images = Object.create(null);
@@ -65,6 +65,16 @@ export function writeResults(
       };
     }),
   );
+  // A phone picture from a walk has the same step on the other phones, so a finding can show them all.
+  const variants = Object.create(null);
+  for (const s of workflows.flatMap((w) => w.steps)) {
+    const taken = [s.phone, ...Object.values(s.otherPhones ?? {})].filter((p) => p?.screenshot && p.device);
+    if (taken.length < 2 || !taken.some((p) => images[p.screenshot])) continue;
+    const set = taken
+      .map((p) => ({ name: PHONES.find((x) => x.id === p.device)?.name ?? p.device, path: p.screenshot }))
+      .filter(({ path }) => (images[path] ??= screenshot(root, path)));
+    for (const { path } of set) variants[path] = set;
+  }
   // Only the PNG reader supplies image URLs. The browser clones these inert
   // elements by index and never interprets report strings as image sources.
   const paths = Object.keys(images).filter(path => images[path]);
@@ -79,7 +89,7 @@ export function writeResults(
     lists,
     untested,
     imagePaths: paths,
-    openOn,
+    variants,
     phones: PHONES,
   };
   // No raw app text belongs in executable markup, even in a local report.

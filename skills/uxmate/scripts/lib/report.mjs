@@ -2,7 +2,7 @@ import { writeResults } from './results.mjs';
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { boardCopy, isTested } from './review.mjs';
-import { carriedDecisions, improvementStatus, loadMemory } from './memory.mjs';
+import { improvementStatus, loadMemory } from './memory.mjs';
 import { hasState, listState, readState, stateDir, workflowHash } from './state.mjs';
 
 const ORDER = ['critical', 'high', 'medium', 'low'];
@@ -98,10 +98,7 @@ export function report(dir, { issueIds } = {}) {
   if (issueIds) {
     for (const finding of [...bugs, ...ux]) issueIds.set(finding, `issue-${memory.issues.length + issueIds.size + 1}`);
   }
-  // Open on the workflows while some still need a person's judgment.
-  const judged = carriedDecisions(dir);
-  const openOn = !target && workflows.some(w => !judged[w.id]) ? 'workflows' : 'results';
-  writeResults(dir, { board: workflows.length ? boardCopy(dir) : null, openOn, run: memory.run, scope, assignments, issueIds, unconfirmed, findings, sections, lists,
+  writeResults(dir, { board: workflows.length ? boardCopy(dir) : null, run: memory.run, scope, workflows, assignments, issueIds, unconfirmed, findings, sections, lists,
     untested: untested.map(a => ({ ...a, workflow: name(a.id), label: LENS[a.lens] })), nameOf });
   return out;
 }

@@ -75,7 +75,7 @@ function fixture() {
   return dir;
 }
 
-async function open(t, dir, path, colorScheme = 'light') {
+async function open(t, dir, path, colorScheme = 'light', view = 'results') {
   const p = await browser.newPage({ colorScheme });
   const errors = [];
   p.on('pageerror', (e) => errors.push(e.message));
@@ -88,6 +88,7 @@ async function open(t, dir, path, colorScheme = 'light') {
     assert.deepEqual(errors, []);
   });
   await p.goto(pathToFileURL(file(dir, path)).href);
+  if (view) await p.click(`[data-view=${view}]`);
   return p;
 }
 
@@ -323,7 +324,7 @@ test('blocker dialogs, history, and detail fields render reported markup as lite
   assert.equal(await p.evaluate(() => window.injected), undefined);
 });
 
-test('the report carries the whole workflow board, and opens on it until workflows are judged', async (t) => {
+test('the report always opens on the whole workflow board, with findings beside it', async (t) => {
   const dir = projectWith([
     flow('a', {
       steps: [
@@ -332,7 +333,7 @@ test('the report carries the whole workflow board, and opens on it until workflo
     }),
   ]);
   report(dir); // before any approval, so nothing has been tested
-  const p = await open(t, dir);
+  const p = await open(t, dir, undefined, 'light', null);
   const board = p.frameLocator('#board');
   await board.locator('html[data-ready]').waitFor();
   assert.equal(await p.locator('main').isVisible(), false);
@@ -351,10 +352,16 @@ test('the report carries the whole workflow board, and opens on it until workflo
   await p.click('[data-view=results]');
   assert.match(await p.innerText('main'), /Nothing has been tested yet/);
 
-  const judged = await open(t, fixture());
-  assert.equal(await judged.locator('main').isVisible(), true);
-  await judged.click('[data-view=workflows]');
-  await judged.frameLocator('#board').locator('html[data-ready]').waitFor();
+  // The same after every workflow is judged and tested, and in the archived copy.
+  const done = fixture();
+  finish(done);
+  const later = await open(t, done, 'runs/1/report.html', 'light', null);
+  await later.frameLocator('#board').locator('html[data-ready]').waitFor();
+  assert.equal(await later.locator('main').isVisible(), false);
+  await later.click('[data-view=results]');
+  assert.match(await later.innerText('#detail'), /Notes revert/);
+  await later.click('[data-view=workflows]');
+  assert.equal(await later.locator('#board').isVisible(), true);
 });
 
 test('evidence opens large, and a phone picture shows in a phone of the right shape', async (t) => {
@@ -384,4 +391,35 @@ test('evidence opens large, and a phone picture shows in a phone of the right sh
   await p.keyboard.press('Escape');
   await p.click('#summary');
   assert.equal(await p.locator('dialog.picture').count(), 0);
+});
+
+test('a finding shows its phone picture on every phone the walk recorded, and so does the board', async (t) => {
+  const dir = fixture();
+  const sizes = { 'iphone-18-pro': [402, 694], 'iphone-18-pro-max': [440, 776], 'iphone-se': [375, 548] };
+  const took = {};
+  for (const [device, [width, height]] of Object.entries(sizes)) {
+    const p = await browser.newPage({ viewport: { width, height }, deviceScaleFactor: 2 });
+    await p.screenshot({ path: file(dir, `shots/x/${device}.png`) });
+    await p.close();
+    took[device] = { device, screenshot: `shots/x/${device}.png` };
+  }
+  const { 'iphone-18-pro': phone, ...otherPhones } = took;
+  const { workflows } = readState(dir, 'workflows');
+  Object.assign(workflows[0].steps[0], { screenshot: 'shots/x/one.png', phone, otherPhones });
+  writeState(dir, 'workflows', { workflows });
+  writeState(dir, 'findings/lost', { ...readState(dir, 'findings/lost'), evidence: [phone.screenshot] });
+  report(dir);
+  const p = await open(t, dir);
+  const names = ['iPhone 18 Pro', 'iPhone 18 Pro Max', 'iPhone SE'];
+  const pick = p.locator('figure select');
+  assert.deepEqual(await pick.locator('option').allTextContents(), names);
+  for (const [label, text] of [['iPhone SE', '375 × 667'], ['iPhone 18 Pro Max', '440 × 956']]) {
+    await pick.selectOption({ label });
+    await p.locator('figcaption', { hasText: text }).waitFor();
+  }
+  await p.click('[data-view=workflows]');
+  const board = p.frameLocator('#board');
+  await board.locator('html[data-ready]').waitFor();
+  await board.getByRole('button', { name: /^Phone/ }).click();
+  assert.deepEqual((await board.locator('select.model option').allTextContents()).map((n) => n.replace(/ [·⚠].*/, '')), names);
 });

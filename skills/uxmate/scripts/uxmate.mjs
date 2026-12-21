@@ -3,13 +3,14 @@ import { execFile } from 'node:child_process';
 import { resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { assign, handoff } from './lib/assign.mjs';
+import { auto } from './lib/auto.mjs';
 import { coverage } from './lib/coverage.mjs';
 import { crawl } from './lib/crawl.mjs';
 import { launchBrowser, phonesFor } from './lib/drivers/web.mjs';
 import { finish } from './lib/finish.mjs';
 import { carriedDecisions, describeMemory, ignoreIssue } from './lib/memory.mjs';
 import { report } from './lib/report.mjs';
-import { agreements, approveFirstRound, startReview, submit, walkedUrls } from './lib/review.mjs';
+import { agreements, startReview, submit, walkedUrls } from './lib/review.mjs';
 import { checkIos, fixNext, runProgram } from './lib/setup-ios.mjs';
 import { hasState, initProject, readState, writeState } from './lib/state.mjs';
 import { UNIQUE, walk } from './lib/walk.mjs';
@@ -31,7 +32,7 @@ const HELP = `UXMate
   uxmate decide <workflow> <verdict>     Record a decision given in chat: right, bad_ux, not_real
        [--comment] [--proposal accept|retry|keep_current] [--test-current]
   uxmate approve                         Approve after every workflow is settled
-  uxmate approve --first-round           Test the top workflows first, when the person asked for that
+  uxmate auto                            Go to the full report without approvals. Repeat until it is done
   uxmate assign                          Hand out test work for approved workflows
   uxmate handoff <issue>                 Print a fix request for an open bug without editing
   uxmate recheck <issue>                 Assign one approved bug recheck (partial coverage)
@@ -49,7 +50,7 @@ const { values: opt, positionals: [command = 'help', ...args] } = parseArgs({
     dir: { type: 'string' }, url: { type: 'string' }, seed: { type: 'string', multiple: true }, reason: { type: 'string' }, all: { type: 'boolean' }, only: { type: 'string' },
     'no-open': { type: 'boolean' }, comment: { type: 'string' }, proposal: { type: 'string' }, 'test-current': { type: 'boolean' }, help: { type: 'boolean' },
     ios: {type:'boolean'}, app: {type:'string'}, bundle: {type:'string'}, 'approve-actions': {type:'boolean'},
-    fix: { type: 'boolean' }, yes: { type: 'boolean' }, 'first-round': { type: 'boolean' },
+    fix: { type: 'boolean' }, yes: { type: 'boolean' },
   },
 });
 const dir = resolve(opt.dir ?? '.');
@@ -158,6 +159,7 @@ const commands = {
         }
       }
     }
+    if (opt.all) say('Next, show the person the workflow board: "uxmate review" if they are at this computer, or "uxmate report" and send them .uxmate/report.html. A text list is not enough to judge workflows.');
     if (failed) process.exitCode = 2;
   },
   async review() {
@@ -180,12 +182,13 @@ const commands = {
     say(`Recorded ${verdict} for ${id}`);
   },
   approve() {
-    if (opt['first-round']) {
-      approveFirstRound(dir);
-      return say('First round open. No verdicts were recorded. Run "uxmate assign" next.');
-    }
     submit(dir, { action: 'approve', decisions: carriedDecisions(dir) });
     say('Approved. Run "uxmate assign" next.');
+  },
+  auto() {
+    const { done, report: file, next } = auto(dir);
+    if (!done) return say(`Not finished. ${next}`);
+    say(`Done. Send the person this file: ${file}\nIt opens on the workflow board, with the findings beside it. No verdicts were recorded for them.${next ? `\n${next}` : ''}`);
   },
   assign() {
     const jobs = assign(dir);
@@ -202,7 +205,7 @@ const commands = {
   report() {
     const r = report(dir);
     if (r.partial) say(`Partial coverage: ${r.partial} only.`);
-    say(`${r.bugs.length} new bugs, ${r.known.length} still there, ${r.fixed.length} fixed, ${r.ux.length} new UX findings, ${r.unconfirmed.length} unconfirmed, ${r.untested.length} not tested\nSaved to .uxmate/report.html`);
+    say(`${r.bugs.length} new bugs, ${r.known.length} still there, ${r.fixed.length} fixed, ${r.ux.length} new UX findings, ${r.unconfirmed.length} unconfirmed, ${r.untested.length} not tested\nSaved to .uxmate/report.html. It holds the whole workflow board and the findings, so send that file, not only a summary of it.`);
     for (const i of r.improvements) say(`  improvement "${i.title}": ${i.status.replace('_', ' ')}`);
   },
   finish() {

@@ -48,7 +48,7 @@ function icon(key) {
 }
 document.querySelectorAll('[data-i]').forEach((e) => e.replaceChildren(icon(e.dataset.i)));
 const $ = (selector) => document.querySelector(selector);
-const { scope, project, run, total, flows, rows, lists, untested, imagePaths, openOn, phones } = JSON.parse($('#data').textContent);
+const { scope, project, run, total, flows, rows, lists, untested, imagePaths, variants, phones } = JSON.parse($('#data').textContent);
 
 const screenshots = $('#screenshots').content.children;
 const images = new Map(imagePaths.map((path, i) => [path, screenshots[i]]));
@@ -188,14 +188,34 @@ function draw(focus = false) {
   );
   if (text.length) body.append(node('h3', '', 'Evidence'), lines(text));
   const gallery = node('div');
-  shots.forEach((path, index) => {
-    const img = images.get(path).cloneNode();
-    img.alt = title;
+  shots.forEach((first, index) => {
+    let path = first;
     const size = node('b');
-    const button = node('button', '', framed(img, (text) => (size.textContent = text)), icon('expand'));
+    const name = node('span');
+    const button = node('button');
+    const draw = () => {
+      const img = images.get(path).cloneNode();
+      img.alt = title;
+      size.textContent = '';
+      name.textContent = path;
+      button.replaceChildren(framed(img, (text) => (size.textContent = text)), icon('expand'));
+    };
+    draw();
+    const figure = node('figure', '', node('h3', '', 'Evidence'));
+    if (variants[first]) {
+      const pick = node('select');
+      pick.setAttribute('aria-label', 'Phone for evidence ' + (index + 1));
+      for (const v of variants[first]) pick.append(new Option(v.name, v.path, false, v.path === first));
+      pick.onchange = () => {
+        path = pick.value;
+        draw();
+      };
+      figure.append(pick);
+    }
     button.setAttribute('aria-label', 'Enlarge evidence ' + (index + 1));
     button.onclick = () => enlarge(path, Object.assign(images.get(path).cloneNode(), { alt: title }));
-    gallery.append(node('figure', '', node('h3', '', 'Evidence'), button, node('figcaption', '', size, path)));
+    figure.append(button, node('figcaption', '', size, name));
+    gallery.append(figure);
   });
   const actions = node(
     'div',
@@ -340,6 +360,8 @@ function view(name) {
 if (board) {
   $('.views').hidden = false;
   $('#where').hidden = true;
+  $('nav .sep').hidden = true;
   document.querySelectorAll('[data-view]').forEach((b) => (b.onclick = () => view(b.dataset.view)));
-  view(openOn);
+  // The board is the audit. Findings are one part of it, a click away.
+  view('workflows');
 }
