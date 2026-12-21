@@ -33,13 +33,13 @@ For a native iPhone simulator build, follow `references/ios.md`. Confirm the tes
 
 ## Running start to finish
 
-Use this when the person asks for the whole audit without them **and** says you may test, such as "Audit this app start to finish without me. You may test it." If another agent passes the request on, it must quote the person saying so. If nobody said you may test, stop after stage 3, send the workflows and friction, and ask.
+Use this when the person asks for the whole audit without them **and** says you may test, such as "Audit this app start to finish without me. You may test it." If another agent passes the request on, it must quote the person saying so. If nobody said you may test, stop after stage 3, run `uxmate report`, send `report.html`, and ask.
 
 1. Ask for anything missing, such as a test login or a browser install, in one message at the start. Then do not stop between stages. If something stays blocked, skip it and note why.
 2. Do stages 1 to 3. Do not open the board or run `uxmate decide`.
 3. Run `uxmate approve --first-round`, then `uxmate assign`. It assigns two checks on each of the five most important workflows and records no verdicts. Web apps only.
 4. Do stage 5, skipping its offer to save tests. Reproduce bugs with a separate agent if you can. If not, they stay unconfirmed.
-5. After `uxmate finish`, send one message: the workflows you found with their worst friction, the confirmed bugs, the unconfirmed ones, what you skipped or assumed, and the path to `report.html`. You are done only when this is sent. Offer to open the board with `uxmate review` so the person can judge the workflows.
+5. After `uxmate finish`, send one message: the workflows you found with their worst friction, the confirmed bugs, the unconfirmed ones, what you skipped or assumed, and the `report.html` file itself. You are done only when this is sent. The report holds the whole workflow board, so say that its Workflows view is where to judge them. If they paste a review back, record it with `uxmate decide`, or open the live board with `uxmate review`.
 
 ## Stage 1: Map the code
 
@@ -72,7 +72,7 @@ Repeat until they approve. Do not argue with a verdict. If evidence contradicts 
 
 1. Run `uxmate assign`. Tell the person how many assignments there are.
 2. Read `references/testers.md`. Give each assignment to a tester, then give every bug to a different tester to reproduce.
-3. Run `uxmate report`. Tell the person the confirmed bugs first, then UX findings, then what was not tested.
+3. Run `uxmate report`. `report.html` holds the workflow board and the findings in one file. Tell the person the confirmed bugs first, then UX findings, then what was not tested.
 4. Save useful flows as tests in the project's own test style, if they want them.
 5. Run `uxmate finish`. The next run will show what changed, what was fixed, and whether accepted improvements were built.
 

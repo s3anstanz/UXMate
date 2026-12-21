@@ -1,8 +1,10 @@
 // The board's data, small helpers, and pictures. Shared helpers (editSteps, isTested, isSettled) come from the server.
 const $ = s => document.querySelector(s), root = document.documentElement;
 const token = new URLSearchParams(location.search).get('t');
-const link = path => `/${path.split('/').map(encodeURIComponent).join('/')}?t=${encodeURIComponent(token)}`;
-const B = await fetch(link('data')).then(async r => r.ok ? r.json() : Promise.reject(new Error(await r.text()))).catch(e => {
+// Inside a report there is no server: the data and pictures come with the page.
+const COPY = JSON.parse($('#copy')?.textContent ?? 'null');
+const link = path => COPY ? COPY.shots[path] ?? 'data:,' : `/${path.split('/').map(encodeURIComponent).join('/')}?t=${encodeURIComponent(token)}`;
+const B = COPY?.data ?? await fetch(link('data')).then(async r => r.ok ? r.json() : Promise.reject(new Error(await r.text()))).catch(e => {
   $('#stage').append(Object.assign(document.createElement('p'), { className: 'broken', textContent: `The board could not load. ${e.message}` }));
   throw e;
 });

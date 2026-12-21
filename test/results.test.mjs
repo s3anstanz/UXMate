@@ -322,3 +322,66 @@ test('blocker dialogs, history, and detail fields render reported markup as lite
   }
   assert.equal(await p.evaluate(() => window.injected), undefined);
 });
+
+test('the report carries the whole workflow board, and opens on it until workflows are judged', async (t) => {
+  const dir = projectWith([
+    flow('a', {
+      steps: [
+        { id: 'one', label: 'Open it', screenshot: 'shots/x/one.png', friction: [{ problem: payload, why: 'Slow', severity: 'high' }], next: [] },
+      ],
+    }),
+  ]);
+  report(dir); // before any approval, so nothing has been tested
+  const p = await open(t, dir);
+  const board = p.frameLocator('#board');
+  await board.locator('html[data-ready]').waitFor();
+  assert.equal(await p.locator('main').isVisible(), false);
+  assert.match(await board.locator('body').innerText(), /Flow a/);
+  assert.equal(await p.evaluate(() => window.injected || document.querySelector('#board').contentWindow.injected), undefined);
+  const size = await p.locator('#board').evaluate(async (f) => {
+    const img = new Image();
+    img.src = Object.values(JSON.parse(f.contentDocument.querySelector('#copy').textContent).shots)[0];
+    await img.decode();
+    return img.naturalWidth;
+  });
+  assert.equal(size, 1);
+  await board.getByRole('button', { name: 'Review scope' }).click();
+  assert.match(await board.locator('dialog').innerText(), /Copy for chat/);
+  assert.doesNotMatch(await board.locator('dialog').innerText(), /Send feedback|Finalize|Approve and run/);
+  await p.click('[data-view=results]');
+  assert.match(await p.innerText('main'), /Nothing has been tested yet/);
+
+  const judged = await open(t, fixture());
+  assert.equal(await judged.locator('main').isVisible(), true);
+  await judged.click('[data-view=workflows]');
+  await judged.frameLocator('#board').locator('html[data-ready]').waitFor();
+});
+
+test('evidence opens large, and a phone picture shows in a phone of the right shape', async (t) => {
+  const dir = fixture();
+  const shoot = async (name, width, height, deviceScaleFactor) => {
+    const p = await browser.newPage({ viewport: { width, height }, deviceScaleFactor });
+    await p.screenshot({ path: file(dir, `shots/x/${name}.png`) });
+    await p.close();
+  };
+  await shoot('wide', 1440, 900, 1);
+  await shoot('phone', 402, 694, 2);
+  writeState(dir, 'findings/lost', { ...readState(dir, 'findings/lost'), evidence: ['shots/x/wide.png', 'shots/x/phone.png'] });
+  report(dir);
+  const p = await open(t, dir);
+  await p.setViewportSize({ width: 1550, height: 1000 });
+  const frame = p.locator('figure .shot.phone');
+  await frame.waitFor();
+  const inner = await frame.evaluate((e) => e.clientWidth / e.clientHeight);
+  assert.ok(Math.abs(inner - 402 / 874) < 0.01, `phone shape is ${inner}`);
+  assert.match(await p.innerText('#detail'), /iPhone 18 Pro · 402 × 874/);
+  await p.click('[aria-label="Enlarge evidence 1"]');
+  const width = () => p.locator('.zoom-area img').evaluate((e) => e.getBoundingClientRect().width);
+  const fit = await width();
+  assert.ok(fit > 1200, `the picture is ${fit} px wide`);
+  await p.getByRole('button', { name: 'Zoom in' }).click();
+  assert.ok((await width()) > fit * 1.5);
+  await p.keyboard.press('Escape');
+  await p.click('#summary');
+  assert.equal(await p.locator('dialog.picture').count(), 0);
+});

@@ -1,8 +1,8 @@
 import { writeResults } from './results.mjs';
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { isTested } from './review.mjs';
-import { improvementStatus, loadMemory } from './memory.mjs';
+import { boardCopy, isTested } from './review.mjs';
+import { carriedDecisions, improvementStatus, loadMemory } from './memory.mjs';
 import { hasState, listState, readState, stateDir, workflowHash } from './state.mjs';
 
 const ORDER = ['critical', 'high', 'medium', 'low'];
@@ -11,7 +11,9 @@ const LENS = { ux: 'Simulated user', happy: 'Happy path', edge: 'Edge cases', ac
 const STATUS = { accepted: 'Not checked yet', built: 'Built', partly_built: 'Partly built', not_built: 'Not built', regressed: 'Was built, now broken' };
 
 export function report(dir, { issueIds } = {}) {
-  const { assignments, target } = readState(dir, 'assignments');
+  // Without assignments nothing was tested, but the workflows are still worth handing back.
+  const started = hasState(dir, 'assignments');
+  const { assignments, target } = started ? readState(dir, 'assignments') : { assignments: [] };
   const { workflows } = readState(dir, 'workflows');
   const findings = listState(dir, 'findings').sort(bySeverity);
   const results = listState(dir, 'results');
@@ -76,7 +78,7 @@ export function report(dir, { issueIds } = {}) {
   ];
   // A first round is small and unreviewed, so the report says so before any count.
   const firstRound = !target && hasState(dir, 'approval') && readState(dir, 'approval').firstRound;
-  const scope = target ? `Partial coverage: ${target} only.`
+  const scope = !started ? 'Nothing has been tested yet. Run "uxmate review" to judge the workflows.' : target ? `Partial coverage: ${target} only.`
     : firstRound ? `First round only: ${new Set(assignments.map(a => a.workflowId)).size} of ${workflows.length} workflows were picked for testing. Run "uxmate review" to judge them and test more.` : '';
   const md = ['# UXMate report', '', `${bugs.length} ${memory.run > 1 ? 'new' : 'confirmed'} bugs, ${known.length ? `${known.length} still there, ` : ''}${fixed.length ? `${fixed.length} fixed, ` : ''}${ux.length} UX findings, ${unconfirmed.length} unconfirmed, ${untested.length} checks not completed.`, ''];
   if (scope) md[2] = `${scope} ${md[2]}`;
@@ -90,13 +92,16 @@ export function report(dir, { issueIds } = {}) {
     if (!items.length) md.push('None.', '');
     for (const f of items) md.push(`### ${f.title}`, '', `**Severity:** ${f.severity}. **Workflow:** ${nameOf(f)}.${note(f) ? ` **${note(f)}**` : ''}`, '', ...f.steps.map((s, i) => `${i + 1}. ${s}`), '', `- Expected: ${f.expected}`, `- Actual: ${f.actual}`, ...(f.evidence ?? []).map(e => `- Evidence: ${e}`), '');
   }
-  md.push('## Not tested', '', ...(untested.length ? untested.map(a => `- ${name(a.id)}, ${LENS[a.lens].toLowerCase()}: ${a.reason}`) : ['Everything assigned was tested.']), '');
+  md.push('## Not tested', '', ...(untested.length ? untested.map(a => `- ${name(a.id)}, ${LENS[a.lens].toLowerCase()}: ${a.reason}`) : [started ? 'Everything assigned was tested.' : 'Nothing was assigned.']), '');
   writeFileSync(join(stateDir(dir), 'report.md'), md.join('\n'));
 
   if (issueIds) {
     for (const finding of [...bugs, ...ux]) issueIds.set(finding, `issue-${memory.issues.length + issueIds.size + 1}`);
   }
-  writeResults(dir, { run: memory.run, scope, assignments, issueIds, unconfirmed, findings, sections, lists,
+  // Open on the workflows while some still need a person's judgment.
+  const judged = carriedDecisions(dir);
+  const openOn = !target && workflows.some(w => !judged[w.id]) ? 'workflows' : 'results';
+  writeResults(dir, { board: workflows.length ? boardCopy(dir) : null, openOn, run: memory.run, scope, assignments, issueIds, unconfirmed, findings, sections, lists,
     untested: untested.map(a => ({ ...a, workflow: name(a.id), label: LENS[a.lens] })), nameOf });
   return out;
 }

@@ -19,6 +19,23 @@ function node(tag, cls, ...children) {
   el.append(...children);
   return el;
 }
+// A phone picture sits in a phone of its real shape, with the space Safari's bars take left blank.
+function framed(img, onSize) {
+  const holder = node('span', 'shot', img);
+  img.decode().then(() => {
+    const { naturalWidth: w, naturalHeight: h } = img;
+    const scale = w > 960 ? 3 : w > 480 ? 2 : 1;
+    const width = Math.round(w / scale), height = Math.round(h / scale);
+    if (h < w * 1.2 || width < 300 || width > 480) return;
+    const phone = phones.find((p) => p.width === width && height <= p.screen);
+    const full = phone ? phone.screen : height;
+    holder.classList.add('phone');
+    holder.style.aspectRatio = width + ' / ' + full;
+    img.style.top = (40 * (full - height)) / full + '%';
+    onSize?.((phone ? phone.name : 'Phone') + ' · ' + width + ' × ' + full);
+  }, () => {});
+  return holder;
+}
 function icon(key) {
   const ns = 'http://www.w3.org/2000/svg';
   const svg = document.createElementNS(ns, 'svg');
@@ -31,7 +48,7 @@ function icon(key) {
 }
 document.querySelectorAll('[data-i]').forEach((e) => e.replaceChildren(icon(e.dataset.i)));
 const $ = (selector) => document.querySelector(selector);
-const { scope, project, run, total, flows, rows, lists, untested, imagePaths } = JSON.parse($('#data').textContent);
+const { scope, project, run, total, flows, rows, lists, untested, imagePaths, openOn, phones } = JSON.parse($('#data').textContent);
 
 const screenshots = $('#screenshots').content.children;
 const images = new Map(imagePaths.map((path, i) => [path, screenshots[i]]));
@@ -174,10 +191,11 @@ function draw(focus = false) {
   shots.forEach((path, index) => {
     const img = images.get(path).cloneNode();
     img.alt = title;
-    const button = node('button', '', img, icon('expand'));
+    const size = node('b');
+    const button = node('button', '', framed(img, (text) => (size.textContent = text)), icon('expand'));
     button.setAttribute('aria-label', 'Enlarge evidence ' + (index + 1));
-    button.onclick = () => show(path, img.cloneNode());
-    gallery.append(node('figure', '', node('h3', '', 'Evidence'), button, node('figcaption', '', path)));
+    button.onclick = () => enlarge(path, Object.assign(images.get(path).cloneNode(), { alt: title }));
+    gallery.append(node('figure', '', node('h3', '', 'Evidence'), button, node('figcaption', '', size, path)));
   });
   const actions = node(
     'div',
@@ -231,7 +249,23 @@ $('[aria-label=Close]').onclick = () => modal.close();
 function show(title, ...children) {
   $('#heading').textContent = title;
   content.replaceChildren(...children);
+  modal.classList.remove('picture');
   modal.showModal();
+}
+// A screenshot opens as large as the window allows. Zooming in makes it bigger than that, and it scrolls.
+function enlarge(path, img) {
+  const zoom = node('button', 'outline', 'Zoom in');
+  const area = node('div', 'zoom-area', framed(img));
+  const toggle = () => {
+    const on = area.classList.toggle('zoomed');
+    zoom.textContent = on ? 'Fit to window' : 'Zoom in';
+  };
+  zoom.onclick = img.onclick = toggle;
+  area.tabIndex = 0;
+  area.setAttribute('role', 'region');
+  area.setAttribute('aria-label', 'Screenshot');
+  show(active.title, node('div', 'row', node('p', '', path), node('span', 'sp'), zoom), area);
+  modal.classList.add('picture');
 }
 function request(title, text, copy = false) {
   const field = node('textarea'),
@@ -292,3 +326,20 @@ function setTheme(dark) {
 $('#theme').onclick = () => setTheme(!document.body.classList.contains('dark'));
 setTheme(matchMedia('(prefers-color-scheme: dark)').matches);
 draw();
+
+// The workflow board is a whole page of its own, so it gets a frame. It loads the first time it is shown.
+const board = JSON.parse($('#board-page').textContent);
+function view(name) {
+  const onBoard = name === 'workflows';
+  if (onBoard && !$('#board').srcdoc) $('#board').srcdoc = board;
+  $('#board').hidden = !onBoard;
+  $('main').hidden = onBoard;
+  document.body.classList.toggle('on-board', onBoard);
+  document.querySelectorAll('[data-view]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.view === name)));
+}
+if (board) {
+  $('.views').hidden = false;
+  $('#where').hidden = true;
+  document.querySelectorAll('[data-view]').forEach((b) => (b.onclick = () => view(b.dataset.view)));
+  view(openOn);
+}

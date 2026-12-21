@@ -13,10 +13,14 @@
   <header>
     <nav>
       <span class="logo" data-i="logo"></span><strong>UXMate</strong><span class="sep">/</span
-      ><span class="muted">Results</span><span class="sp"></span><small>Local report</small
+      ><span class="muted" id="where">Results</span
+      ><div class="views" role="group" aria-label="View" hidden
+        ><button data-view="workflows">Workflows</button><button data-view="results">Findings</button></div
+      ><span class="sp"></span><small>Local report</small
       ><button id="theme" aria-label="Toggle color theme" data-i="moon"></button>
     </nav>
   </header>
+  <iframe id="board" title="Workflow board" hidden></iframe>
   <main>
     <div class="row title">
       <div>
@@ -66,6 +70,7 @@
   <script type="application/json" id="data">
     /*DATA*/
   </script>
+  <script type="application/json" id="board-page">/*BOARD*/</script>
   <script>
     /*SCRIPT*/
   </script>

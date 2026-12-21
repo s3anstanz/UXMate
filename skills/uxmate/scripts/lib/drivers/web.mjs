@@ -59,12 +59,13 @@ const described = ({ role, name, url, absent }) => {
  * Phones a page can be recorded on. Each size is the part of the page Safari shows between its own bars
  * (the screen in points, less about 180 for the bars on a phone with Face ID). Phone-size windows, not real phones.
  */
+/** "height" is the page area Safari leaves; "screen" is the whole display. */
 export const PHONES = [
-  { id: 'iphone-18-pro', name: 'iPhone 18 Pro', width: 402, height: 694 },
-  { id: 'iphone-18-pro-max', name: 'iPhone 18 Pro Max', width: 440, height: 776 },
-  { id: 'iphone-se', name: 'iPhone SE', width: 375, height: 548 },
-  { id: 'iphone-air', name: 'iPhone Air', width: 420, height: 732 },
-  { id: 'iphone-17e', name: 'iPhone 17e', width: 390, height: 664 },
+  { id: 'iphone-18-pro', name: 'iPhone 18 Pro', width: 402, height: 694, screen: 874 },
+  { id: 'iphone-18-pro-max', name: 'iPhone 18 Pro Max', width: 440, height: 776, screen: 956 },
+  { id: 'iphone-se', name: 'iPhone SE', width: 375, height: 548, screen: 667 },
+  { id: 'iphone-air', name: 'iPhone Air', width: 420, height: 732, screen: 912 },
+  { id: 'iphone-17e', name: 'iPhone 17e', width: 390, height: 664, screen: 844 },
 ];
 /** The phones recorded unless config.json names others. */
 export const DEFAULT_PHONES = ['iphone-18-pro', 'iphone-18-pro-max', 'iphone-se'];
