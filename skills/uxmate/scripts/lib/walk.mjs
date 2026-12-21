@@ -109,14 +109,16 @@ export async function walkSteps(dir, config, steps, shotFolder, { open, approveA
   const paths = pathsThrough(steps);
   notes.tags = []; notes.cleanup = [];
   for (const [n, path] of paths.entries()) {
-    const driver = await open(dir, config, { viewport, phone, approveActions });
+    // A workflow about signing in starts signed out.
+    const aboutSignIn = path.some(s => /login|sign-?in/i.test(s.action?.url ?? ''));
+    const driver = await open(dir, config, { viewport, phone, approveActions, signedOut: aboutSignIn });
     const pathTag = paths.length > 1 ? `${tag}${n + 1}` : tag;
     const tagged = a => withTag(a, pathTag);
     if (usesTag(path.flatMap(s => [s.action, ...(s.phoneFirst ?? [])].filter(Boolean)))) notes.tags.push(pathTag);
     let current, made = false;
     try {
       if (ios) await driver.start();
-      const signIn = ios ? !skipLogin : !path.some(s => /login|sign-?in/i.test(s.action?.url ?? ''));
+      const signIn = ios ? !skipLogin : !aboutSignIn && !driver.signedIn;
       if (signIn) for (const a of config.login ?? []) await driver.act(a);
       if (!ios && !['goto', 'launch'].includes(path[0].action?.type)) await driver.start();
       for (current of path) {

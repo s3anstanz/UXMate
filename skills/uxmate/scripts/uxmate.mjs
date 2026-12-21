@@ -11,6 +11,8 @@ import { finish } from './lib/finish.mjs';
 import { carriedDecisions, describeMemory, ignoreIssue } from './lib/memory.mjs';
 import { report } from './lib/report.mjs';
 import { agreements, startReview, submit, walkedUrls } from './lib/review.mjs';
+import { isSignInAddress } from './lib/safety.mjs';
+import { forgetSession, login, readSession } from './lib/session.mjs';
 import { checkIos, fixNext, runProgram } from './lib/setup-ios.mjs';
 import { hasState, initProject, readState, writeState } from './lib/state.mjs';
 import { UNIQUE, walk } from './lib/walk.mjs';
@@ -22,6 +24,8 @@ const HELP = `UXMate
   uxmate confirm-backend                 Confirm the current build uses test data
   uxmate walk <id> --approve-actions     Run reviewed iOS actions on a disposable simulator
   uxmate doctor                          Check that a browser can start
+  uxmate login                           Open a window to sign in once, and reuse that sign-in
+  uxmate logout                          Forget the saved sign-in
   uxmate crawl [--seed <path>]           Explore the app (repeat --seed for pages nothing links to)
   uxmate mark <item> <status> [--reason] Record an item as reached, blocked, or unreached
   uxmate coverage                        Compare the code with what was reached
@@ -84,6 +88,15 @@ const commands = {
     say(`Browser works: ${browser.version()}`);
     await browser.close();
   },
+  async login() {
+    const config = readState(dir, 'config');
+    say(`Opening ${config.baseUrl} in a new window. Sign in there, then press "I’m signed in". Waiting up to 10 minutes...`);
+    const { title, url } = await login(dir, config);
+    say(`Signed in. The app opened ${url}${title ? ` ("${title}")` : ''}.\nThe sign-in is kept in your home folder, not in the project. "uxmate logout" forgets it.`);
+  },
+  logout() {
+    say(forgetSession(dir, readState(dir, 'config')) ? 'Forgot the saved sign-in.' : 'There was no saved sign-in.');
+  },
   async crawl() {
     const x = await crawl(dir, readState(dir, 'config'), { seeds: opt.seed, approveActions: opt['approve-actions'] });
     if (x.workflowCount !== undefined) {
@@ -91,6 +104,7 @@ const commands = {
       if (x.failedPaths) say(`Incomplete exploration: ${x.failedPaths} paths failed. See skipped in exploration.json.`);
       if (x.limitHit) say(`Partial exploration: ${x.limits.join(', ')}. ${x.remaining} candidates remain.`);
     } else say(`Opened ${x.pages.length} pages and skipped ${x.skipped.length}.${x.limitHit ? ' A limit was reached, so this is not everything.' : ''}`);
+    if (x.pages[0] && isSignInAddress(x.pages[0].url) && !readSession(dir, readState(dir, 'config'))) say('The app asks people to sign in, so only its public pages were opened. Run "uxmate login", then crawl again.');
     for (const s of x.skipped) say(`  skipped ${s.control?.name || s.control?.accessibilityIdentifier || s.url}: ${s.reason}`);
     const problems = new Map(), phones = phonesFor(readState(dir, 'config'));
     for (const p of x.pages) {

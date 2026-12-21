@@ -30,7 +30,7 @@ async function photographOnPhone(dir, config, pages, device, main) {
   mkdirSync(folder, { recursive: true });
   try {
     await driver.start();
-    for (const action of config.login ?? []) await driver.act(action);
+    if (!driver.signedIn) for (const action of config.login ?? []) await driver.act(action);
     for (const p of pages) {
       const file = p.screenshot.split('/').at(-1);
       try { await driver.goto(p.url); } catch (e) { keep(p, { device: device.id, missed: e.message }); continue; }
@@ -65,7 +65,7 @@ export async function crawl(dir, config, options = {}) {
 
   try {
     await driver.start();
-    for (const action of config.login ?? []) await driver.act(action);
+    if (!driver.signedIn) for (const action of config.login ?? []) await driver.act(action);
     rmSync(shots, { recursive: true, force: true });
     mkdirSync(shots, { recursive: true });
     offer(config.baseUrl, '', true);

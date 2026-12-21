@@ -87,7 +87,9 @@ The assistant runs UXMate's scripts in a terminal. Let it start a browser and op
 
 Everything it records goes in `.uxmate/` inside your project, so the next run, or a teammate, can pick up where the last one stopped. Setting up adds two lines to your `.gitignore`: `.uxmate/*` keeps screenshots and results out of git, and `!.uxmate/memory.json` shares past decisions and known issues with your team.
 
-If your app needs signing in, use a test account. Set its details in the terminal that runs your assistant, for example `export UXMATE_EMAIL=test@example.com` and `export UXMATE_PASSWORD=...`. UXMate reads them from there and never saves them. For sign-in by code, magic link or single sign-on, give it a test account that signs in with a password, or a test-only sign-in route.
+If your app needs signing in, a browser window opens and you sign in the way you normally do, whether that is a password, a code, a magic link or single sign-on. Press **I'm signed in** and that is it: UXMate reuses the sign-in until it expires. UXMate never sees your password. A test account is best, because walks create records in the account you use. Some providers, Google among them, may refuse to sign in inside an automated browser; use another way in if that happens.
+
+The sign-in is kept in `~/.uxmate/` in your home folder, never in your project. `uxmate logout` forgets it. For an agent running where nobody can sign in, set a test account's `UXMATE_EMAIL` and `UXMATE_PASSWORD` as environment variables there.
 
 Records a walk creates get their own names, and can be removed afterwards if you allow it.
 
@@ -101,7 +103,7 @@ Add `auto` to go all the way to the report without stopping for approval. Use it
 | Codex | `$uxmate auto` |
 | A bot in Slack or another chat | "Run uxmate auto on this app and send me the report file." |
 
-Asking for `auto` gives permission to test. The agent maps the app, records the workflows, runs two checks on each of the five most important ones, and sends you one report file. If it needs a test login or a browser, it asks once at the start.
+Asking for `auto` gives permission to test. The agent maps the app, records the workflows, runs two checks on each of the five most important ones, and sends you one report file. If it needs you to sign in or install a browser, that happens once at the start.
 
 The report always opens on the workflow board, with the findings beside it. Nothing is marked right or wrong for you: judge the workflows there, then use **Copy for chat** to send your review back to the agent. An agent working alone lists its bugs as unconfirmed, because a second agent has to reproduce them. This works for web apps only; iPhone apps still need your approval along the way.
 
@@ -134,7 +136,7 @@ Your own assistant does the thinking, so the quality and cost depend on the mode
 - Risky actions such as Delete are refused unless you allow them.
 - Nothing is tested until you approve it on the board, or ask for `auto`. Approval is checked in code. If the workflows change after you approve, you are asked again.
 - It proposes improvements but never changes your app.
-- Passwords come from environment variables and are not saved.
+- Your password is never saved. The sign-in it gives you is, in a file in your home folder that only your user account can read. Treat that file like a password.
 
 **Simulated users are not real users.** Their findings are labelled as simulated and are best treated as leads. UXMate does not replace research with real people or a full accessibility audit. It helps you walk into that research already knowing where the rough spots are.
 

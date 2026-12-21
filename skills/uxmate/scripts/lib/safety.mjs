@@ -7,6 +7,16 @@ export function isAllowed(url, config) {
   return [...LOCAL, ...(config.allowedHosts ?? [])].some(h => h === u.hostname || h === u.host);
 }
 
+const SIGN_IN = /(^|[/#])(log-?in|sign-?in|sso)(\/|$)/i;
+export const isSignInAddress = url => { try { const u = new URL(url); return SIGN_IN.test(u.pathname) || SIGN_IN.test(u.hash.split('?')[0]); } catch { return false; } };
+
+/** Whether the page on screen is a sign-in page: another site, a sign-in address, or a password field. */
+export async function asksToSignIn(page, config) {
+  if (!isAllowed(page.url(), config) || isSignInAddress(page.url())) return true;
+  for (const el of await page.locator('input[type=password]').all()) if (await el.isVisible()) return true;
+  return false;
+}
+
 const RISKY = /\b(log ?out|sign ?out|delete|remove|destroy|erase|unsubscribe|deactivate|purchase|buy|pay|place order|revoke|cancel \w+|reset (all|data|everything))\b/i;
 const words = s => s.replace(/[-_/.?&=]+/g, ' ').trim();
 
@@ -24,6 +34,6 @@ function decodeURIComponentSafe(s) { try { return decodeURIComponent(s); } catch
 export function resolveValue(value = '') {
   const m = /^\$([A-Z_][A-Z0-9_]*)$/.exec(value);
   if (!m) return value;
-  if (process.env[m[1]] === undefined) throw new Error(`Set the ${m[1]} environment variable first`);
+  if (process.env[m[1]] === undefined) throw new Error(`Set the ${m[1]} environment variable first, or for a web app run "uxmate login" to sign in yourself`);
   return process.env[m[1]];
 }

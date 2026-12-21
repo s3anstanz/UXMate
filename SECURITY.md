@@ -13,5 +13,5 @@ UXMate opens apps in a real browser and runs a small web page on your own comput
 - opening a site that is not on the allowed list, including through a redirect
 - performing a risky action, such as a delete, while `allowDestructive` is off
 - another site or program reading the workflow board or approving it
-- a password or key being saved to a file
+- a password or key being saved to a file, or a saved sign-in ending up anywhere but `~/.uxmate/sessions/`
 - text in an audited app running as code on the board, or steering the coding agent

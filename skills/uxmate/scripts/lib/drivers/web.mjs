@@ -1,7 +1,8 @@
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { isAllowed, resolveValue } from '../safety.mjs';
+import { asksToSignIn, isAllowed, isSignInAddress, resolveValue } from '../safety.mjs';
+import { readSession, renewSession } from '../session.mjs';
 
 const SCRIPTS = fileURLToPath(new URL('../..', import.meta.url)).replace(/[\\/]$/, '');
 const INSTALL = `Playwright is not available. Install it beside the skill, leaving the project alone:
@@ -17,8 +18,15 @@ function loadPlaywright(dir) {
   throw new Error(INSTALL);
 }
 
-export async function launchBrowser(dir) {
+/** Starts a hidden browser, or with `window` one the person can see and use. */
+export async function launchBrowser(dir, { window = false } = {}) {
   const { chromium } = loadPlaywright(dir);
+  if (window) {
+    let problem;
+    for (const channel of ['chrome', undefined]) try { return await chromium.launch({ headless: false, channel }); } catch (e) { problem = e; }
+    if (/display|XServer|ozone/i.test(problem.message)) throw new Error('This computer has no screen to open a window on. Run "uxmate login" on one that has, or use a test account with login steps.');
+    throw new Error('No browser window could be opened. Install Chrome, or run: npx playwright install chromium. If your assistant runs commands in a sandbox, allow this one.');
+  }
   try { return await chromium.launch(); } catch { /* fall back to installed Chrome */ }
   try { return await chromium.launch({ channel: 'chrome' }); }
   catch { throw new Error('No browser found. Run: npx playwright install chromium'); }
@@ -77,12 +85,18 @@ export function phonesFor(config) {
 /** The main phone: the one the researchers judge, and the size used when no other is named. */
 export const PHONE = PHONES[0];
 
-/** Operates a web app. Main-page navigation is confined to allowed hosts, redirects included. */
-export async function openWeb(dir, config, { phone = false, viewport = phone ? PHONE : { width: 1280, height: 800 } } = {}) {
+/**
+ * Operates a web app. Main-page navigation is confined to allowed hosts, redirects included. It starts with the
+ * sign-in saved by "uxmate login", if there is one, unless `signedOut` asks for a clean start.
+ */
+export async function openWeb(dir, config, { phone = false, signedOut = false, viewport = phone ? PHONE : { width: 1280, height: 800 } } = {}) {
   if (!config.baseUrl) throw new Error('Set baseUrl first: uxmate init --url http://localhost:3000');
   if (!isAllowed(config.baseUrl, config)) throw new Error(`${config.baseUrl} is not an allowed host. Add a test host to allowedHosts in .uxmate/config.json`);
+  const session = signedOut ? undefined : readSession(dir, config);
+  // The app may pass through its sign-in site on the way in, as it did when the sign-in was saved.
+  const mayOpen = url => isAllowed(url, config) || Boolean(session?.through.includes(new URL(url).host));
   const browser = await launchBrowser(dir);
-  const context = await browser.newContext({ viewport: { width: viewport.width, height: viewport.height }, serviceWorkers: 'block', ...(phone ? { isMobile: true, hasTouch: true, deviceScaleFactor: 2 } : {}) });
+  const context = await browser.newContext({ viewport: { width: viewport.width, height: viewport.height }, serviceWorkers: 'block', ...(session ? { storageState: session.state } : {}), ...(phone ? { isMobile: true, hasTouch: true, deviceScaleFactor: 2 } : {}) });
   const refused = [];
   let logs = { consoleErrors: [], failedRequests: [] };
 
@@ -90,13 +104,13 @@ export async function openWeb(dir, config, { phone = false, viewport = phone ? P
     const request = route.request();
     if (!request.isNavigationRequest() || request.frame().parentFrame()) return route.continue();
     const refuse = url => { refused.push(url); return route.abort('blockedbyclient'); };
-    if (!isAllowed(request.url(), config)) return refuse(request.url());
+    if (!mayOpen(request.url())) return refuse(request.url());
     let response;
     try { response = await route.fetch({ maxRedirects: 0 }); } catch { return route.abort('connectionrefused').catch(() => {}); }
     const location = response.headers().location;
     if (response.status() >= 300 && response.status() < 400 && location) {
       const target = new URL(location, request.url()).href;
-      if (!isAllowed(target, config)) return refuse(target);
+      if (!mayOpen(target)) return refuse(target);
     }
     return route.fulfill({ response }).catch(() => {});
   });
@@ -143,17 +157,26 @@ export async function openWeb(dir, config, { phone = false, viewport = phone ? P
       else throw e;
     }
   };
+  let expired = false;
+  const askedAgain = () => { expired = true; return new Error('The app asked to sign in again, so the saved sign-in may have expired. Run "uxmate login" again.'); };
+  const strayed = () => session && /^https?:/.test(page.url()) && !isAllowed(page.url(), config);
   const goto = async url => {
     const target = new URL(url, config.baseUrl).href;
     if (!isAllowed(target, config)) throw new Error(`${target} is not an allowed host`);
     const before = refused.length;
     try { await openPage(target); }
     catch (e) {
-      if (refused.length > before) throw new Error(`${refused.at(-1)} is not an allowed host`);
+      if (refused.length > before) {
+        if (session) throw askedAgain();
+        throw new Error(`${refused.at(-1)} is not an allowed host. If it is the app's sign-in page, run "uxmate login"`);
+      }
       if (/ERR_CONNECTION|ERR_NAME|ERR_ADDRESS/.test(e.message)) throw new Error(`Could not reach ${target}. Is the app running?`);
       throw new Error(`${target} did not load: ${e.message.split('\n')[0]}`);
     }
     await settle();
+    // Being sent to a sign-in page is a wall. Opening a page that has a password field is not.
+    if (session && new URL(page.url()).pathname !== new URL(target).pathname && await asksToSignIn(page, config)) throw askedAgain();
+    if (strayed()) throw askedAgain();
   };
   const find = async ({ role, name }) => {
     const target = page.getByRole(role ?? 'button', name === undefined ? {} : { name, exact: true });
@@ -190,7 +213,12 @@ export async function openWeb(dir, config, { phone = false, viewport = phone ? P
 
   return {
     page, refused,
-    start: () => goto(config.baseUrl),
+    /** True when a saved sign-in is in use, so the login steps in config.json are not needed. */
+    signedIn: Boolean(session),
+    async start() {
+      await goto(config.baseUrl);
+      if (session && await asksToSignIn(page, config)) throw askedAgain();
+    },
     goto,
     /** Performs one action. Returns how long the app took in ms, and where the control was (0 to 1). */
     async act(action) {
@@ -216,6 +244,7 @@ export async function openWeb(dir, config, { phone = false, viewport = phone ? P
       await page.waitForLoadState('load').catch(() => {});
       await settle();
       if (refused.length > before) throw new Error(`${refused.at(-1)} is not an allowed host`);
+      if (strayed()) throw askedAgain();
       return { ms: Math.max(1, Date.now() - began - waited), box };
     },
     /** Checks an expected outcome, allowing it a few seconds to appear. */
@@ -240,6 +269,11 @@ export async function openWeb(dir, config, { phone = false, viewport = phone ? P
     location: () => page.url(),
     title: () => page.title(),
     logs() { const out = logs; logs = { consoleErrors: [], failedRequests: [] }; return out; },
-    close: () => browser.close(),
+    async close() {
+      try {
+        if (session && !expired && isAllowed(page.url(), config) && !isSignInAddress(page.url())) renewSession(dir, config, session, await context.storageState());
+      } catch { /* the page is gone, so keep the sign-in as it was */ }
+      await browser.close();
+    },
   };
 }
