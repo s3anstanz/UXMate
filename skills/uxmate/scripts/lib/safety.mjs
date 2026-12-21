@@ -8,11 +8,18 @@ export function isAllowed(url, config) {
 }
 
 const SIGN_IN = /(^|[/#])(log-?in|sign-?in|sso)(\/|$)/i;
-export const isSignInAddress = url => { try { const u = new URL(url); return SIGN_IN.test(u.pathname) || SIGN_IN.test(u.hash.split('?')[0]); } catch { return false; } };
+const pageOf = u => u.origin + u.pathname.replace(/\/+$/, '') + (/^#!?\//.test(u.hash) ? u.hash.split('?')[0] : '');
+/** True for an address that looks like a sign-in page, or is the one the person named. */
+export const isSignInAddress = (url, config = {}) => {
+  try {
+    const u = new URL(url), named = config.signInUrl && pageOf(new URL(config.signInUrl));
+    return SIGN_IN.test(u.pathname) || SIGN_IN.test(u.hash.split('?')[0]) || Boolean(named) && named === pageOf(u) && named !== pageOf(new URL(config.baseUrl));
+  } catch { return false; }
+};
 
 /** Whether the page on screen is a sign-in page: another site, a sign-in address, or a password field. */
 export async function asksToSignIn(page, config) {
-  if (!isAllowed(page.url(), config) || isSignInAddress(page.url())) return true;
+  if (!isAllowed(page.url(), config) || isSignInAddress(page.url(), config)) return true;
   for (const el of await page.locator('input[type=password]').all()) if (await el.isVisible()) return true;
   return false;
 }

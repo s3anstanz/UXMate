@@ -44,7 +44,7 @@ async function tryOut(dir, config, state, url) {
     await page.screenshot({ path: firstShot(dir) }).catch(() => {}); // for the live page
     // Leave out what the app does not need, such as cookies for the person's Google account.
     const kept = [...contacted], now = await snapshot(context);
-    return { id: randomBytes(8).toString('hex'), uses: 0, origin: new URL(config.baseUrl).origin, kept, through: [...through],
+    return { id: randomBytes(8).toString('hex'), uses: 0, origin: new URL(config.baseUrl).origin, kept, through: [...through], home: page.url(),
       state: { cookies: now.cookies.filter(c => belongs(c, kept)), origins: now.origins.filter(o => kept.includes(new URL(o.origin).hostname)) } };
   } finally { await browser.close(); }
 }
@@ -53,16 +53,17 @@ async function tryOut(dir, config, state, url) {
  * Opens a window where the person signs in however the app asks: password, code, link or single sign-on. They drive
  * it, so it may visit any site. It closes by itself once they are past the sign-in page and the sign-in is shown to work.
  */
-async function signInWindow(dir, config, { launch, wait, confirmed, stopped }) {
+async function signInWindow(dir, config, { launch, wait, confirmed, stopped, tell, check }) {
   const browser = await launch(dir, { window: true });
   try {
     const context = await browser.newContext({ viewport: null });
     let asked = false;
     // Single sign-on can pass through its page too quickly to be seen by looking now and then.
-    context.on('page', p => p.on('framenavigated', f => { if (f === p.mainFrame() && /^https?:/.test(f.url()) && (!isAllowed(f.url(), config) || isSignInAddress(f.url()))) asked = true; }));
+    context.on('page', p => p.on('framenavigated', f => { if (f === p.mainFrame() && /^https?:/.test(f.url()) && (!isAllowed(f.url(), config) || isSignInAddress(f.url(), config))) asked = true; }));
     const first = await context.newPage();
-    try { await first.goto(config.baseUrl, { timeout: 20000 }); }
-    catch (e) { if (/ERR_CONNECTION|ERR_NAME|ERR_ADDRESS/.test(e.message)) throw new Error(`Could not reach ${config.baseUrl}. Is the app running?`); }
+    const start = config.signInUrl ?? config.baseUrl;
+    try { await first.goto(start, { timeout: 20000 }); }
+    catch (e) { if (/ERR_CONNECTION|ERR_NAME|ERR_ADDRESS/.test(e.message)) throw new Error(`Could not reach ${start}. Is the app running, and is that the right address?`); }
     await first.bringToFront().catch(() => {});
     let steady = null, tried = null;
     for (const end = Date.now() + wait; ; await sleep(250)) {
@@ -77,14 +78,16 @@ async function signInWindow(dir, config, { launch, wait, confirmed, stopped }) {
         if (at) wall = asked = true; else inside = page;
       }
       const sure = confirmed();
-      if (!inside || (wall && !sure)) { steady = null; continue; }
-      const url = inside.url();
+      if (!sure && (!inside || wall)) { steady = null; continue; }
+      const url = inside?.url() ?? config.baseUrl;
       if (steady?.url !== url) steady = { url, since: Date.now() };
       // An app whose first page is public waits until the person has been to its sign-in page, or says they are in.
       if (!sure && (!asked || tried === url || Date.now() - steady.since < 1500)) continue;
       tried = url;
-      const session = await tryOut(dir, config, await snapshot(context), url);
+      check(true);
+      const session = await tryOut(dir, config, await snapshot(context), url).finally(() => check(false));
       if (session) return session;
+      tell('Your app still asks to sign in. Finish in the Chrome window.');
     }
   } finally { await browser.close().catch(() => {}); }
 }
@@ -94,17 +97,21 @@ async function signInWindow(dir, config, { launch, wait, confirmed, stopped }) {
  * when the audit finishes, a new one begins, or nothing has used it for a while and no page is open.
  */
 export async function serveSignIn(dir, { launch = launchBrowser, wait = 10 * MINUTE, idle = 30 * MINUTE } = {}) {
-  const config = readState(dir, 'config'), token = randomBytes(24).toString('base64url'), file = join(stateDir(dir), 'signin.json');
-  let session = null, busy = null, problem = '', sure = false, over = false, used = Date.now(), close;
+  const token = randomBytes(24).toString('base64url'), file = join(stateDir(dir), 'signin.json');
+  let session = null, busy = null, checking = false, problem = '', sure = false, over = false, used = Date.now(), close;
   const ended = new Promise(r => { close = () => { over = true; r(); }; });
+  let opened = '', restart = false;
   const open = () => {
-    if (busy) return;
+    const at = readState(dir, 'config').signInUrl;
+    // A different address closes the window that is open and starts again there.
+    if (busy) { restart ||= at !== opened; return; }
+    opened = at; restart = false;
     session = null; problem = ''; sure = false;
-    busy = signInWindow(dir, config, { launch, wait, stopped: () => over, confirmed: () => { const was = sure; sure = false; return was; } })
-      .then(s => { session = s; used = Date.now(); }, e => { problem = e.message.split('\n')[0]; }).finally(() => { busy = null; });
+    busy = signInWindow(dir, readState(dir, 'config'), { tell: text => { problem = text; }, check: on => { checking = on; }, launch, wait, stopped: () => over || restart, confirmed: () => { const was = sure; sure = false; return was; } })
+      .then(s => { session = s; problem = ''; used = Date.now(); }, e => { problem = e.message.split('\n')[0]; }).finally(() => { busy = null; if (restart && !over) open(); });
   };
   const routes = {
-    'GET /status': () => ({ state: busy ? 'open' : session ? 'done' : 'idle', problem, id: session?.id }),
+    'GET /status': () => ({ state: busy ? 'open' : session ? 'done' : 'idle', checking, problem, id: session?.id }),
     'GET /session': () => { used = Date.now(); return session ?? {}; },
     'POST /open': () => { open(); return {}; },
     'POST /confirm': () => { sure = true; return {}; },

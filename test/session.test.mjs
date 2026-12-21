@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url';
 import { launchBrowser } from '../skills/uxmate/scripts/lib/drivers/web.mjs';
 import { crawl } from '../skills/uxmate/scripts/lib/crawl.mjs';
 import { beginAudit, serveLive, serving, takeOver } from '../skills/uxmate/scripts/lib/live.mjs';
-import { forgetSession, readSession, signInStatus } from '../skills/uxmate/scripts/lib/session.mjs';
+import { forgetSession, readSession, signInStatus, startSignIn } from '../skills/uxmate/scripts/lib/session.mjs';
 import { renewed, serveSignIn } from '../skills/uxmate/scripts/lib/signin.mjs';
 import { readState, writeState } from '../skills/uxmate/scripts/lib/state.mjs';
 import { walk } from '../skills/uxmate/scripts/lib/walk.mjs';
@@ -70,7 +70,7 @@ const everything = dir => readdirSync(join(dir, '.uxmate'), { recursive: true, w
 test('signing in once through another site is enough to crawl and walk, and nothing is saved', async t => {
   const app = await startApp(t), dir = tempProject(app.url, { phones: ['iphone-se'], login: [{ type: 'fill', name: 'Email', value: '$UXMATE_EMAIL' }] });
   const config = readState(dir, 'config');
-  await assert.rejects(crawl(dir, config), /needs to sign in first/);
+  await assert.rejects(crawl(dir, config), /run "uxmate login"/);
   const { ended, settled } = await holder(t, dir, { launch: signsIn });
   assert.deepEqual((await settled()).state, 'done', 'the window closes by itself');
   const visits = app.authVisits;
@@ -151,7 +151,7 @@ test('being sent to a sign-in page inside a hash-routed app is noticed', async t
   const { settled } = await holder(t, dir, { launch: person(async p => { await p.getByRole('heading', { name: 'Home' }).waitFor(); await p.evaluate(() => { location.hash = '#/enter'; }); await p.waitForTimeout(600); await p.evaluate(() => { location.hash = '#/home'; }); }) });
   assert.equal((await settled()).state, 'done');
   const x = await crawl(dir, { ...readState(dir, 'config'), phone: false }, { seeds: ['/#/private'] });
-  assert.match(x.skipped[0].reason, /asked to sign in again/);
+  assert.match(x.skipped[0].reason, /asks to sign in, but the sign-in still works elsewhere/);
 });
 
 test('the live page asks for the sign-in, holds the crawl until it is there, and shows the app from inside', async t => {
@@ -162,19 +162,28 @@ test('the live page asks for the sign-in, holds the crawl until it is there, and
   const browser = await launchBrowser(dir); t.after(() => browser.close());
   const page = await browser.newPage({ reducedMotion: 'reduce' });
   await page.goto(`http://127.0.0.1:${up.port}/?t=${up.token}`);
-  await page.getByRole('button', { name: 'Sign in', exact: true }).waitFor();
+  await page.getByRole('heading', { name: 'Sign in to Sample project' }).waitFor();
+  assert.equal(await page.getByLabel('Sign-in page').inputValue(), app.url);
   // The first window is closed again without signing in. The page says so, and offers another.
   let tries = 0; const opens = (...a) => (tries++ ? signsIn : person(async p => { await p.getByRole('link', { name: 'Verify' }).waitFor(); await p.close(); }))(...a);
   await holder(t, dir, { launch: opens });
-  await page.locator('#dock').getByText('The window was closed').waitFor();
-  const crawled = run(dir, 'crawl');
-  await sleep(1500);
-  assert.equal(existsSync(join(dir, '.uxmate', 'exploration.json')), false);
-  await page.getByRole('button', { name: 'Try again' }).click();
-  await page.locator('#dock').getByText('Finish signing in').waitFor();
-  const r = await crawled;
-  assert.equal(r.code, 0, r.err); assert.match(r.out, /Waiting for the person.*Opened 3 pages/s);
+  await page.locator('#signin').getByText('The window was closed').waitFor();
+  await page.getByLabel('Sign-in page').fill('ftp://nope');
+  await page.getByRole('button', { name: /with Chrome|again in Chrome/ }).click();
+  await page.locator('#signin').getByText('is not an address to sign in at').waitFor();
+  await page.getByLabel('Sign-in page').fill('/enter');
+  await page.getByRole('button', { name: /with Chrome|again in Chrome/ }).click();
+  await page.locator('#signin').getByText('Over to Chrome').waitFor();
+  const [r] = await Promise.all([run(dir, 'crawl'), page.locator('#signin').getByText('You\u2019re in').waitFor()]);
+  assert.equal(readState(dir, 'config').signInUrl, `${app.url}/enter`);
+  assert.equal(r.code, 0, r.err); assert.match(r.out, /Opened 3 pages/);
   await page.locator('#dock').getByText('You are signed in').waitFor();
+  await page.locator('#signin').waitFor({ state: 'hidden' });
+  // Switching account happens in the same place, and can be left again.
+  await page.getByRole('button', { name: 'Switch account' }).click();
+  await page.getByRole('button', { name: 'Sign in with Chrome' }).waitFor();
+  await page.getByRole('button', { name: 'Not now' }).click();
+  await page.locator('#signin').waitFor({ state: 'hidden' });
 });
 
 test('choosing to continue signed out lets the audit go on', async t => {
@@ -186,4 +195,52 @@ test('choosing to continue signed out lets the audit go on', async t => {
   await until(async () => await state() === 'needed');
   await fetch(at('skip'), { method: 'POST' });
   assert.equal(await state(), 'skipped');
+});
+
+test('Chrome opens at the address the person gave, and that page never counts as being signed in', async t => {
+  const opened = [], app = createServer((q, r) => {
+    opened.push(q.url);
+    const inside = /in=1/.test(q.headers.cookie ?? '');
+    if (q.url === '/go') { r.writeHead(303, { location: '/', 'set-cookie': 'in=1; Path=/' }); return r.end(); }
+    r.writeHead(200, { 'content-type': 'text/html' }); r.end(`<link rel="icon" href="data:,"><h1>${inside ? 'Inside' : 'Welcome'}</h1><a href="/go">Email me a link</a>`);
+  });
+  await new Promise(r => app.listen(0, '127.0.0.1', r)); t.after(() => { app.close(); app.closeAllConnections(); });
+  const url = `http://127.0.0.1:${app.address().port}`, dir = tempProject('http://localhost:1');
+  assert.equal((await run(dir, 'init', '--url', url, '--sign-in', '/welcome')).code, 0);
+  assert.match((await run(dir, 'init', '--url', url, '--sign-in', 'mailto:me')).err, /not an address/);
+  let page; const { settled } = await holder(t, dir, { launch: person(async p => { page = p; }) });
+  await until(() => opened.length); await sleep(2500);
+  assert.deepEqual([opened, (await signInStatus(dir)).state], [['/welcome'], 'open']);
+  await page.getByRole('link').click();
+  assert.equal((await settled()).state, 'done');
+});
+
+test('a sign-in that ends partway is noticed wherever it shows, and one closed page does not end it', async t => {
+  const live = new Set(), app = createServer((q, r) => {
+    const send = (body, headers = {}) => { r.writeHead(200, { 'content-type': 'text/html', ...headers }); r.end(`<link rel="icon" href="data:,">${body}`); };
+    const go = (location, headers = {}) => { r.writeHead(303, { location, ...headers }); r.end(); };
+    if (q.url === '/enter') { live.add('1'); return go('/', { 'set-cookie': 'in=1; Path=/' }); }
+    if (q.url === '/login') return send('<h1>Log in</h1><label>Password<input type="password"></label><a href="/enter">Email me a link</a>');
+    if (q.url === '/end') { live.clear(); return send('<h1>Ended</h1><a href="/report">Report</a>'); }
+    if (!live.has(/in=(\w+)/.exec(q.headers.cookie ?? '')?.[1]) || q.url === '/admin') return go('/login');
+    send('<h1>Home</h1><a href="/report">Report</a>');
+  });
+  await new Promise(r => app.listen(0, '127.0.0.1', r)); t.after(() => { app.close(); app.closeAllConnections(); });
+  const dir = tempProject(`http://127.0.0.1:${app.address().port}`, { phone: false });
+  const { settled } = await holder(t, dir, { launch: person(p => p.getByRole('link', { name: 'Email me a link' }).click()) });
+  const goto = url => step(url.slice(1), [], { action: { type: 'goto', url } }), click = step('report', [], { action: { type: 'click', role: 'link', name: 'Report' } });
+  const go = async (...steps) => {
+    assert.equal((await settled()).state, 'done');
+    writeState(dir, 'workflows', { workflows: [flow('w', { steps: steps.map((s, i) => ({ ...s, next: steps[i + 1] ? [{ to: steps[i + 1].id, label: 'go' }] : [] })) })] });
+    return { last: (await walk(dir, 'w')).steps.at(-1), after: await signInStatus(dir) };
+  };
+  const closed = await go(goto('/admin'));
+  assert.match(closed.last.error, /may not be allowed to open it/);
+  assert.equal(closed.after.state, 'done');
+  for (const steps of [[goto('/end'), click], [goto('/end'), goto('/report')]]) {
+    const { last, after } = await go(...steps);
+    assert.match(last.error, /asked to sign in again/);
+    assert.deepEqual([after.state, after.problem], ['idle', 'Your app signed you out.']);
+    await startSignIn(dir);
+  }
 });

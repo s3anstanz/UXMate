@@ -1,6 +1,6 @@
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { hasState, readState } from './state.mjs';
+import { hasState, readState, writeState } from './state.mjs';
 
 /**
  * How the commands reach the sign-in. It is held in the memory of one background process (signin.mjs) and
@@ -34,7 +34,16 @@ export const confirmSignIn = dir => ask(dir, 'confirm', {});
 /** Wipes the sign-in and ends the process that held it. */
 export const forgetSession = dir => ask(dir, 'stop', {});
 
-/** Opens the sign-in window, in a background process that outlives this command. */
+/** Saves the address the person signs in at. A path belongs to the app itself. */
+export function setSignInUrl(dir, url) {
+  const config = readState(dir, 'config');
+  let at;
+  try { at = new URL(url.trim(), `${config.baseUrl}/`); } catch { /* explained below */ }
+  if (!at || !/^https?:$/.test(at.protocol)) throw new Error(`"${url}" is not an address to sign in at. Use one such as ${config.baseUrl}/login`);
+  if (config.signInUrl !== at.href) writeState(dir, 'config', { ...config, signInUrl: at.href });
+}
+
+/** Opens Chrome for the person to sign in, in a background process that outlives this command. */
 export async function startSignIn(dir) {
   if (await ask(dir, 'open', {})) return;
   const child = spawn(process.execPath, [CLI, 'login', '--serve', '--dir', dir], { detached: true, stdio: 'ignore', cwd: dir });

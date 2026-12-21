@@ -306,7 +306,6 @@ dialog.sheet { margin: 12px 12px 12px auto; height: calc(100dvh - 24px); max-hei
 #dock.live { grid-template-columns: minmax(200px, 1fr) minmax(0, 560px) minmax(150px, 1fr); }
 .doing { display: grid; gap: 11px; min-width: 0; }
 .doing > p { font-size: 19px; line-height: 1.25; font-weight: 620; letter-spacing: -.014em; display: flex; gap: 12px; align-items: center; min-height: 24px; }
-.doing .hint { font-size: 14px; font-weight: 400; letter-spacing: 0; line-height: 1.35; color: var(--soft); min-height: 0; margin-top: -6px; } .offer { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 4px; }
 #dock.live .side .btn { padding: 0 12px; }
 .beat { flex: none; width: 10px; height: 10px; border-radius: 50%; background: var(--accent); position: relative; }
 .beat::after { content: ""; position: absolute; inset: 0; border-radius: 50%; background: inherit; animation: beat 2s ease-out infinite; }
@@ -331,3 +330,29 @@ dialog.sheet { margin: 12px 12px 12px auto; height: calc(100dvh - 24px); max-hei
   #wait { grid-template-columns: 1fr; } #wait .column:not(:nth-child(2)) { display: none; } .frame.first { width: min(76vw, (100vh - var(--top) - var(--dock) - 48px) * 1.6); }
   .doing > p { font-size: 16px; } .path { font-size: 0; } .path li { padding-top: 0; }
 }
+
+/* Signing in: the app in a browser window of its own, behind frosted glass that clears once the person is in. */
+#signin { position: absolute; inset: var(--top) 0 var(--dock); z-index: 4; display: grid; place-items: safe center; padding: 10px 16px; overflow: auto; } #signin[hidden] { display: none; }
+.signing #wait .first { visibility: hidden; } .signing #canvas, .signing #labels { opacity: .16; pointer-events: none; }
+.gate { width: min(100%, max(440px, (100vh - var(--top) - var(--dock) - 74px) * 1.6)); max-width: 940px; border-radius: 22px; overflow: hidden; display: grid; grid-template-rows: auto 1fr; background: var(--panel); box-shadow: 0 0 0 1px var(--edge), 0 30px 80px var(--shade); animation: arrive .7s var(--out); }
+@keyframes arrive { from { opacity: 0; transform: translateY(18px) scale(.97); } }
+.gate .bar { display: flex; align-items: center; gap: 8px; padding: 9px 16px; border-bottom: 1px solid var(--hair); } .gate .bar i { flex: none; width: 11px; height: 11px; border-radius: 50%; background: var(--fill2); }
+.gate .bar label { flex: 1; min-width: 0; max-width: 560px; margin: 0 auto; min-height: 34px; padding: 0 6px 0 16px; border-radius: 17px; display: flex; align-items: center; gap: 10px; font-size: 14px; background: var(--fill); } .gate .bar label:hover:not(:has(:read-only)) { background: var(--fill2); } .gate .bar label span { flex: none; font-weight: 600; color: var(--soft); }
+.gate .bar input { flex: 1; min-width: 0; min-height: 34px; padding: 0 10px 0 0; border: 0; background: none; font-size: 14px; text-overflow: ellipsis; user-select: text; -webkit-user-select: text; } .gate .bar label:focus-within { outline: 3px solid var(--accent); outline-offset: 2px; } .gate .bar input:focus-visible { outline: 0; }
+.gate .bar::after { content: ""; flex: none; width: 49px; }
+.gate .view { position: relative; display: grid; place-items: center; min-height: max(0px, min(440px, 100vh - var(--top) - var(--dock) - 74px)); overflow: hidden; isolation: isolate; }
+.behind { position: absolute; inset: 0; z-index: -2; background: linear-gradient(140deg, #4c60c4, #97489a 50%, #e8794f); }
+.behind img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: top; opacity: 0; filter: blur(48px) saturate(1.4); transform: scale(1.3); transition: opacity .6s, filter 1.1s var(--out), transform 1.1s var(--out); } .behind img.in { opacity: .5; }
+.gate .view::before { content: ""; position: absolute; inset: 0; z-index: -1; background: radial-gradient(75% 95% at 50% 48%, rgba(24,14,44,.62), rgba(24,14,44,.3)); transition: opacity .9s; }
+.ask-in { display: grid; justify-items: center; gap: 11px; padding: 22px 22px 18px; width: min(430px, 100%); text-align: center; color: #fff; } .ask-in [hidden] { display: none; }
+.ask-in h2 { font-size: 34px; line-height: 1.08; letter-spacing: -.03em; font-weight: 680; overflow-wrap: anywhere; } .ask-in p { color: rgba(255,255,255,.88); text-wrap: balance; } .ask-in p:empty { display: none; }
+.ask-in .btn.big { margin-top: 8px; background: #fff; color: #251634; box-shadow: 0 10px 30px rgba(0,0,0,.28); justify-content: center; } .ask-in .btn.big:hover { background: #f3ecfa; }
+.ask-in .oops { padding: 9px 15px; border-radius: 14px; background: rgba(0,0,0,.36); color: #fff; font-weight: 550; font-size: 14px; }
+.ask-in .quiet { min-height: 34px; padding: 0 12px; font-size: 14px; font-weight: 550; color: #fff; text-decoration: underline; text-underline-offset: 3px; text-decoration-color: rgba(255,255,255,.45); } .ask-in .small { font-size: 13px; line-height: 1.35; }
+.badge { position: relative; width: 68px; height: 68px; border-radius: 50%; display: grid; place-items: center; background: rgba(255,255,255,.17); box-shadow: inset 0 0 0 1px rgba(255,255,255,.38); transition: background-color .4s, transform .5s var(--out); } .badge svg { width: 32px; height: 32px; fill: #fff; }
+[data-mode=open] .badge, [data-mode=checking] .badge { margin: 8px; } [data-mode=open] .badge::after, [data-mode=checking] .badge::after { content: ""; position: absolute; inset: -7px; border-radius: 50%; border: 3px solid rgba(255,255,255,.22); border-top-color: #fff; animation: turn 1.1s linear infinite; } [data-mode=open] .badge::after { animation-duration: 2.6s; }
+@keyframes turn { to { rotate: 360deg; } }
+[data-mode=in] .behind img.in { opacity: 1; filter: none; transform: none; } [data-mode=in] .view::before { opacity: 0; } [data-mode=in] .ask-in { width: auto; padding: 24px 34px 20px; border-radius: 26px; background: rgba(24,14,44,.86); box-shadow: 0 20px 60px rgba(24,14,44,.4); animation: arrive .5s var(--out); } [data-mode=in] .badge { background: #1d9a4c; transform: scale(1.12); } [data-mode=in] .small { display: none; }
+@media (max-height: 800px), (max-width: 760px) { .ask-in { gap: 7px; padding: 14px 18px 12px; } .badge { width: 48px; height: 48px; } .badge svg { width: 24px; height: 24px; } .ask-in h2 { font-size: 26px; } .ask-in .btn.big { min-height: 46px; margin-top: 4px; } }
+@media (max-width: 760px) { .gate .bar i, .gate .bar::after { display: none; } .signing #dock .goal, .signing #dock .side { display: none; } }
+@media (max-height: 660px) { .badge { display: none; } .ask-in h2 { font-size: 22px; } }

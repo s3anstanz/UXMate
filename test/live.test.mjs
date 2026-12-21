@@ -243,17 +243,21 @@ test('nothing on the live page covers or cuts off anything else, at any size', a
     if (process.env.SHOTS) for (const { page, at } of open) await page.screenshot({ path: join(process.env.SHOTS, `${name}-${at}.png`) });
   }
   // The sign-in prompt, in each of its states, on the same page.
-  for (const signIn of [{ state: 'needed', problem: '' }, { state: 'needed', problem: 'You signed in, but the app asked again in a new window. It may keep the sign-in only in the one tab, which cannot be reused.' }, { state: 'open', problem: '' }, { state: 'done', problem: '' }]) {
+  for (const signIn of [{ state: 'needed', problem: '' }, { state: 'needed', problem: 'You signed in, but the app asked again in a new window. It may keep the sign-in only in the one tab, which cannot be reused.' }, { state: 'open', problem: '' }, { state: 'open', checking: true, problem: '' }, { state: 'done', problem: '' }]) {
     await Promise.all(open.map(async ({ page, at }) => {
-      await page.route('**/pulse*', async r => { const got = await (await r.fetch()).json(); await r.fulfill({ json: { live: { ...got.live, quiet: 0, stage: 0, signIn } } }); });
+      await page.route('**/pulse*', async r => { const got = await (await r.fetch()).json(); await r.fulfill({ json: { live: { ...got.live, quiet: 0, stage: 0, signIn: { ...signIn, url: 'https://auth.a-rather-long-practice-name.example.com/sign-in' } } } }); });
       await page.waitForTimeout(1300);
       found.push(...await page.evaluate(() => {
         const out = [], dock = document.querySelector('#dock').getBoundingClientRect(), kids = [...document.querySelectorAll('#dock .doing > *, #dock .side > *')];
         for (const el of document.querySelectorAll('#dock .doing *, #dock .side *')) { const r = el.getBoundingClientRect(); if (r.width && (r.right > dock.right + 1 || r.left < dock.left - 1 || r.bottom > dock.bottom + 1 || r.top < dock.top - 1)) out.push(`${el.textContent} leaves the panel`); }
+        const card = document.querySelector('#signin .gate'), room = document.querySelector('#signin');
+        if (card) { if (room.getBoundingClientRect().bottom > dock.top + 1) out.push('the card runs under the panel'); const c = card.getBoundingClientRect(), all = [...card.querySelectorAll('h2, p, input, button')].filter(e => e.offsetWidth); if (c.left < 0 || c.right > innerWidth) out.push('the card runs off the side'); if (innerHeight >= 640 && room.scrollHeight > room.clientHeight + 1) out.push(`the card does not fit by ${room.scrollHeight - room.clientHeight}`);
+          for (const el of all) if (el.scrollWidth > el.clientWidth + 1 && el.tagName !== 'INPUT') out.push(`${el.textContent} is cut off`);
+          for (const a of all) for (const b of all) { const x = a.getBoundingClientRect(), y = b.getBoundingClientRect(); if (a !== b && x.left < y.right - 1 && y.left < x.right - 1 && x.top < y.bottom - 1 && y.top < x.bottom - 1) out.push(`${a.textContent} covers ${b.textContent}`); } }
         for (const a of kids) for (const b of kids) { const x = a.getBoundingClientRect(), y = b.getBoundingClientRect(); if (a !== b && x.width && y.width && x.left < y.right - 1 && y.left < x.right - 1 && x.top < y.bottom - 1 && y.top < x.bottom - 1) out.push(`${a.textContent} covers ${b.textContent}`); }
         return out;
       }).then(all => all.map(b => `${signIn.state} ${at}: ${b}`)));
-      if (process.env.SHOTS) await page.screenshot({ path: join(process.env.SHOTS, `signin-${signIn.state}${signIn.problem ? '-problem' : ''}-${at}.png`) });
+      if (process.env.SHOTS) await page.screenshot({ path: join(process.env.SHOTS, `signin-${signIn.checking ? 'checking' : signIn.state}${signIn.problem ? '-problem' : ''}-${at}.png`) });
       await page.unrouteAll({ behavior: 'wait' });
     }));
   }

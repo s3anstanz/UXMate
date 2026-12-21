@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { openWeb } from './drivers/web.mjs';
 import { loadMemory } from './memory.mjs';
 import { hasLoginSteps } from './safety.mjs';
-import { confirmSignIn, forgetSession, signInStatus, startSignIn } from './session.mjs';
+import { confirmSignIn, forgetSession, setSignInUrl, signInStatus, startSignIn } from './session.mjs';
 import { boardData, serveBoard } from './review.mjs';
 import { hasState, readState, stateDir, workflowHash, writeState } from './state.mjs';
 
@@ -121,6 +121,9 @@ export async function takeOver(dir) {
   return r && { port: r.port, token: r.token, watching: r.watching };
 }
 
+/** What the agent tells the person, so they look at the one place that signs them in. */
+export const askOnPage = url => `Tell the person now, in chat: "Please sign in to your app here: ${url}"`;
+
 /** Starts the live server in its own process, at the address it had before if there was one. */
 export async function startLive(dir) {
   const up = await serving(dir);
@@ -154,16 +157,16 @@ async function photographFirst(dir) {
 }
 
 /**
- * Holds a command back while the person signs in on the live page. It gives up before most agents would end the
- * command, and says what to do. Without a live page there is nothing to wait for.
+ * Holds a command back while the person signs in. It gives up before most agents would end the command, and says
+ * what to do.
  */
 export async function awaitSignIn(dir, say, ms = 90000) {
   let said = false;
   for (const end = Date.now() + ms; ; await sleep(500)) {
-    const page = await serving(dir), state = (await signInStatus(dir))?.state === 'open' ? 'open' : page?.live?.signIn?.state;
+    const page = await serving(dir), live = page?.live, state = (await signInStatus(dir))?.state === 'open' ? 'open' : live?.signIn?.state;
     if (!['checking', 'needed', 'open'].includes(state)) return;
-    if (state !== 'checking' && !said) { said = true; say('The app asks to sign in. Waiting for the person to do it...'); }
-    if (Date.now() > end) throw new Error(`The person has not signed in yet. Ask them to press "Sign in"${page ? ` on the live page: ${address(page)}` : ''}. Do other work meanwhile, then run this again.`);
+    if (state !== 'checking' && !said) { said = true; say('Waiting for the person to sign in...'); }
+    if (Date.now() > end) throw new Error(state === 'open' ? 'The person has not signed in yet. Remind them of the Chrome window that is open for it. Do other work meanwhile, then run this again.' : `The person has not signed in yet. Ask them to press "Sign in with Chrome" on the live page: ${address(page)}. Do other work meanwhile, then run this again.`);
   }
 }
 
@@ -175,10 +178,11 @@ export async function serveLive(dir, { idle = 30 * MINUTE, after = 10 * MINUTE }
   let asked = 0, last = null, handed = false, close, needs, signIn = null, skipped = saved.skipSignIn ?? false;
   /** Whether the person should sign in, asked again on every beat because a window may be open. */
   const lookAtSignIn = async () => {
-    if (readState(dir, 'config').platform === 'ios') return;
+    const config = readState(dir, 'config'), { signInUrl, baseUrl } = config;
+    if (config.platform === 'ios') return;
     const held = await signInStatus(dir);
-    const state = held && held.state !== 'idle' ? held.state : needs === undefined ? 'checking' : !needs && !held?.problem ? 'none' : skipped ? 'skipped' : 'needed';
-    signIn = { state, problem: held?.problem ?? '', id: held?.id };
+    const state = held && held.state !== 'idle' ? held.state : needs === undefined ? 'checking' : !needs && !held?.problem && !(signInUrl && !hasLoginSteps(config)) ? 'none' : skipped ? 'skipped' : 'needed';
+    signIn = { state, checking: held?.checking, problem: held?.problem ?? '', id: held?.id, url: signInUrl ?? baseUrl };
   };
   const ended = new Promise(r => { close = r; });
   const now = () => {
@@ -194,7 +198,12 @@ export async function serveLive(dir, { idle = 30 * MINUTE, after = 10 * MINUTE }
       'GET /live': async () => { await lookAtSignIn(); const watching = Date.now() - asked < 5000; return { live: now(), watching }; },
       'GET /pulse': async () => { asked = Date.now(); await lookAtSignIn(); return { live: now() }; },
       'POST /handover': () => { handed = true; setImmediate(close); return { watching: Date.now() - asked < 90000 }; },
-      'POST /signin': async () => { skipped = false; await startSignIn(dir); return {}; },
+      'POST /signin': async (req, send) => {
+        let raw = '';
+        for await (const chunk of req) { raw += chunk; if (raw.length > 5000) return send(413, 'Too much data'); }
+        try { if (raw) setSignInUrl(dir, JSON.parse(raw).url); } catch (e) { return send(400, e.message); }
+        skipped = false; await startSignIn(dir); return {};
+      },
       'POST /signedin': async () => { await confirmSignIn(dir); return {}; },
       'POST /skip': () => { skipped = true; saveLive(dir, { ...readState(dir, 'live'), skipSignIn: true }); return {}; },
       'GET /first': () => existsSync(firstShot(dir)) ? readFileSync(firstShot(dir)) : null,

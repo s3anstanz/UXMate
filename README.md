@@ -89,7 +89,7 @@ The assistant runs UXMate's scripts in a terminal. Let it start a browser and op
 
 Everything it records goes in `.uxmate/` inside your project, so the next run, or a teammate, can pick up where the last one stopped. Setting up adds two lines to your `.gitignore`: `.uxmate/*` keeps screenshots and results out of git, and `!.uxmate/memory.json` shares past decisions and known issues with your team.
 
-If your app needs signing in, the live page asks you to. Press **Sign in**, sign in the way you normally do in the window that opens, whether that is a password, a code, a magic link or single sign-on, and it closes by itself. UXMate never sees your password and never saves the sign-in: it stays in memory and is gone when the audit ends. A test account is best, because walks create records in the account you use. Some providers, Google among them, may refuse to sign in inside an automated browser; use another way in if that happens.
+If your app needs signing in, your assistant asks which address to test, such as localhost or staging, and where you sign in before it starts. The live page then has a **Sign in with Chrome** button. Press it and sign in the way you normally do, whether that is a password, a code, a magic link or single sign-on. The window closes by itself and the audit carries on. UXMate never sees your password and never saves the sign-in: it stays in memory and is gone when the audit ends. A test account is best, because walks create records in the account you use. Some providers, Google among them, may refuse to sign in inside an automated browser; use another way in if that happens.
 
 For an agent running where nobody can sign in, set a test account's `UXMATE_EMAIL` and `UXMATE_PASSWORD` as environment variables there.
 

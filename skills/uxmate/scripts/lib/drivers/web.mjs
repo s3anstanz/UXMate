@@ -158,7 +158,20 @@ export async function openWeb(dir, config, { phone = false, signedOut = false, v
     }
   };
   let walled = false, expired = false;
-  const askedAgain = () => Object.assign(new Error('The app asked to sign in again. The sign-in may have expired.'), { walled: true });
+  const askedAgain = () => Object.assign(new Error('The app asked to sign in again. Run "uxmate login" and ask the person to sign in.'), { walled: true });
+  /** Whether the sign-in stopped working: the page that proved it asks to sign in now. One page may ask for other reasons. */
+  const lapsed = async () => {
+    if (expired) return true;
+    const seen = refused.length, kept = logs, tab = await context.newPage();
+    logs = { consoleErrors: [], failedRequests: [] };
+    try {
+      await tab.goto(session.home, { waitUntil: 'load', timeout: 20000 }).catch(() => {});
+      await tab.waitForLoadState('networkidle', { timeout: 3000 }).catch(() => {});
+      return expired = refused.length > seen || /^https?:/.test(tab.url()) && await asksToSignIn(tab, config);
+    } finally { refused.length = seen; logs = kept; await tab.close().catch(() => {}); }
+  };
+  /** Why a page asked a signed-in person to sign in. */
+  const wall = async url => await lapsed() ? askedAgain() : new Error(`${url} asks to sign in, but the sign-in still works elsewhere. The account may not be allowed to open it.`);
   const route = url => { const u = new URL(url); return u.pathname + (/^#!?\//.test(u.hash) ? u.hash : ''); };
   const strayed = () => session && /^https?:/.test(page.url()) && !isAllowed(page.url(), config);
   const goto = async url => {
@@ -168,8 +181,8 @@ export async function openWeb(dir, config, { phone = false, signedOut = false, v
     try { await openPage(target); }
     catch (e) {
       if (refused.length > before) {
-        if (session) throw askedAgain();
-        throw new Error(`${refused.at(-1)} is not an allowed host. If it is the app's sign-in page, the person needs to sign in first`);
+        if (session) throw await wall(target);
+        throw new Error(`${refused.at(-1)} is not an allowed host. If it is the app's sign-in page, run "uxmate login" and ask the person to sign in`);
       }
       if (/ERR_CONNECTION|ERR_NAME|ERR_ADDRESS/.test(e.message)) throw new Error(`Could not reach ${target}. Is the app running?`);
       throw new Error(`${target} did not load: ${e.message.split('\n')[0]}`);
@@ -177,8 +190,8 @@ export async function openWeb(dir, config, { phone = false, signedOut = false, v
     await settle();
     // Being sent to a sign-in page is a wall. Opening a page that has a password field is not.
     // Ask the page where it is: a move between hash routes can take a moment to reach page.url().
-    if (session && route(await page.evaluate(() => location.href).catch(() => page.url())) !== route(target) && await asksToSignIn(page, config)) throw askedAgain();
-    if (strayed()) throw askedAgain();
+    if (session && route(await page.evaluate(() => location.href).catch(() => page.url())) !== route(target) && await asksToSignIn(page, config)) throw await wall(target);
+    if (strayed()) throw await wall(target);
   };
   const find = async ({ role, name }) => {
     const target = page.getByRole(role ?? 'button', name === undefined ? {} : { name, exact: true });
@@ -227,7 +240,7 @@ export async function openWeb(dir, config, { phone = false, signedOut = false, v
     goto,
     /** Performs one action. Returns how long the app took in ms, and where the control was (0 to 1). */
     async act(action) {
-      const before = refused.length, asked = moves.asked, began = Date.now();
+      const before = refused.length, asked = moves.asked, from = page.url(), began = Date.now();
       waited = 0;
       let box;
       const locate = async target => {
@@ -248,9 +261,12 @@ export async function openWeb(dir, config, { phone = false, signedOut = false, v
       if (['click', 'press'].includes(action.type)) await arrive(asked);
       await page.waitForLoadState('load').catch(() => {});
       await settle();
-      if (refused.length > before) throw new Error(`${refused.at(-1)} is not an allowed host`);
-      if (strayed()) throw askedAgain();
-      return { ms: Math.max(1, Date.now() - began - waited), box };
+      const ms = Math.max(1, Date.now() - began - waited), elsewhere = refused[before];
+      if (elsewhere) { if (session && await lapsed()) throw askedAgain(); throw new Error(`${elsewhere} is not an allowed host`); }
+      if (strayed()) throw await wall(page.url());
+      // A page to change a password looks like a sign-in page too, so check that the sign-in still works.
+      if (session && ['click', 'press'].includes(action.type) && route(page.url()) !== route(from) && await asksToSignIn(page, config) && await lapsed()) throw askedAgain();
+      return { ms, box };
     },
     /** Checks an expected outcome, allowing it a few seconds to appear. */
     async check(expect) {
@@ -277,7 +293,7 @@ export async function openWeb(dir, config, { phone = false, signedOut = false, v
     async close() {
       try {
         if (expired) await expireSession(dir, session);
-        else if (session && isAllowed(page.url(), config) && !isSignInAddress(page.url())) await renewSession(dir, session, await context.storageState({ indexedDB: true }).catch(() => context.storageState()));
+        else if (session && isAllowed(page.url(), config) && !isSignInAddress(page.url(), config)) await renewSession(dir, session, await context.storageState({ indexedDB: true }).catch(() => context.storageState()));
       } catch { /* the page is gone, so keep the sign-in as it was */ }
       await browser.close();
     },

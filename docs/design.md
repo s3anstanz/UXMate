@@ -166,7 +166,7 @@ How it does that:
   as Delete, Buy, Send, or Sign Out, and starts from a fresh install.
 - The web crawler only follows links and opens pages; it does not submit forms or
   press buttons. Destructive actions by testers require `allowDestructive`.
-- The person signs in themselves, in a window the live page opens. A background process holds the resulting session in memory, hands it to
+- The person signs in themselves, in a Chrome window that the live page opens at the address they gave. A background process holds the resulting session in memory, hands it to
   `crawl` and `walk` on this computer, and ends with the audit. It is never written to a file, and cookies for sites the app does not
   contact are dropped. Unattended runs use a test account from environment variables.
 - The approval gate is enforced in code: `uxmate assign` refuses to run unless the

@@ -7,12 +7,12 @@ import { coverage } from './lib/coverage.mjs';
 import { crawl } from './lib/crawl.mjs';
 import { launchBrowser, phonesFor } from './lib/drivers/web.mjs';
 import { finish } from './lib/finish.mjs';
-import { awaitSignIn, beginAudit, noBrowser, openBrowser, serveLive, startLive, takeOver, wasSeen } from './lib/live.mjs';
+import { askOnPage, awaitSignIn, beginAudit, noBrowser, openBrowser, serveLive, serving, startLive, takeOver, wasSeen } from './lib/live.mjs';
 import { carriedDecisions, describeMemory, ignoreIssue } from './lib/memory.mjs';
 import { report } from './lib/report.mjs';
 import { agreements, startReview, submit, walkedUrls } from './lib/review.mjs';
 import { isSignInAddress } from './lib/safety.mjs';
-import { forgetSession, readSession, signInStatus, startSignIn } from './lib/session.mjs';
+import { forgetSession, readSession, setSignInUrl, signInStatus, startSignIn } from './lib/session.mjs';
 import { checkIos, fixNext, runProgram } from './lib/setup-ios.mjs';
 import { serveSignIn } from './lib/signin.mjs';
 import { hasState, initProject, readState, writeState } from './lib/state.mjs';
@@ -21,12 +21,13 @@ import { UNIQUE, walk } from './lib/walk.mjs';
 const HELP = `UXMate
 
   uxmate init --url <address>            Set up .uxmate/ in this project (adds it to .gitignore)
+       [--sign-in <address>]             Where the person signs in, if the app needs it
   uxmate init --ios --app <path> --bundle <id>  Set up a simulator build
   uxmate confirm-backend                 Confirm the current build uses test data
   uxmate walk <id> --approve-actions     Run reviewed iOS actions on a disposable simulator
   uxmate doctor                          Check that a browser can start
   uxmate live [--no-open]                Open a page that shows this audit as it happens
-  uxmate login                           Open the sign-in window without the live page
+  uxmate login [--url <address>]         Ask the person to sign in, and wait for them
   uxmate crawl [--seed <path>]           Explore the app (repeat --seed for pages nothing links to)
   uxmate mark <item> <status> [--reason] Record an item as reached, blocked, or unreached
   uxmate coverage                        Compare the code with what was reached
@@ -52,7 +53,7 @@ const HELP = `UXMate
 const { values: opt, positionals: [command = 'help', ...args] } = parseArgs({
   allowPositionals: true,
   options: {
-    dir: { type: 'string' }, url: { type: 'string' }, seed: { type: 'string', multiple: true }, reason: { type: 'string' }, all: { type: 'boolean' }, only: { type: 'string' },
+    dir: { type: 'string' }, 'sign-in': { type: 'string' }, url: { type: 'string' }, seed: { type: 'string', multiple: true }, reason: { type: 'string' }, all: { type: 'boolean' }, only: { type: 'string' },
     'no-open': { type: 'boolean' }, serve: { type: 'boolean' }, comment: { type: 'string' }, proposal: { type: 'string' }, 'test-current': { type: 'boolean' }, help: { type: 'boolean' },
     ios: {type:'boolean'}, app: {type:'string'}, bundle: {type:'string'}, 'approve-actions': {type:'boolean'},
     fix: { type: 'boolean' }, yes: { type: 'boolean' },
@@ -82,6 +83,7 @@ const commands = {
     }
     const url = new URL(need(opt.url, '--url'));
     const { gitignore } = initProject(dir, { platform: 'web', baseUrl: url.href.replace(/\/$/, '') });
+    if (opt['sign-in']) setSignInUrl(dir, opt['sign-in']);
     await beginAudit(dir);
     say('Ready. Settings are in .uxmate/config.json');
     if (gitignore) say('Added ".uxmate/*" and "!.uxmate/memory.json" to .gitignore, so screenshots and results stay out of git and only memory is shared.');
@@ -94,7 +96,16 @@ const commands = {
   async login() {
     if (readState(dir, 'config').platform === 'ios') throw new Error('"uxmate login" works for web apps only');
     if (opt.serve) return serveSignIn(dir);
-    if ((await signInStatus(dir))?.state !== 'open') await startSignIn(dir);
+    if (opt.url) setSignInUrl(dir, opt.url);
+    const page = await serving(dir), open = (await signInStatus(dir))?.state === 'open';
+    // There is only ever one place to sign in: the live page when it is up, and Chrome directly when it is not.
+    if (page?.live && !open) say(askOnPage(await startLive(dir)));
+    else {
+      // A window that is open at another address starts again at this one.
+      if (opt.url || !open) await startSignIn(dir);
+      const { signInUrl, baseUrl } = readState(dir, 'config');
+      say(`Chrome is opening ${signInUrl ?? baseUrl}. Tell the person now, in chat: "I've opened Chrome. Please sign in there, and the window will close by itself."`);
+    }
     await awaitSignIn(dir, say);
     const { state, problem } = await signInStatus(dir) ?? {};
     if (state !== 'done') throw new Error(problem || 'Nobody signed in.');
@@ -108,6 +119,7 @@ const commands = {
     if (why) return say(`No live page: ${why}. ${quiet}`);
     const url = await startLive(dir);
     say(`Live page: ${url}\nIt follows the audit by itself and works only on this computer. Carry on with the next stage.`);
+    if (readState(dir, 'config').signInUrl && !await readSession(dir, readState(dir, 'config'))) say(askOnPage(url));
     if (opt['no-open']) return;
     if (!await openBrowser(url) || !await wasSeen(dir)) say(`No browser opened it, so nobody may be watching. ${quiet}`);
   },
@@ -119,7 +131,7 @@ const commands = {
       if (x.failedPaths) say(`Incomplete exploration: ${x.failedPaths} paths failed. See skipped in exploration.json.`);
       if (x.limitHit) say(`Partial exploration: ${x.limits.join(', ')}. ${x.remaining} candidates remain.`);
     } else say(`Opened ${x.pages.length} pages and skipped ${x.skipped.length}.${x.limitHit ? ' A limit was reached, so this is not everything.' : ''}`);
-    if (x.pages[0] && isSignInAddress(x.pages[0].url) && !await readSession(dir, readState(dir, 'config'))) say('The app asks people to sign in, so only its public pages were opened.');
+    if (x.pages[0] && isSignInAddress(x.pages[0].url, readState(dir, 'config')) && !await readSession(dir, readState(dir, 'config'))) say('The app asks people to sign in, so only its public pages were opened.');
     for (const s of x.skipped) say(`  skipped ${s.control?.name || s.control?.accessibilityIdentifier || s.url}: ${s.reason}`);
     const problems = new Map(), phones = phonesFor(readState(dir, 'config'));
     for (const p of x.pages) {

@@ -80,7 +80,7 @@ const nativePath = list(obj({ action, url: text, viewport: text, title: text }))
 const schemas = {
   config: obj({
     platform: one('web', 'ios'), 'baseUrl?': str, allowedHosts: list(str), allowDestructive: bool, 'allowCleanup?': bool, 'phone?': bool, 'phones?': list(text),
-    maxPages: count, maxPerRoute: count, maxWorkflows: count, 'login?': list(action),
+    maxPages: count, maxPerRoute: count, maxWorkflows: count, 'login?': list(action), 'signInUrl?': text,
     'ios?': obj({ bundleId: text, appPath: text, device: text, testBackendConfirmed: bool,
       'navigation?': list(destination), 'maxActions?': count, 'maxDepth?': count, 'maxDurationSeconds?': count,
       'resetStrategy?': one('relaunch','reinstall','fixture'), 'fixtureArguments?': list(text),
