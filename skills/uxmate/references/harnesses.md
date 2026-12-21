@@ -8,7 +8,7 @@ The files you produce are the same everywhere. Only the way you share out the wo
 
 **If you have no browser tool,** `uxmate crawl` and `uxmate walk` drive one for you.
 
-**If nobody is there to respond,** such as in a scheduled run, never wait at the board. Workflows whose earlier verdicts still apply keep them. List the rest as needing review, and stop before testing anything unapproved. If the person asked for the whole audit without them and said you may test, follow "Running start to finish" in `SKILL.md` instead.
+**If nobody is there to respond,** such as in a scheduled run, never wait at the board. Workflows whose earlier verdicts still apply keep them. List the rest as needing review, and stop before testing anything unapproved. If the person asked for `uxmate auto`, follow "Auto" in `SKILL.md` instead.
 
 **Permissions.** The scripts need to start a browser, open the app's address, and write to `.uxmate/`. Ask for those and nothing broader. If your sandbox blocks a browser from starting or from reaching the app's local address, ask the person to allow that one command rather than turning the sandbox off.
 

@@ -1008,3 +1008,7 @@ dialog.picture p {
     display: none;
   }
 }
+figure select {
+  width: 100%;
+  margin-top: 7px;
+}

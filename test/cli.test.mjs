@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
-import { readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { readState, writeState } from '../skills/uxmate/scripts/lib/state.mjs';
 import { startSampleApp } from '../sample-app/server.mjs';
@@ -103,33 +103,80 @@ test('CLI hands off a saved issue and reports a single blocked recheck as partia
   assert.equal(readState(dir, 'memory').issues[0].status, 'open');
 });
 
-test('a first round tests the top workflows and records no verdicts', async () => {
-  const dir = projectWith([1, 2, 3, 4, 5, 6, 7].map(n => flow(`f${n}`, { score: n })));
-  assert.equal((await run(dir, 'decide', 'f7', 'not_real')).code, 0);
-  // The person's requested changes still come first.
-  assert.match((await run(dir, 'approve', '--first-round')).err, /asked for changes/);
+test('auto leads an agent to a full report without approvals, and records no verdicts', async () => {
+  const dir = tempDir(), auto = () => run(dir, 'auto');
+  const has = (name, data) => writeState(dir, name, data);
+  assert.match((await auto()).out, /Not finished.*uxmate init/);
+  await run(dir, 'init', '--url', 'http://localhost:3000');
+  assert.match((await auto()).out, /Stage 1/);
+  has('inventory', { items: [] });
+  assert.match((await auto()).out, /Stage 2/);
+  has('exploration', { pages: [], skipped: [], limitHit: false, marks: [] });
+  assert.match((await auto()).out, /Stage 3: research/);
+  const workflows = [1, 2, 3, 4, 5, 6, 7].map(n => flow(`f${n}`, { score: n }));
+  has('workflows', { workflows });
+  assert.match((await auto()).out, /walk --all/);
+  // The person turned one down in an earlier run, so it is never tested.
+  const walked = workflows.map(w => ({ ...w, steps: w.steps.map(s => ({ ...s, missed: 'Not recorded in this test' })) }));
+  has('workflows', { workflows: walked });
+  await run(dir, 'decide', 'f7', 'not_real');
+  assert.match((await auto()).err, /asked for changes/);
   rmSync(join(dir, '.uxmate', 'approval.json'));
-  assert.equal((await run(dir, 'approve', '--first-round')).code, 0);
-  assert.match((await run(dir, 'assign')).out, /10 assignments/);
+  assert.match((await auto()).out, /test these 10 assignments/);
   const jobs = readState(dir, 'assignments').assignments;
   assert.deepEqual([...new Set(jobs.map(j => j.workflowId))], ['f6', 'f5', 'f4', 'f3', 'f2']);
   assert.deepEqual([...new Set(jobs.map(j => j.lens))], ['happy', 'edge']);
-  assert.match((await run(dir, 'report')).out, /10 not tested/);
-  const scope = /First round only: 5 of 7 workflows were picked for testing/;
-  assert.match(readFileSync(join(dir, '.uxmate', 'report.md'), 'utf8'), scope);
-  assert.match(readFileSync(join(dir, '.uxmate', 'report.html'), 'utf8'), scope);
-  assert.equal((await run(dir, 'finish')).code, 0);
+  for (const [i, j] of jobs.entries()) {
+    has(`results/${j.id}`, { assignmentId: j.id, by: 'tester', outcome: 'passed', notes: '' });
+    if (!i) assert.match((await auto()).out, /test these 9 assignments/);
+  }
+  const end = await auto();
+  assert.equal(end.code, 0, end.err);
+  assert.match(end.out, /Done\. Send the person this file: .*runs.1.report\.html/);
+  const html = readFileSync(join(dir, '.uxmate', 'runs', '1', 'report.html'), 'utf8');
+  assert.match(html, /First round only: 5 of 7 workflows were picked for testing/);
+  assert.match(html, /Flow f1/);
   assert.deepEqual(Object.keys(readState(dir, 'memory').verdicts), ['f7']);
-  assert.match((await run(dir, 'assign')).err, /not been approved/);
+  // Asking again names the same report. Only a new walk starts another run.
+  assert.match((await auto()).out, /Done.*runs.1.report\.html/);
+  assert.equal(readState(dir, 'memory').run, 2);
+  has('workflows', { workflows: walked });
+  assert.match((await auto()).out, /test these 10 assignments/);
 });
 
-test('a first round is refused for iOS, after edits, and for a recheck', async () => {
+test('auto is refused for iOS and never opens a recheck or changed workflows', async () => {
   const ios = projectWith([flow('a')]);
   writeState(ios, 'config', { ...readState(ios, 'config'), platform: 'ios' });
-  assert.match((await run(ios, 'approve', '--first-round')).err, /web apps only/);
-  const dir = projectWith([flow('a')]);
-  await run(dir, 'approve', '--first-round');
+  assert.match((await run(ios, 'auto')).err, /web apps only/);
+  const dir = projectWith([flow('a', { steps: [{ id: 'one', label: 'Open', screenshot: 'shots/x/one.png', friction: [], next: [] }] })]);
+  writeState(dir, 'inventory', { items: [] });
+  writeState(dir, 'exploration', { pages: [], skipped: [], limitHit: false, marks: [] });
+  assert.match((await run(dir, 'auto')).out, /test these 2 assignments/);
   assert.match((await run(dir, 'recheck', 'issue-1')).err, /person has reviewed/);
   writeState(dir, 'workflows', { workflows: [flow('a', { title: 'Changed' })] });
   assert.match((await run(dir, 'assign')).err, /changed since/);
+});
+
+test('auto stops when a started run no longer matches its workflows, or is only a recheck', async () => {
+  const shown = title => flow('a', { title, steps: [{ id: 'one', label: 'Open', screenshot: 'shots/x/one.png', friction: [], next: [] }] });
+  const dir = projectWith([shown('First')]), auto = () => run(dir, 'auto');
+  writeState(dir, 'inventory', { items: [] });
+  writeState(dir, 'exploration', { pages: [], skipped: [], limitHit: false, marks: [] });
+  await auto();
+  const { assignments } = readState(dir, 'assignments'), approval = readState(dir, 'approval');
+  for (const { id } of assignments) writeState(dir, `results/${id}`, { assignmentId: id, by: 'tester', outcome: 'passed', notes: '' });
+  // Every result is in, so without these checks the next call would archive them.
+  writeState(dir, 'workflows', { workflows: [shown('Changed')] });
+  assert.match((await auto()).err, /changed after testing started/);
+  writeState(dir, 'workflows', { workflows: [shown('First')] });
+  writeState(dir, 'approval', { ...approval, status: 'changes_requested' });
+  assert.match((await auto()).err, /asked for changes/);
+  writeState(dir, 'approval', approval);
+  writeState(dir, 'assignments', { target: 'issue-1', assignments: [{ id: 'issue-1--recheck', workflowId: 'a', lens: 'recheck', issueId: 'issue-1' }] });
+  assert.match((await auto()).err, /recheck of issue-1 is in progress/);
+  assert.equal(existsSync(join(dir, '.uxmate', 'runs')), false);
+  // Following the advice for changed workflows starts a fresh first round.
+  writeState(dir, 'workflows', { workflows: [shown('Changed')] });
+  for (const f of ['assignments.json', 'results']) rmSync(join(dir, '.uxmate', f), { recursive: true });
+  assert.match((await auto()).out, /test these 2 assignments/);
 });

@@ -40,7 +40,7 @@ Start with **Overview** or **All screens**. Open a workflow to confirm its steps
 
 ## Read your results
 
-Open `.uxmate/report.html` after running `uxmate report`. **Workflows** is the whole board: every journey, screen and rough spot, on desktop and phones. **Findings** lists the test results. In Findings, start with incomplete checks, then filter findings by type or device. Select a finding to inspect the steps, expected and observed behavior, and screenshot evidence. Keyboard users can tab through the findings and dismiss dialogs with Escape.
+Open `.uxmate/report.html` after running `uxmate report`. It always opens on **Workflows**, the whole board: every journey, screen and rough spot, on desktop and phones. **Findings** holds the test results, and you can switch back at any time. In Findings, start with incomplete checks, then filter findings by type or device. Select a finding to inspect the steps, expected and observed behavior, and screenshot evidence. Keyboard users can tab through the findings and dismiss dialogs with Escape.
 
 Use **Copy fix request** to prepare a prompt for your assistant. **Recheck issue** prepares instructions for a saved bug. Neither action runs code. After `uxmate finish`, open the numbered report under `.uxmate/runs/` for the saved issue IDs. The Markdown report is still available.
 
@@ -91,17 +91,19 @@ If your app needs signing in, use a test account. Set its details in the termina
 
 Records a walk creates get their own names, and can be removed afterwards if you allow it.
 
-### Hand the whole audit to an agent
+### Get the full report without approvals
 
-To get a finished report without answering questions along the way, send your agent this:
+Add `auto` to go all the way to the report without stopping for approval. Use it for an agent working alone, or when one agent hands the job to another.
 
-> Use UXMate to audit this app start to finish without me. You may test it.
+| Where | What to send |
+|---|---|
+| Cursor, Claude Code | `/uxmate auto` |
+| Codex | `$uxmate auto` |
+| A bot in Slack or another chat | "Run uxmate auto on this app and send me the report file." |
 
-The second sentence matters: it gives permission to test. The agent maps the app, records the workflows, runs two checks on each of the five most important ones, and sends you one report file with the workflow board and the bugs in it. If it needs a test login or a browser, it asks once at the start.
+Asking for `auto` gives permission to test. The agent maps the app, records the workflows, runs two checks on each of the five most important ones, and sends you one report file. If it needs a test login or a browser, it asks once at the start.
 
-The same words work when one agent hands the job to another, such as a bot asking Cursor. Have it pass on your request word for word.
-
-Your verdicts stay yours. Nothing is marked right or wrong for you. Judge the workflows in the report's **Workflows** view, then use **Copy for chat** to send your review back to the agent. If the agent runs on your computer, you can also say "open the UXMate board". An agent working alone lists its bugs as unconfirmed, because a second agent has to reproduce them. This works for web apps only; iPhone apps still need your approval along the way.
+The report always opens on the workflow board, with the findings beside it. Nothing is marked right or wrong for you: judge the workflows there, then use **Copy for chat** to send your review back to the agent. An agent working alone lists its bugs as unconfirmed, because a second agent has to reproduce them. This works for web apps only; iPhone apps still need your approval along the way.
 
 ### iPhone apps
 
@@ -130,7 +132,7 @@ Your own assistant does the thinking, so the quality and cost depend on the mode
 
 - Only apps on your own computer are opened by default. You have to name any other test site.
 - Risky actions such as Delete are refused unless you allow them.
-- Nothing is tested until you approve it on the board, or say in your request that the agent may test. Approval is checked in code. If the workflows change after you approve, you are asked again.
+- Nothing is tested until you approve it on the board, or ask for `auto`. Approval is checked in code. If the workflows change after you approve, you are asked again.
 - It proposes improvements but never changes your app.
 - Passwords come from environment variables and are not saved.
 
