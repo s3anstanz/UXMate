@@ -220,7 +220,7 @@ export async function walk(dir, workflowId, { screens = ['desktop', 'phone'], ..
       const results = await walkSteps(dir, config, workflow.steps, i ? `${folder}/phones/${device.id}` : `${folder}/phone`, { cleanup: workflow.cleanup, ...options, phone: true, viewport, notes });
       for (const r of results) {
         const step = workflow.steps.find(s => s.id === r.id);
-        const shot = r.ok ? { screenshot: r.screenshot, url: r.url, ms: r.ms, ...(r.wide ? { wide: r.wide } : {}), ...(r.checked ? { checked: r.checked } : {}) } : { missed: whyMissed(r) };
+        const shot = r.ok ? { device: device.id, screenshot: r.screenshot, url: r.url, ms: r.ms, ...(r.wide ? { wide: r.wide } : {}), ...(r.checked ? { checked: r.checked } : {}) } : { device: device.id, missed: whyMissed(r) };
         if (!i) {
           step.phone = shot;
           if (step.action) put(step.action, 'phoneBox', r.actionBox);

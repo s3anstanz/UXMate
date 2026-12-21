@@ -33,10 +33,10 @@ async function photographOnPhone(dir, config, pages, device, main) {
     for (const action of config.login ?? []) await driver.act(action);
     for (const p of pages) {
       const file = p.screenshot.split('/').at(-1);
-      try { await driver.goto(p.url); } catch (e) { keep(p, { missed: e.message }); continue; }
+      try { await driver.goto(p.url); } catch (e) { keep(p, { device: device.id, missed: e.message }); continue; }
       await driver.screenshot(join(folder, file));
       const wide = await driver.wide();
-      keep(p, { screenshot: `${at}/${file}`, ...(wide ? { wide } : {}) });
+      keep(p, { device: device.id, screenshot: `${at}/${file}`, ...(wide ? { wide } : {}) });
     }
   } finally { await driver.close(); }
 }

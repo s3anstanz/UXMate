@@ -54,9 +54,10 @@ const outcome = (v, at, out) => {
 };
 const outcomes = (v, at, out) => Array.isArray(v) ? list(outcome)(v, at, out) : outcome(v, at, out);
 const checked = list(obj({ passed: bool, 'saw?': str }));
-const phone = obj({ 'screenshot?': str, 'url?': str, 'ms?': num, 'missed?': str, 'wide?': num, 'checked?': checked });
+// "device" is the phone that took it, from the phones in config.json.
+const phone = obj({ 'device?': str, 'screenshot?': str, 'url?': str, 'ms?': num, 'missed?': str, 'wide?': num, 'checked?': checked });
 // Phones other than the main one, by id. "boxes" follows the step's friction, in order; "actionBox" is the action's.
-const otherPhones = map(obj({ 'screenshot?': str, 'url?': str, 'ms?': num, 'missed?': str, 'wide?': num, 'checked?': checked, 'actionBox?': list(num), 'boxes?': list((v, at, out) => v === null || list(num)(v, at, out)) }));
+const otherPhones = map(obj({ 'device?': str, 'screenshot?': str, 'url?': str, 'ms?': num, 'missed?': str, 'wide?': num, 'checked?': checked, 'actionBox?': list(num), 'boxes?': list((v, at, out) => v === null || list(num)(v, at, out)) }));
 const step = obj({
   id, label: text, 'action?': action, 'expect?': outcomes, 'checked?': checked, 'expectedScreen?': text, 'captureOmitted?': text, 'screenshot?': str, 'url?': str, 'ms?': num, 'fields?': num, 'required?': num, 'missed?': str,
   // "phoneFirst" is what a phone needs before the action, such as opening a menu. The walk fills in "phone".

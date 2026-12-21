@@ -196,6 +196,21 @@ test('on a phone, a menu picks which phone, and says which ones a page is too wi
   assert.deepEqual(errors, []);
 });
 
+test('each picture shows under the phone that took it, even after the phone list changes', async t => {
+  const flows = twoSizes();
+  // Recorded when iPhone SE was the main phone, and iPhone 18 Pro another.
+  for (const s of flows[0].steps) { s.phone = { device: 'iphone-se', screenshot: 'shots/x/se.png' }; s.otherPhones = { 'iphone-18-pro': { screenshot: 'shots/x/phone.png' } }; }
+  const { page, errors } = await open(t, flows, { width: 1040, height: 941, map: false });
+  const table = page.locator('#labels .hit[data-step=two]'), ratio = async () => { const b = await table.boundingBox(); return b.width / b.height; };
+  await page.locator('.place').click(); await page.locator('[data-step=two]').click(); await calm(page);
+  await page.keyboard.press('d'); await page.locator('html[data-device=phone]').waitFor(); await calm(page);
+  assert.equal(await page.locator('#top .model').inputValue(), 'iphone-18-pro');
+  assert.ok(Math.abs(await ratio() - 402 / 694) < .02, 'the main phone shows its own picture, not the old main one');
+  await page.locator('#top .model').selectOption('iphone-se'); await calm(page);
+  assert.ok(Math.abs(await ratio() - 375 / 548) < .02, 'the old main picture shows under iPhone SE');
+  assert.deepEqual(errors, []);
+});
+
 test('the list has the problems of both sizes, and a verdict says which size it was given on', async t => {
   const { page } = await open(t, twoSizes(), { width: 1040, height: 941, map: false });
   await page.getByRole('button', { name: 'List' }).click();

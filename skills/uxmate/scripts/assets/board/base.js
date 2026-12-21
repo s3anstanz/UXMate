@@ -45,20 +45,21 @@ const save = () => { try { localStorage.setItem(store, JSON.stringify(X)); } cat
 // Desktop or phone: which size of screen the whole board is showing. On a phone, "model" says which phone.
 const hasPhone = B.workflows.some(w => w.steps.some(s => s.phone)) || !!B.map?.nodes.some(n => n.phone);
 // The main phone always; other phones only once a walk or crawl has recorded them.
-const PHONES = (B.phones?.length ? B.phones : [B.phone]).filter((p, i) => !i || B.workflows.some(w => w.steps.some(s => s.otherPhones?.[p.id])) || !!B.map?.nodes.some(n => n.otherPhones?.[p.id]));
+const tookAny = (s, id) => s.phone?.device === id || !!s.otherPhones?.[id];
+const PHONES = (B.phones?.length ? B.phones : [B.phone]).filter((p, i) => !i || B.workflows.some(w => w.steps.some(s => tookAny(s, p.id))) || !!B.map?.nodes.some(n => tookAny(n, p.id)));
 let device = 'desktop', model = PHONES[0]?.id;
 try { if (hasPhone && localStorage.getItem('uxmate-device') === 'phone') device = 'phone'; const m = localStorage.getItem('uxmate-phone'); if (PHONES.some(p => p.id === m)) model = m; } catch {}
 root.dataset.device = device;
 const phoneNow = () => PHONES.find(p => p.id === model) ?? B.phone;
-/** What one phone recorded for a step or page: the main phone's is "phone", the others' are in "otherPhones". */
-const onPhone = (s, id = model) => id === PHONES[0]?.id ? s.phone : s.otherPhones?.[id];
+/** What one phone recorded for a step or page. "phone" names the phone that took it; older runs did not, so theirs was the main phone. */
+const onPhone = (s, id = model) => (s.phone?.device ?? PHONES[0]?.id) === id ? s.phone : s.otherPhones?.[id];
 /** The phones a step's page runs off the side of. */
 const tooWideOn = s => PHONES.filter(p => onPhone(s, p.id)?.wide);
 /** A step as it looks at the current size. Problems that only the other size has are left out. */
 function seen(s) {
   if (!hasPhone) return s;
   const friction = s.friction.filter(f => !f.only || f.only === device); if (device === 'desktop') return { ...s, friction };
-  const p = onPhone(s), main = model === PHONES[0]?.id, box = (f, i) => main ? f.phoneBox : p?.boxes?.[i] ?? undefined;
+  const p = onPhone(s), main = !!p && p === s.phone, box = (f, i) => main ? f.phoneBox : p?.boxes?.[i] ?? undefined;
   return { ...s, screenshot: p?.screenshot, url: p?.url, ms: p?.ms, missed: p ? p.missed : `No ${PHONES.length > 1 ? phoneNow().name : 'phone'} screenshot yet`, wide: p?.wide, checked: p?.checked, friction: friction.map(f => ({ ...f, box: box(f, s.friction.indexOf(f)) })), ...(s.action ? { action: { ...s.action, box: main ? s.action.phoneBox : p?.actionBox } } : {}) };
 }
 const onlyThere = list => list.reduce((n, w) => n + phoneSteps(w).length, 0);

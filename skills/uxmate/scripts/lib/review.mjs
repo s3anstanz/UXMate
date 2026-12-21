@@ -35,6 +35,15 @@ export function fixRequest(project, w, s, f, note) {
   ].join('\n');
 }
 
+/** Gives a screen each phone picture a workflow step has and it lacks, one phone at a time. */
+function fillPhones(node, s) {
+  if (!node.phone?.screenshot && s.phone?.screenshot) node.phone = s.phone;
+  const has = d => node.phone?.device === d || node.otherPhones?.[d]?.screenshot;
+  const more = Object.entries(s.otherPhones ?? {});
+  if (s.phone?.device && s.phone !== node.phone) more.push([s.phone.device, s.phone]);
+  for (const [d, c] of more) if (c.screenshot && !has(d)) node.otherPhones = { ...node.otherPhones, [d]: c };
+}
+
 /** Screens grouped by shape, each joined to the screen it was first found from. */
 export function buildMap(exploration, workflows = []) {
   const nodes = new Map(), byUrl = new Map();
@@ -59,7 +68,7 @@ export function buildMap(exploration, workflows = []) {
   for (const n of nodes.values()) if (!placed.has(n.id)) Object.assign(n, { unlinked: true, depth: 1 });
   for (const w of workflows) for (const s of w.steps) {
     const id = s.url && shapeOf(s.url);
-    if (id && nodes.has(id) && !nodes.get(id).phone?.screenshot && s.phone?.screenshot) Object.assign(nodes.get(id), { phone: s.phone, otherPhones: s.otherPhones });
+    if (id && nodes.has(id)) fillPhones(nodes.get(id), s);
     if (!id || nodes.has(id)) continue;
     const before = w.steps.find(x => x.url && x.next.some(n => n.to === s.id));
     const parent = before ? nodes.get(shapeOf(before.url)) : undefined;

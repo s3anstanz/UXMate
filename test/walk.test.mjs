@@ -198,6 +198,7 @@ test('every step is also recorded on a phone, with the same comments found there
   assert.deepEqual(r.otherPhones.map(o => o.device.name), ['iPhone 18 Pro Max', 'iPhone SE'], 'the other phones are walked too');
   const se = settings.otherPhones['iphone-se'];
   assert.equal(se.screenshot, 'shots/w/phones/iphone-se/settings.png');
+  assert.deepEqual([home.phone.device, se.device], ['iphone-18-pro', 'iphone-se'], 'each picture names the phone that took it');
   const small = readFileSync(join(dir, '.uxmate', se.screenshot));
   assert.deepEqual([small.readUInt32BE(16), small.readUInt32BE(20)], [750, 1096], 'each phone has its own size');
   assert.ok(se.wide > 600 && se.actionBox.every(n => n >= 0 && n <= 1));
