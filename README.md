@@ -89,6 +89,18 @@ If your app needs signing in, use a test account. Set its details in the termina
 
 Records a walk creates get their own names, and can be removed afterwards if you allow it.
 
+### Hand the whole audit to an agent
+
+To get a finished report without answering questions along the way, send your agent this:
+
+> Use UXMate to audit this app start to finish without me. You may test it.
+
+The second sentence matters: it gives permission to test. The agent maps the app, records the workflows, runs two checks on each of the five most important ones, and sends you the workflows, the bugs and the report. If it needs a test login or a browser, it asks once at the start.
+
+The same words work when one agent hands the job to another, such as a bot asking Cursor. Have it pass on your request word for word.
+
+Your verdicts stay yours. Nothing is marked right or wrong for you. When you are ready, say "open the UXMate board" to judge the workflows and test more. An agent working alone lists its bugs as unconfirmed, because a second agent has to reproduce them. This works for web apps only; iPhone apps still need your approval along the way.
+
 ### iPhone apps
 
 UXMate can explore and record workflows in a native iPhone app running in the simulator. You need a Mac with Xcode and an iOS simulator runtime. Ask your assistant to "Use UXMate to set up iOS testing for this app." It runs `uxmate setup-ios` to check your Mac and create a dedicated simulator, so your own simulators are left alone. The pinned Appium tools are then installed once, with `npm ci` in the skill's `ios-tools` folder.
@@ -116,7 +128,7 @@ Your own assistant does the thinking, so the quality and cost depend on the mode
 
 - Only apps on your own computer are opened by default. You have to name any other test site.
 - Risky actions such as Delete are refused unless you allow them.
-- Approval is checked in code. If the workflows change after you approve, you are asked again.
+- Nothing is tested until you approve it on the board, or say in your request that the agent may test. Approval is checked in code. If the workflows change after you approve, you are asked again.
 - It proposes improvements but never changes your app.
 - Passwords come from environment variables and are not saved.
 

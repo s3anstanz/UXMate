@@ -25,7 +25,7 @@ function screenshot(root, path) {
 
 export function writeResults(
   dir,
-  { run, target, assignments, issueIds, unconfirmed, findings, sections, lists, untested, nameOf },
+  { run, scope, assignments, issueIds, unconfirmed, findings, sections, lists, untested, nameOf },
 ) {
   const root = stateDir(dir),
     images = Object.create(null);
@@ -69,7 +69,7 @@ export function writeResults(
   const paths = Object.keys(images).filter(path => images[path]);
   const gallery = paths.map(path => `<img alt="" src="${images[path]}">`).join('');
   const data = {
-    scope: target ? `Partial coverage: ${target} only.` : '',
+    scope,
     project: basename(resolve(dir)),
     run,
     total: assignments.length,

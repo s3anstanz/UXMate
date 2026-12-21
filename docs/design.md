@@ -149,6 +149,8 @@ How it does that:
 - Credentials come from environment variables and are never written to state.
 - The approval gate is enforced in code: `uxmate assign` refuses to run unless the
   current `workflows.json` matches what was approved. Later edits void approval.
+- A person can allow a small first round in their request (`uxmate approve --first-round`): two checks
+  on each of the top five workflows. It is permission to test, so it records no verdicts.
 - The number of agents is shown before approval.
 - `uxmate walk` refuses risky actions unless `allowDestructive` is set.
 - Simulated-user findings are labeled as simulated.

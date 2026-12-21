@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
-import { readFileSync, writeFileSync } from 'node:fs';
+import { readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { readState, writeState } from '../skills/uxmate/scripts/lib/state.mjs';
 import { startSampleApp } from '../sample-app/server.mjs';
@@ -101,4 +101,35 @@ test('CLI hands off a saved issue and reports a single blocked recheck as partia
   }
   assert.equal((await run(dir, 'finish')).code, 0);
   assert.equal(readState(dir, 'memory').issues[0].status, 'open');
+});
+
+test('a first round tests the top workflows and records no verdicts', async () => {
+  const dir = projectWith([1, 2, 3, 4, 5, 6, 7].map(n => flow(`f${n}`, { score: n })));
+  assert.equal((await run(dir, 'decide', 'f7', 'not_real')).code, 0);
+  // The person's requested changes still come first.
+  assert.match((await run(dir, 'approve', '--first-round')).err, /asked for changes/);
+  rmSync(join(dir, '.uxmate', 'approval.json'));
+  assert.equal((await run(dir, 'approve', '--first-round')).code, 0);
+  assert.match((await run(dir, 'assign')).out, /10 assignments/);
+  const jobs = readState(dir, 'assignments').assignments;
+  assert.deepEqual([...new Set(jobs.map(j => j.workflowId))], ['f6', 'f5', 'f4', 'f3', 'f2']);
+  assert.deepEqual([...new Set(jobs.map(j => j.lens))], ['happy', 'edge']);
+  assert.match((await run(dir, 'report')).out, /10 not tested/);
+  const scope = /First round only: 5 of 7 workflows were picked for testing/;
+  assert.match(readFileSync(join(dir, '.uxmate', 'report.md'), 'utf8'), scope);
+  assert.match(readFileSync(join(dir, '.uxmate', 'report.html'), 'utf8'), scope);
+  assert.equal((await run(dir, 'finish')).code, 0);
+  assert.deepEqual(Object.keys(readState(dir, 'memory').verdicts), ['f7']);
+  assert.match((await run(dir, 'assign')).err, /not been approved/);
+});
+
+test('a first round is refused for iOS, after edits, and for a recheck', async () => {
+  const ios = projectWith([flow('a')]);
+  writeState(ios, 'config', { ...readState(ios, 'config'), platform: 'ios' });
+  assert.match((await run(ios, 'approve', '--first-round')).err, /web apps only/);
+  const dir = projectWith([flow('a')]);
+  await run(dir, 'approve', '--first-round');
+  assert.match((await run(dir, 'recheck', 'issue-1')).err, /person has reviewed/);
+  writeState(dir, 'workflows', { workflows: [flow('a', { title: 'Changed' })] });
+  assert.match((await run(dir, 'assign')).err, /changed since/);
 });

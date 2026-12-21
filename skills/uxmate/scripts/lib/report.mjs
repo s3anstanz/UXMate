@@ -3,7 +3,7 @@ import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { isTested } from './review.mjs';
 import { improvementStatus, loadMemory } from './memory.mjs';
-import { listState, readState, stateDir, workflowHash } from './state.mjs';
+import { hasState, listState, readState, stateDir, workflowHash } from './state.mjs';
 
 const ORDER = ['critical', 'high', 'medium', 'low'];
 const bySeverity = (a, b) => ORDER.indexOf(a.severity) - ORDER.indexOf(b.severity);
@@ -74,8 +74,12 @@ export function report(dir, { issueIds } = {}) {
     ['UX findings', 'From simulated users. Treat these as hypotheses to check with real people.', ux, () => 'Simulated user'],
     ['Unconfirmed', 'Not proven, so not counted as bugs.', unconfirmed, why],
   ];
+  // A first round is small and unreviewed, so the report says so before any count.
+  const firstRound = !target && hasState(dir, 'approval') && readState(dir, 'approval').firstRound;
+  const scope = target ? `Partial coverage: ${target} only.`
+    : firstRound ? `First round only: ${new Set(assignments.map(a => a.workflowId)).size} of ${workflows.length} workflows were picked for testing. Run "uxmate review" to judge them and test more.` : '';
   const md = ['# UXMate report', '', `${bugs.length} ${memory.run > 1 ? 'new' : 'confirmed'} bugs, ${known.length ? `${known.length} still there, ` : ''}${fixed.length ? `${fixed.length} fixed, ` : ''}${ux.length} UX findings, ${unconfirmed.length} unconfirmed, ${untested.length} checks not completed.`, ''];
-  if (target) md[2] = `Partial coverage: ${target} only. ${md[2]}`;
+  if (scope) md[2] = `${scope} ${md[2]}`;
   const lists = [
     ['Improvements you accepted', improvements.flatMap(i => [`${i.title}: ${STATUS[i.status]}`, ...(i.checked ?? []).map(c => `${c.passed ? 'Yes' : 'No'}: ${c.text}. ${c.evidence}`)])],
     ['Fixed since the last run', fixed.map(i => `${i.title}: ${recheck(i).notes}`)], ['Seen but ignored', ignored.map(i => `${i.title}: ${i.reason}`)],
@@ -92,7 +96,7 @@ export function report(dir, { issueIds } = {}) {
   if (issueIds) {
     for (const finding of [...bugs, ...ux]) issueIds.set(finding, `issue-${memory.issues.length + issueIds.size + 1}`);
   }
-  writeResults(dir, { run: memory.run, target, assignments, issueIds, unconfirmed, findings, sections, lists,
+  writeResults(dir, { run: memory.run, scope, assignments, issueIds, unconfirmed, findings, sections, lists,
     untested: untested.map(a => ({ ...a, workflow: name(a.id), label: LENS[a.lens] })), nameOf });
   return out;
 }

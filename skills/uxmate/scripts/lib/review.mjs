@@ -137,6 +137,19 @@ export function submit(dir, { action, decisions = {}, edits = {}, added = [], fi
   return approval;
 }
 
+/**
+ * Opens a small first round of tests when the person asked for a whole audit without them.
+ * It is permission to test, not a verdict: only decisions the person already made are kept.
+ */
+export function approveFirstRound(dir) {
+  if (readState(dir, 'config').platform === 'ios') throw new Error('A first round works for web apps only. Run "uxmate review" for an iOS app.');
+  if (hasState(dir, 'approval') && readState(dir, 'approval').status !== 'approved') throw new Error('The reviewer asked for changes. Address them, then run "uxmate review" again.');
+  const { workflows } = readState(dir, 'workflows');
+  const approval = { status: 'approved', firstRound: true, hash: workflowHash(workflows), notes: '', decisions: carriedDecisions(dir) };
+  writeState(dir, 'approval', approval);
+  return approval;
+}
+
 /** The flagged problems the person added to fixes. Ones that no longer exist are dropped. */
 function findFixes(workflows, fixes) {
   const out = [];
