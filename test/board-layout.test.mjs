@@ -184,7 +184,8 @@ test('on a phone, a menu picks which phone, and says which ones a page is too wi
   await page.locator('.place').click(); await page.locator('[data-step=two]').click(); await calm(page);
   await page.keyboard.press('d'); await page.locator('html[data-device=phone]').waitFor(); await calm(page);
   const menu = top.getByRole('combobox', { name: 'Phone' });
-  assert.deepEqual(await menu.locator('option').allTextContents(), ['iPhone 18 Pro · 1 too wide', 'iPhone 18 Pro Max', 'iPhone SE · 1 too wide']);
+  assert.deepEqual(await menu.locator('option').allTextContents(), ['iPhone 18 Pro ⚠', 'iPhone 18 Pro Max', 'iPhone SE ⚠']);
+  assert.equal(await menu.locator('option').last().getAttribute('aria-label'), 'iPhone SE, 1 screen too wide');
   await menu.selectOption('iphone-se'); await calm(page);
   await page.locator('#labels .foot').getByText('The page is 745 px wide, and this iPhone SE screen is 375 px').waitFor();
   assert.ok(Math.abs(await ratio() - 375 / 548) < .02, 'the picture is the small phone\'s shape');
@@ -243,6 +244,9 @@ for (const [width, height] of [[390, 844], [600, 941], [761, 900], [920, 900], [
   test(`wider letters do not break the layout at ${width} by ${height}`, async t => {
     const { page } = await open(t, nasty(), { width, height, phone: true, font: 'Verdana, "DejaVu Sans", sans-serif' });
     assert.deepEqual(await sweep(page, `${width}x${height}`), []);
+    // The phone menu takes the Phone button's place, so check it too.
+    await page.keyboard.press('h'); await page.keyboard.press('d'); await page.locator('html[data-device=phone]').waitFor();
+    assert.deepEqual(await sweep(page, `phone ${width}x${height}`), []);
   });
 }
 

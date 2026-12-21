@@ -164,9 +164,12 @@ function renderTop() {
   const whole = h('button', { 'aria-current': String(at.mode === 'home'), onclick: goHome }, narrow() ? null : icon('home'), 'All workflows');
   const there = hasPhone ? onlyThere(w ? [w] : WF) : 0, size = (d, label) => h('button', { class: 'size', 'aria-pressed': String(device === d), 'aria-label': d === 'phone' && there ? `Phone, ${plural(there, 'problem')} only there` : label, title: `${label} screens`, onclick: () => setDevice(d) }, icon(d), W >= 920 || narrow() && W >= 590 ? h('span', {}, label) : null, d === 'phone' && there ? h('b', { class: 'more-there' }, there) : null);
   // Once there is more than one phone, the pressed Phone button becomes a menu of phones. Each name says how many of its screens are too wide for it.
-  const wideHere = p => (w ? [w] : WF).reduce((n, x) => n + x.all.filter(s => onPhone(s, p.id)?.wide).length, 0), short = !(W >= 920 || narrow() && W >= 590);
+  // The name shrinks with the window: "iPhone 18 Pro · 2 too wide", then "iPhone 18 Pro ⚠", "18 Pro ⚠", and "Pro" on the narrowest.
+  const wideHere = p => (w ? [w] : WF).reduce((n, x) => n + x.all.filter(s => onPhone(s, p.id)?.wide).length, 0);
+  const named = p => { const n = wideHere(p); if (W >= 1280) return `${p.name}${n ? ` · ${plural(n, 'too wide')}` : ''}`; if (W < 480) return p.name.replace(/^iPhone (\d+e?$)?(\d+ )?/, (m, only) => only ?? '');
+    return `${W >= 920 && !narrow() || narrow() && W >= 590 ? p.name : p.name.replace(/^iPhone /, '')}${n ? ' ⚠' : ''}`; };
   const models = () => h('span', { class: 'size picked' }, icon('phone'), h('select', { class: 'model', 'aria-label': 'Phone', title: 'Which phone (S)', onchange: e => { e.target.blur(); setDevice('phone', e.target.value); } },
-    PHONES.map(p => h('option', { value: p.id, selected: p.id === model }, `${short ? p.name.replace(/^iPhone /, '') : p.name}${wideHere(p) && !short ? ` · ${plural(wideHere(p), 'too wide')}` : wideHere(p) ? ' ⚠' : ''}`))));
+    PHONES.map(p => h('option', { value: p.id, selected: p.id === model, 'aria-label': `${p.name}${wideHere(p) ? `, ${plural(wideHere(p), 'screen')} too wide` : ''}` }, named(p)))));
   const sizes = hasPhone ? h('div', { class: 'sizes', role: 'group', 'aria-label': 'Screen size' }, size('desktop', 'Desktop'), device === 'phone' && PHONES.length > 1 ? models() : size('phone', 'Phone')) : null;
   const rest = [pages.length ? h('button', { 'aria-current': String(at.mode === 'map'), onclick: goMap }, 'All screens') : null, h('button', { id: 'list', onclick: openList }, 'List'), narrow() ? null : h('button', { id: 'keys', onclick: openKeys }, 'Keys'),
     hasPhone && W < 480 ? null : h('button', { class: 'round', 'aria-label': 'Switch between light and dark', title: 'Light or dark', onclick: flip }, icon('theme'))];
