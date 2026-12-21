@@ -4,6 +4,8 @@ Each assignment has a workflow and a lens. A tester writes `results/<assignment 
 
 Start every assignment from a clean session. Use your own browser tool, or write steps and run `uxmate walk`. If the person signed in for this audit, use `uxmate walk` for signed-in pages, because only it has that sign-in. Do not ask them to sign in again elsewhere. Run those walks one at a time: some apps refuse a sign-in that two browsers renew at once.
 
+Read `offLimits` and `setup` in `config.json` first, and keep to them. `uxmate` refuses off-limits pages by itself, but your own browser tool does not. If the limits stop an assignment, use `blocked` and say so.
+
 ## Lenses
 
 **`ux`: simulated user.** Tell this tester only the persona and the goal. Do not share the steps, code, or routes. They see only the screen. Before each action they note what they expect to happen, what else they considered, and their confusion: none, some, or lost. They may give up, and should after about twice the usual number of steps. Report wrong turns, dead ends, and moments of confusion as `ux` findings. Failure is a lead. Success only proves that the path is possible, because AI testers are more patient and capable than people.

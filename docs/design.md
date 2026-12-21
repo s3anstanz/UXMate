@@ -39,6 +39,11 @@ Working in every harness is a requirement, which is what decided it.
 State lives in `.uxmate/` inside the audited project. Any agent, in any
 harness, can resume from these files.
 
+Before the first step, the agent asks its setup questions once, in one chat message: where to test,
+sign-in, screens, focus, and limits. Each has a guess from the code filled in, and anything the person
+already said is left out. Chat works in every harness, and the live page cannot open until the address
+is known. `uxmate auto` does not ask: it uses safe defaults and lists them in the report.
+
 1. **Map** - the agent reads the code and writes `inventory.json`: routes,
    components, forms, roles, and states, each with a source file.
 2. **Explore** - `uxmate crawl` drives Playwright, saving screenshots, controls,
@@ -160,6 +165,7 @@ How it does that:
 
 - Only localhost by default. A staging host must be named explicitly in config;
   the crawler refuses others and does not follow links off the allowed hosts.
+- Pages the person puts off limits are refused by the crawler and by walks, not only by instructions.
 - On iOS, the tool cannot see which server an app talks to. It refuses to run until
   the person confirms the build uses a test backend.
 - The iOS explorer must tap to navigate, so it skips anything that looks risky, such
