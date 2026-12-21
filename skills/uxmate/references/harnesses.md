@@ -10,6 +10,6 @@ The files you produce are the same everywhere. Only the way you share out the wo
 
 **If nobody is there to respond,** such as in a scheduled run, never wait at the board. Workflows whose earlier verdicts still apply keep them. List the rest as needing review, and stop before testing anything unapproved.
 
-**Permissions.** The scripts need to start a browser, open the app's address, and write to `.uxmate/`. Ask for those and nothing broader.
+**Permissions.** The scripts need to start a browser, open the app's address, and write to `.uxmate/`. Ask for those and nothing broader. If your sandbox blocks a browser from starting or from reaching the app's local address, ask the person to allow that one command rather than turning the sandbox off.
 
 If `uxmate doctor` says Playwright is missing, show the person its install command and ask before running it.
