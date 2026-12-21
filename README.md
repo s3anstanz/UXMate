@@ -4,7 +4,7 @@
 
 Every app has a handful of journeys that matter: signing up, adding the first thing, finding it again, changing a setting. Most teams never see those journeys laid out end to end. They find the rough spots one support ticket at a time.
 
-UXMate walks through your app the way a person would. It works out the real user workflows, captures every step as a screenshot, and marks where the experience breaks down: a button that does nothing, a form that loses what you typed, a table that runs off a phone screen, two screens that do the same thing differently. Then it puts all of it on one board so you can see your product the way your users do.
+UXMate walks through your web app, or your iPhone app in the simulator, the way a person would. It works out the real user workflows, captures every step as a screenshot, and marks where the experience breaks down: a button that does nothing, a form that loses what you typed, a table that runs off a phone screen, two screens that do the same thing differently. Then it puts all of it on one board so you can see your product the way your users do.
 
 ![The UXMate board: eight workflows from a sample task app, with rough spots marked, and the same app on a phone](docs/images/board.png)
 
@@ -56,23 +56,32 @@ A walk tells you which actions completed, which browser errors occurred, and whe
 
 ## Get started
 
-UXMate runs inside the coding assistant you already use, such as Claude Code or Codex, so there is no separate account or API key. Install it with:
+UXMate is an open [Agent Skill](https://agentskills.io): a `SKILL.md` file with scripts beside it. It runs inside the coding assistant you already use, such as Cursor, Codex or Claude Code, so there is no separate account or API key. Install it from your app's project folder:
 
 ```bash
 npx skills add s3anstanz/UXMate
 ```
 
-Or paste this into your assistant:
+The installer asks which assistants you use. To install for the common ones without being asked:
 
-> Install the uxmate skill from https://github.com/s3anstanz/UXMate
+```bash
+npx skills add s3anstanz/UXMate -a cursor -a codex -a claude-code -y
+```
+
+This puts the skill in `.agents/skills/uxmate/`, which Cursor and Codex both read, and links it into `.claude/skills/` for Claude Code. Install it in the project rather than globally (`-g`): not every assistant reads skills from your home folder.
 
 You need Node 22.20 or newer and Chrome. Anything else is set up the first time you use it, and you are asked first.
 
-Then open your app's project and say:
+Then open the project in your assistant and ask:
 
-> Use UXMate to audit this app.
+| Assistant | What to type |
+|---|---|
+| Cursor | `/uxmate audit this app`, or "Use UXMate to audit this app." in Agent chat |
+| Codex | `$uxmate audit this app`. Codex shows its model only the names of skills, so name it. A general request such as "check my UX" may not bring it up. |
+| Claude Code | `/uxmate audit this app`, or "Use UXMate to audit this app." |
+| Anything else | If it reads `SKILL.md` skills, install with `npx skills add s3anstanz/UXMate -a '*'`. If not, say "Read .agents/skills/uxmate/SKILL.md and follow it to audit this app." |
 
-In Codex, say the name. Codex 0.179 shows its model only the names of skills, so a general request such as "check my UX" may not bring it up.
+The assistant runs UXMate's scripts in a terminal. Let it start a browser and open your app's local address. If your assistant runs commands in a sandbox, allow those commands when it asks rather than switching the sandbox off.
 
 Everything it records goes in `.uxmate/` inside your project, so the next run, or a teammate, can pick up where the last one stopped. Setting up adds two lines to your `.gitignore`: `.uxmate/*` keeps screenshots and results out of git, and `!.uxmate/memory.json` shares past decisions and known issues with your team.
 
@@ -80,17 +89,26 @@ If your app needs signing in, use a test account. Set its details in the termina
 
 Records a walk creates get their own names, and can be removed afterwards if you allow it.
 
+### iPhone apps
+
+UXMate can explore and record workflows in a native iPhone app running in the simulator. You need a Mac with Xcode and an iOS simulator runtime. Ask your assistant to "Use UXMate to set up iOS testing for this app." It runs `uxmate setup-ios` to check your Mac and create a dedicated simulator, so your own simulators are left alone. The pinned Appium tools are then installed once, with `npm ci` in the skill's `ios-tools` folder.
+
+For safety, iOS exploration only taps controls you have reviewed as read-only, and every recorded action needs your approval first. Point it at a test build that cannot reach production data. The details are in [the iOS guide](skills/uxmate/references/ios.md), and [Tidy](sample-ios/README.md) is a small sample app to try it on.
+
 ## What it works with
 
 | | Status |
 |---|---|
 | Web apps | Supported, on desktop and at phone size in Chrome. Phone size in Chrome is close to, but not the same as, Safari on a real iPhone. |
-| iOS apps | Coming soon. Auditing native iOS apps in the iPhone simulator is being built. `uxmate setup-ios` already checks your Mac and sets up a dedicated simulator, so your own simulators are left alone. |
-| Android apps | Not tested yet. |
-| Claude Code | Finds the skill. A full audit is in progress. |
-| Codex CLI | Finds the skill. A full audit has not been run yet. |
-| Cursor and others | Not tested. It should work in any assistant that reads the open `SKILL.md` format and can run commands. |
+| iPhone apps | Early. Explores reviewed screens and records workflows in the iPhone simulator on a Mac. Tested with the Tidy sample on iPhone 16. Real devices, iPads and Android are not supported yet. |
+| Android apps | Not supported yet. |
+| Cursor | Installs to `.agents/skills/`, which Cursor reads. Use `/uxmate`. |
+| Codex | Installs to `.agents/skills/`. Use `$uxmate`. |
+| Claude Code | Installs to `.claude/skills/`. Use `/uxmate`. |
+| Other assistants | Should work in any assistant that reads the open `SKILL.md` format and can run terminal commands. |
 | Safari, Firefox, screen readers | The board has not been tested with these yet. |
+
+The skill uses no tools specific to one assistant, and a test checks that it stays that way. Assistants that can start subagents run the three reviewers and the testers in parallel. Others do them one at a time, and the board says so.
 
 Your own assistant does the thinking, so the quality and cost depend on the model you use.
 
