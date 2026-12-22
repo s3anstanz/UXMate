@@ -78,3 +78,8 @@ test('a screenshot waits for a drawer moved by script to arrive', async () => {
     assert.equal(await driver.page.locator('#d').evaluate(e => new DOMMatrix(getComputedStyle(e).transform).e), 0);
   } finally { await driver.close(); }
 });
+
+test('login may start by waiting, because the first page is opened first', async () => {
+  const [r] = await walked([['home', go('/')]], { login: [{ type: 'wait', role: 'heading', name: 'Home' }] });
+  assert.equal(r.ok, true, r.error);
+});

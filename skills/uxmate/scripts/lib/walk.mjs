@@ -117,7 +117,10 @@ export async function walkSteps(dir, config, steps, shotFolder, { open, approveA
     try {
       if (ios) await driver.start();
       const signIn = ios ? !skipLogin : !path.some(s => /login|sign-?in/i.test(s.action?.url ?? ''));
-      if (signIn) for (const a of config.login ?? []) await driver.act(a);
+      if (signIn && config.login?.length) {
+        if (!ios) await driver.start(); // login may begin by waiting for something on the first page, as it does when exploring
+        for (const a of config.login) await driver.act(a);
+      }
       if (!ios && !['goto', 'launch'].includes(path[0].action?.type)) await driver.start();
       for (current of path) {
         driver.logs();
