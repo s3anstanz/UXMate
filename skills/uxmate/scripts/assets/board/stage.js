@@ -94,7 +94,7 @@ function build() {
 function layHome() {
   const flows = islands.filter(i => i.w), slim = narrow(); if (!flows.length) return;
   flows.forEach(is => is.fill());
-  const p = Layout.shelf(flows.map(is => ({ n: is.main, head: w => tall(is.head, w) })), room(), { aspect: CELL.w / CELL.h, gap: slim ? 12 : 16, pad: slim ? 14 : 18, between: slim ? 8 : 10, most: slim ? 170 : 220, least: 34, cozy: slim ? 62 : 72, narrowest: slim ? 130 : 180 });
+  const p = Layout.shelf(flows.map(is => ({ n: is.main, head: w => tall(is.head, w) })), room(), { aspect: CELL.w / CELL.h, gap: slim ? 12 : 16, pad: slim ? 14 : 18, between: (slim ? 8 : 10) + (B.ios ? 8 : 0), most: slim ? 170 : 220, least: 34, cozy: slim ? 62 : 72, narrowest: slim ? 130 : 180 });
   const s = p.k / CELL.w;
   home = { s, k: p.k, fits: p.fits, box: { x: 0, y: 0, w: p.w / s, h: p.h / s } };
   flows.forEach((is, i) => {
@@ -273,7 +273,7 @@ function addCard(is, c, add) {
     const o = alive() * is.show * traced(c); if (o < .02 || !is.at) return null;
     const big = near(), v = big ? stepView(c) : is.at, cls = !c.step ? c.foot.className : big ? 'foot big' : is.at.cls; if (c.foot.className !== cls) c.foot.className = cls;
     const k = Math.min(1, cam.s / v.s), wide = big && narrow() ? room().w : 0;
-    return { x: wide ? sx(c.x + c.w / 2) - wide * k / 2 : sx(big ? c.x : c.x - ((is.cell ?? CELL).w * (c.big ?? 1) - c.w) / 2), y: sy(c.y + c.h), k, w: wide || (big ? c.w * v.s : is.at.k * (c.big ?? 1)), o };
+    return { x: wide ? sx(c.x + c.w / 2) - wide * k / 2 : sx(big ? c.x : c.x - ((is.cell ?? CELL).w * (c.big ?? 1) - c.w) / 2), y: sy(c.y + c.h + rim(c)), k, w: wide || (big ? c.w * v.s : is.at.k * (c.big ?? 1)), o };
   });
   if (c.step && c.kind !== 'prop' && !pics.get(c.step.screenshot)?.mips.length) {
     const why = c.step.missed ?? 'No screenshot yet', brief = why.split('. ')[0], el = h('div', { class: 'blank', 'aria-hidden': 'true' }, brief);
@@ -370,22 +370,30 @@ const path = (r, rad) => { ctx.beginPath(); ctx.roundRect(r.x, r.y, r.w, r.h, ra
 // A soft shape is blurred once, then reused, so shadows and glows cost almost nothing while moving.
 const sprites = new Map();
 function soft(c, blur, color, grow = 0, dy = 0) {
-  const key = `${c.w | 0},${c.h | 0},${blur},${color},${grow}`, q = 8, m = blur * 2 + grow;
+  grow += rim(c);
+  const key = `${c.w | 0},${c.h | 0},${blur},${color},${grow}`, r = B.ios ? roundOf(c.w, c.h) : 30, q = 8, m = blur * 2 + grow;
   if (!sprites.has(key)) {
     const s = document.createElement('canvas'), g = s.getContext('2d'); s.width = Math.ceil((c.w + m * 2) / q); s.height = Math.ceil((c.h + m * 2) / q);
-    g.shadowColor = color; g.shadowBlur = blur * 2 / q; g.shadowOffsetX = 4000; g.fillStyle = '#000'; g.beginPath(); g.roundRect((m - grow) / q - 4000, (m - grow) / q, (c.w + grow * 2) / q, (c.h + grow * 2) / q, (30 + grow) / q); g.fill();
+    g.shadowColor = color; g.shadowBlur = blur * 2 / q; g.shadowOffsetX = 4000; g.fillStyle = '#000'; g.beginPath(); g.roundRect((m - grow) / q - 4000, (m - grow) / q, (c.w + grow * 2) / q, (c.h + grow * 2) / q, (r + grow) / q); g.fill();
     sprites.set(key, s);
   }
   ctx.drawImage(sprites.get(key), c.x - m, c.y - m + dy, c.w + m * 2, c.h + m * 2);
 }
 function picture(src, c) {
-  const p = pics.get(src); if (!p?.mips.length) { path(c, 24); ctx.fillStyle = C.empty; ctx.fill(); return; }
+  const p = pics.get(src); if (!p?.mips.length) { path(c, B.ios ? roundOf(c.w, c.h) : 24); ctx.fillStyle = C.empty; ctx.fill(); return; }
   const need = c.w * cam.s * dpr; let m = p.mips[0]; for (const q of p.mips) if (q.width >= need) m = q;
   ctx.drawImage(m, c.x, c.y, c.w, c.h);
 }
+/** The phone around a screen of an iPhone app, and the Dynamic Island, which simulator pictures leave out. */
+function phoneAround(c, src) {
+  const b = rim(c), r = roundOf(c.w, c.h), out = { x: c.x - b, y: c.y - b, w: c.w + b * 2, h: c.h + b * 2 }, u = c.w / 402;
+  ctx.fillStyle = '#1c1c1e'; path(out, r + b); ctx.roundRect(c.x, c.y, c.w, c.h, r); ctx.fill('evenodd');
+  if (hasIsland(pics.get(src)?.w)) { ctx.fillStyle = '#000'; path({ x: c.x + 138 * u, y: c.y + 14 * u, w: 126 * u, h: 37 * u }, 18.5 * u); ctx.fill(); }
+  path(out, r + b);
+}
 function sketch(c) {
   const f = c.step.wireframe, pad = c.w * .07, u = c.w / 1024;
-  path(c, 24); ctx.fillStyle = C.sketch; ctx.fill(); ctx.strokeStyle = C['sketch-line']; ctx.lineWidth = Math.max(3, 1 / cam.s); ctx.stroke();
+  path(c, B.ios ? roundOf(c.w, c.h) : 24); ctx.fillStyle = C.sketch; ctx.fill(); ctx.strokeStyle = C['sketch-line']; ctx.lineWidth = Math.max(3, 1 / cam.s); ctx.stroke();
   ctx.textBaseline = 'middle'; const font = (n, w) => `${w} ${n * Math.max(u, .6)}px -apple-system, "SF Pro Display", "Segoe UI", system-ui, sans-serif`;
   ctx.fillStyle = C['sketch-ink']; ctx.font = font(52, 650); ctx.fillText(f?.title ?? c.step.label, c.x + pad, c.y + 92 * Math.max(u, .6), c.w - pad * 2 - 160 * u);
   ctx.font = font(34, 500); ctx.textAlign = 'right'; ctx.fillText('Sketch', c.x + c.w - pad, c.y + 92 * Math.max(u, .6), 130 * Math.max(u, .6)); ctx.textAlign = 'left';
@@ -406,7 +414,7 @@ function drawIsland(is, base) {
     ctx.globalAlpha = text; ctx.fillStyle = C.pane; for (const p of is.at.panes) { path(p, 20 / is.at.s); ctx.fill(); }
     ctx.strokeStyle = C.wire; ctx.lineCap = ctx.lineJoin = 'round'; ctx.lineWidth = 1.8 / is.at.s;
     for (const [a, b] of is.at.arrows) {
-      const px = 1 / is.at.s, x0 = a.x + a.w + 10 * px, x1 = b.x - 10 * px, y = a.y + a.h / 2, r = 5 * px; ctx.globalAlpha = text * Math.min(a.a, b.a);
+      const px = 1 / is.at.s, x0 = a.x + a.w + rim(a) + 10 * px, x1 = b.x - rim(b) - 10 * px, y = a.y + a.h / 2, r = 5 * px; ctx.globalAlpha = text * Math.min(a.a, b.a);
       ctx.beginPath(); if (x1 - x0 > 12 * px) { ctx.moveTo(x0, y); ctx.lineTo(x1, y); } ctx.moveTo(x1 - r, y - r); ctx.lineTo(x1, y); ctx.lineTo(x1 - r, y + r); ctx.stroke();
     }
   }
@@ -414,9 +422,10 @@ function drawIsland(is, base) {
   for (const [c, a] of list) { const g = c.kind !== 'prop' && GLOW[c.worst]; if (g) { ctx.globalAlpha = a * g[2] * clamp(1.15 - cam.s * .9, .4, 1); soft(c, g[0], C[c.worst], g[1]); } }
   for (const [c, a] of list) {
     ctx.globalAlpha = a; soft(c, 22, C.shade, 0, 14);
-    if (c.kind === 'prop') { sketch(c); continue; }
-    picture(c.node ? pageShot(c.node) : c.step.screenshot, c); path(c, Math.max(c.w, c.h) * ROUND);
+    if (c.kind === 'prop') { sketch(c); if (B.ios) phoneAround(c); continue; }
+    const src = c.node ? pageShot(c.node) : c.step.screenshot; picture(src, c); path(c, roundOf(c.w, c.h));
     if (sweeping() && (c.node || !pics.get(c.step.screenshot)?.mips.length)) sweep(c);
+    if (B.ios) phoneAround(c, src);
     const hot = c.key === newest(); ctx.strokeStyle = hot ? C.accent : c.worst ? C[c.worst] : C.edge; ctx.lineWidth = (hot ? 3 : c.worst ? 2 : 1) / cam.s; ctx.stroke();
   }
   ctx.globalAlpha = 1;
@@ -428,7 +437,7 @@ function ties(is, base) {
   for (const b of is.web) {
     const a = is.web[b.parent], alpha = a ? base * Math.min(a.a, traced(a), traced(b)) * (b.tie < 1 ? 1 : b.a) : 0; if (alpha < .01 || !b.tie || a.x === undefined || b.x === undefined) continue;
     // Turns happen only between the columns, so an arrow never crosses a screen or its words.
-    const x0 = a.x + a.w + 8 * px, y0 = a.y + a.h / 2, x1 = b.x - 9 * px, y1 = b.y + b.h / 2, g0 = x0 + side(a), g1 = x1 - side(b), m = (g0 + g1) / 2, len = Math.hypot(x1 - x0, y1 - y0) * 1.3 + 1;
+    const x0 = a.x + a.w + rim(a) + 8 * px, y0 = a.y + a.h / 2, x1 = b.x - rim(b) - 9 * px, y1 = b.y + b.h / 2, g0 = x0 + side(a), g1 = x1 - side(b), m = (g0 + g1) / 2, len = Math.hypot(x1 - x0, y1 - y0) * 1.3 + 1;
     ctx.globalAlpha = alpha; ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(g0, y0);
     // Side by side, each arrow curves its own way. In a map too long for the window they share one line down, or they would run into a thick bundle.
     if (is.at.fits) ctx.bezierCurveTo(m, y0, m, y1, g1, y1); else { const turn = Math.min(12 * px, Math.abs(y1 - y0) / 2, (g1 - g0) / 2); ctx.arcTo(m, y0, m, y1, turn); ctx.arcTo(m, y1, x1, y1, turn); }
@@ -451,7 +460,7 @@ function drawTray(is, a) {
 }
 // The rest of the screen dims, and a clean outline draws itself around the control the open comment is about.
 function spotlight(c, u) {
-  const rad = Math.max(c.w, c.h) * ROUND, p = 10, b = c.step.friction[at.note]?.box, size = b?.length > 2 ? b : b && [b[0] - .1, b[1] - .05, .2, .1];
+  const rad = roundOf(c.w, c.h), p = 10, b = c.step.friction[at.note]?.box, size = b?.length > 2 ? b : b && [b[0] - .1, b[1] - .05, .2, .1];
   ctx.save(); path(c, rad); ctx.clip();
   const m = size ? { x: c.x + size[0] * c.w - p, y: c.y + size[1] * c.h - p, w: size[2] * c.w + p * 2, h: size[3] * c.h + p * 2 } : { x: c.x + 3, y: c.y + 3, w: c.w - 6, h: c.h - 6 }, r = Math.min(size ? 16 : rad, m.w / 2, m.h / 2);
   if (size) { ctx.beginPath(); ctx.rect(c.x, c.y, c.w, c.h); ctx.roundRect(m.x, m.y, m.w, m.h, r); ctx.fillStyle = `rgba(0,0,0,${.2 * u})`; ctx.fill('evenodd'); }

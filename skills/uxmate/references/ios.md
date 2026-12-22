@@ -25,6 +25,8 @@ UXMate explores read-only paths and records reviewed workflows on a simulator. P
    xcodebuild -scheme Tidy -sdk iphonesimulator -configuration Debug -derivedDataPath build build
    ```
 
+   A Debug build of an Expo or React Native app only runs beside its development server. Build those in Release, and set the server it talks to when you build. A Release build may use live data by default, so check.
+
 4. Set up the audit from the app project. Leave out `--device` for the iPhone that `uxmate setup-ios` named.
 
    ```sh
@@ -42,7 +44,7 @@ The person signs in once, by hand, on a simulator made for it. Every path then w
 
 1. Run `uxmate login`, and tell the person in chat what it prints. On the live page they press **Open the simulator**, sign in on the simulator named "UXMate sign-in", and press **I'm signed in**. The app stays open on that simulator until then. If the simulators are not in view, they are in the Simulator app, or in Device Hub in newer versions of Xcode.
 2. `uxmate login` waits up to 90 seconds. If it says they have not signed in yet, do other work and run it again. If they tell you in chat that they are in, run `uxmate login --done`.
-3. Nothing can tell from outside whether they really are in. Look at the first picture of the next crawl or walk. If it shows the sign-in screen, ask them to press **Switch account** on the live page and sign in again. Do the same if the app signs them out later.
+3. Nothing can tell from outside whether they really are in. Look at the picture on the live page, and at the first one of the next crawl or walk. If it shows the sign-in screen, ask them to press **Switch account** on the live page and sign in again. Do the same if the app signs them out later.
 
 - Never type the person's password, ask for it, or read it from a file.
 - Give a workflow about signing in `"skipLogin": true`. It then starts on a new simulator, signed out.

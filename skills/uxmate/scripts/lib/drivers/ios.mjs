@@ -61,6 +61,13 @@ export function controls(root) {
   return out;
 }
 
+/** Whether a loading spinner is on the screen. */
+const isLoading = (n) =>
+  (n.type?.endsWith('ActivityIndicator') && yes(n.isVisible ?? n.visible) && n.rect?.width > 0) ||
+  (n.children ?? []).some(isLoading);
+/** A launch screen shows a picture at most. */
+const isBare = (tree) => tree.every((c) => ['image', 'scroll'].includes(c.role));
+
 function select(tree, locator) {
   const { name, accessibilityIdentifier } = locator;
   if (!accessibilityIdentifier && !name) throw Error('A label or accessibility identifier is required');
@@ -80,6 +87,7 @@ export function iosDriver(api, config, { approveActions = false, patience = 1500
   const { call, mobile, source, close } = api,
     { bundleId } = config.ios;
   let snapshot,
+    waitedFor,
     sensitive = false,
     logs = {};
   async function foreground() {
@@ -91,21 +99,28 @@ export function iosDriver(api, config, { approveActions = false, patience = 1500
     const root = await source();
     const tree = controls(root);
     const size = { width: root.rect.width, height: root.rect.height };
-    return { tree, size, ...screenOf(tree), signature: JSON.stringify([size, tree]) };
+    return { tree, size, ...screenOf(tree), waiting: isBare(tree) || isLoading(root), signature: JSON.stringify([size, tree]) };
   }
+  /**
+   * Waits until the screen stops changing. A launch screen or a loading spinner looks still too, so those get
+   * more time. A spinner may never end, so the same screen is only waited for once.
+   */
   async function settle() {
     const until = Date.now() + patience;
-    let previous = snapshot?.signature;
+    let previous = snapshot?.signature,
+      still;
     do {
       const current = await observe();
-      if (current.signature === previous) {
+      still = current.signature === previous;
+      if (still) {
         snapshot = current;
-        return;
+        if (!current.waiting || current.signature === waitedFor) return;
       }
       previous = current.signature;
       await sleep(350);
     } while (Date.now() < until);
-    throw Error('iOS screen did not settle');
+    if (!still) throw Error('iOS screen did not settle');
+    waitedFor = snapshot.signature;
   }
   /** Why a check failed, from the screen it ended on. */
   function said(tree, locator, absent) {
@@ -147,6 +162,7 @@ export function iosDriver(api, config, { approveActions = false, patience = 1500
     const args = initial && !signedIn && config.ios.resetStrategy === 'fixture' ? config.ios.fixtureArguments : [];
     await mobile('launchApp', { bundleId, arguments: args });
     await settle();
+    if (isBare(snapshot.tree)) throw Error('The app never got past its launch screen');
   }
   async function target(action, discovery) {
     await settle();

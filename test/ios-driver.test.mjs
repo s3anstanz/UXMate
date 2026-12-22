@@ -354,3 +354,37 @@ test('a web walk refuses a check for a switch, which it could not make', async (
   writeState(dir, 'workflows', { workflows: [flow('w', { steps: [step('one', [], { expect: { name: 'Remind me', on: true } })] })] });
   await assert.rejects(walk(dir, 'w'), /iOS project/);
 });
+
+/** An app that shows each of these screens for a number of looks, then stays on the last. */
+function opensSlowly(...screens) {
+  const at = (type, label, more) => ({ type, label, rect: { x: 10, y: 100, width: 200, height: 40 }, isVisible: '1', ...more });
+  const parts = { logo: at('Image', 'SplashScreenLogo'), spinner: at('ActivityIndicator', 'In progress'), hidden: at('ActivityIndicator', '', { isVisible: '0' }), heading: at('StaticText', 'Work'), row: at('Button', 'Fence check') };
+  let looks = 0;
+  return {
+    close: async () => {}, mobile: async () => active, call: async path => path === '/screenshot' ? PNG.toString('base64') : [],
+    source: async () => {
+      const n = looks++; let until = 0;
+      const now = screens.find(([, times]) => n < (until += times)) ?? screens.at(-1);
+      return { type: 'Application', rect: { x: 0, y: 0, width: 393, height: 852 }, isVisible: '1', children: now[0].map(p => parts[p]) };
+    },
+  };
+}
+
+test('a launch screen or a loading spinner is not taken for the app', async () => {
+  const driver = iosDriver(opensSlowly([['logo'], 4], [['heading', 'spinner'], 4], [['heading', 'row', 'hidden'], 1]), config, { patience: 8000 });
+  await driver.start();
+  assert.ok((await driver.tree()).some(c => c.name === 'Fence check'));
+});
+
+test('a spinner that never ends is waited for once, not at every look', async () => {
+  const driver = iosDriver(opensSlowly([['heading', 'spinner'], 1]), config, { patience });
+  await driver.start();
+  const again = Date.now();
+  await driver.settle();
+  assert.ok(Date.now() - again < 1000);
+  assert.ok((await driver.tree()).some(c => c.name === 'Work'));
+});
+
+test('an app that never gets past its launch screen says so', async () => {
+  await assert.rejects(iosDriver(opensSlowly([['logo'], 1]), config, { patience }).start(), /launch screen/);
+});

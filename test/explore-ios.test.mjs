@@ -300,3 +300,21 @@ test('a changed destination stops a proposed walk before further taps', async ()
   assert.match(result.steps[1].error, /Unexpected native screen/);
   assert.deepEqual(x.events, ['launch', 'Settings', 'close']);
 });
+
+test('a screen without a heading is named after its largest text near the top, which does not change what screen it is', () => {
+  const at = (name, y, h) => c('text', name, '', { frame: [10, y, 100, h] });
+  const work = [at('9 forms', 60, 14), at('Work', 90, 34), at('A very big number', 700, 60)];
+  assert.equal(screenOf(work).title, 'Work');
+  assert.equal(screenOf(work).url, screenOf(work.map(x => ({ ...x, frame: undefined }))).url);
+  assert.equal(screenOf([c('image', 'Logo')]).title, 'Untitled screen');
+});
+
+test('scrolling a screen without a heading does not make it another screen', async () => {
+  const { driver, run } = setup({ navigation: [] });
+  const at = (name, id) => c('text', name, id, { frame: [10, 60, 100, 20] });
+  let down = false;
+  Object.assign(driver, { start: async () => { down = false; }, restart: async () => { down = false; }, explore: async () => { down = true; }, tree: async () => [scroll, down ? at('Overdue', 'overdue') : at('Work', 'work')] });
+  const result = await run();
+  assert.deepEqual(result.skipped.filter(s => /changed the destination/.test(s.reason)), []);
+  assert.equal(result.pages[0].scrolls.length, 1);
+});

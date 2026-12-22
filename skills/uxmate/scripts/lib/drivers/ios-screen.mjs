@@ -13,12 +13,25 @@ export const identityOf = (c) => (c.role === 'tab' ? c.name : c.accessibilityIde
 export const spoken = (s = '') => s.replace(/([a-z])([A-Z])/g, '$1 $2').replace(/[-_.:/]/g, ' ');
 export const isRiskyControl = (...names) => names.some((s) => isRiskyName(spoken(s)));
 
+/** What a screen calls itself, if it does. */
+export function headingOf(tree) {
+  const heading = tree.find((c) => c.type === 'NavigationBar') ?? tree.find((c) => c.role === 'heading');
+  const tab = tree.find((c) => c.role === 'tab' && c.selected);
+  return heading?.name || heading?.accessibilityIdentifier || tab?.name || '';
+}
+/** A name for people to read: the largest text in the top part of a screen that has no heading. */
+function largestText(tree) {
+  const bottom = Math.max(...tree.map((c) => (c.frame ? c.frame[1] + c.frame[3] : 0)));
+  const texts = tree.filter((c) => c.role === 'text' && c.name.trim() && c.frame?.[1] < bottom / 3);
+  return texts.sort((a, b) => b.frame[3] - a.frame[3])[0]?.name.trim().slice(0, 60);
+}
+
 // Content changes inside a row must not manufacture a new destination. Keep
 // the exact visible controls separately so replay can detect a changed list.
 export function screenOf(tree) {
   const heading = tree.find((c) => c.type === 'NavigationBar') ?? tree.find((c) => c.role === 'heading');
   const tab = tree.find((c) => c.role === 'tab' && c.selected);
-  const title = heading?.name || heading?.accessibilityIdentifier || tab?.name || '';
+  const title = headingOf(tree);
   const stable = tree.filter(
     (c) => !['image', 'scroll'].includes(c.role) && (c.role !== 'row' || c.name),
   );
@@ -46,7 +59,7 @@ export function screenOf(tree) {
   const stateId = hash([...state].sort());
   const viewport = hash(stable.map((c) => [c.role, identityOf(c), c.name, c.enabled, c.selected]));
   return {
-    title: title || 'Untitled screen',
+    title: title || largestText(tree) || 'Untitled screen',
     screenId,
     stateId,
     viewport,

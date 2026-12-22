@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { brief } from './crawl.mjs';
 import { resolveValue } from './safety.mjs';
 import { openIos } from './drivers/ios.mjs';
-import { screenOf, skipReason, matches } from './drivers/ios-screen.mjs';
+import { headingOf, screenOf, skipReason, matches } from './drivers/ios-screen.mjs';
 import { hasState, readState, stateDir, writeState } from './state.mjs';
 
 function proposal(page, root) {
@@ -270,7 +270,7 @@ export async function exploreIos(
         const path = [...parent.path, hop];
         if (action.type === 'swipe') {
           if (
-            view.title !== from.title ||
+            headingOf(view.tree) !== headingOf(from.controls) ||
             !view.tree.some(
               (c) => c.role === 'scroll' && (c.accessibilityIdentifier || c.type) === action.container,
             )
