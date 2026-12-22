@@ -11,10 +11,11 @@ UXMate explores read-only paths and records reviewed workflows on a simulator. P
    > 1. **Build:** the Tidy scheme, built for the simulator in Debug. Or give me the path of a simulator build.
    > 2. **Data:** that build talks to your staging server, not to live data.
    > 3. **Sign-in:** none needed.
-   > 4. **iPhone:** iPhone 17, the one `uxmate setup-ios` named. Or name a model.
+   > 4. **iPhone:** iPhone 17. Or name another model.
    > 5. **Focus:** the whole app. Or name an area, such as settings.
    > 6. **Limits:** while exploring I only tap controls that open screens. Before recording I show you every action first. Is anything off limits?
 
+   - For the iPhone, offer the model `uxmate setup-ios` named.
    - Leave out every point the person already covered, and add what `uxmate setup-ios` says must be downloaded.
    - Say where the build's data goes only if you found it in the code. If you did not, ask plainly. Never go on without an answer to this point, and never on live data.
    - Take silence on any other point as yes to your guess.
