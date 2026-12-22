@@ -192,10 +192,16 @@ export async function exploreIos(
       // The first launch may have been caught before everything loaded. What two launches in a row agree on is the real start.
       const again = home.title === root.title && (await relaunch(home));
       if (!again || !same(again, home)) throw Error('Starting screen or fixture changed');
-      root = home = again;
-      seen.set(home.url, pages[0]);
+      const page = pages[0], old = page.url, { view, picture } = await photograph(again, [], page.screenshot ?? folder + '/001.png');
+      home = view;
+      delete page.screenshot;
+      delete page.captureOmitted;
+      Object.assign(page, described(home, picture));
+      for (const x of [...skipped, ...pages.flatMap((p) => p.links)]) if (x.url === old) x.url = page.url;
+      report?.save({ pages: brief(pages) });
+      seen.set(home.url, page);
       views.add(home.url + ':' + home.viewport);
-      enqueue(home, pages[0], []);
+      enqueue(home, page, []);
     }
     current = home.viewport;
     return home;
@@ -213,9 +219,11 @@ export async function exploreIos(
     await reset();
     for (const hop of parent.path) {
       const next = await advance(hop.action, hop);
-      if (next.viewport !== hop.viewport || next.url !== hop.url)
-        throw Error('Replay reached a different destination');
+      if (next.url !== hop.url) throw Error('Replay reached a different destination');
+      // Rows may have loaded since. The next control is still looked up on the live screen before it is used.
+      hop.viewport = next.viewport;
     }
+    parent.viewport = current;
   }
   /** Whether a control that stays on every screen can be used from here, without starting the app again. */
   async function inReach({ action, stays }) {
@@ -268,10 +276,9 @@ export async function exploreIos(
     else root = after;
     return { view: after, picture: captured === false ? { captureOmitted: 'Sensitive input' } : { screenshot: file } };
   }
-  async function capture(before, path) {
-    const screenshot = folder + '/' + String(pages.length + 1).padStart(3, '0') + '.png';
-    const { view, picture } = await photograph(before, path, screenshot);
-    const { tree, viewport, ...info } = view;
+  /** What is saved about a screen itself, whichever way it was reached. */
+  function described(view, picture) {
+    const { tree, viewport, ...info } = view; // eslint-disable-line no-unused-vars
     const exact = inventory.filter((item) => item.path === view.url);
     const candidates = exact.length ? exact : inventory.filter((item) => item.name === view.title);
     const association = {
@@ -286,24 +293,16 @@ export async function exploreIos(
       itemIds: candidates.map((item) => item.id),
       evidence: exact.length ? 'exact address' : candidates.length ? 'title only' : 'none',
     };
-    const page = {
-      ...info,
-      association,
-      path,
-      alternatePaths: [],
-      links: [],
-      scrolls: [],
-      controls: unfilled(tree),
-      ...picture,
-      consoleErrors: [],
-      failedRequests: [],
-      networkAvailable: false,
-      ...driver.logs(),
-    };
+    return { ...info, association, controls: unfilled(tree), ...picture, consoleErrors: [], failedRequests: [], networkAvailable: false, ...driver.logs() };
+  }
+  async function capture(before, path) {
+    const screenshot = folder + '/' + String(pages.length + 1).padStart(3, '0') + '.png';
+    const { view, picture } = await photograph(before, path, screenshot);
+    const page = { ...described(view, picture), path, alternatePaths: [], links: [], scrolls: [] };
     pages.push(page);
     report?.save({ pages: brief(pages) });
     seen.set(page.url, page);
-    views.add(page.url + ':' + viewport);
+    views.add(page.url + ':' + view.viewport);
     enqueue(view, page, path);
     return page;
   }

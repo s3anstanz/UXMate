@@ -409,8 +409,23 @@ test('a starting screen that had not finished loading at first is replaced by th
   let on = 'Work', launches = 0;
   const reset = async () => { on = 'Work'; launches++; };
   Object.assign(x.driver, { start: reset, restart: reset, explore: async (a) => { on = a.name; },
-    tree: async () => on === 'Work' ? [title('Work'), c('text', launches > 1 ? '3 forms' : 'Overdue', launches > 1 ? 'count' : 'late'), item('Site A', ''), item('Site B', '')] : [title(on)] });
+    tree: async () => on === 'Work' ? [title('Work'), launches > 1 ? c('text', '3 forms', 'count') : c('text', 'Error loading', 'late'), item('Site A', ''), item('Site B', '')] : [title(on)] });
   const { pages, failedPaths } = await x.run();
   assert.equal(failedPaths, 0);
   assert.deepEqual(pages.map((p) => p.title).sort(), ['Site A', 'Site B', 'Work']);
+  // The saved page is of that screen too, so it matches what a replay expects.
+  assert.ok(pages[0].controls.some((k) => k.name === '3 forms'));
+  assert.equal(pages[0].url, screenOf(await (reset(), x.driver.tree())).url);
+});
+
+test('a list whose details load later is still the same step on the way to its rows', async () => {
+  const x = setup({ navigation: ['In progress', 'Site A', 'Site B'].map((name) => ({ name })) });
+  let on = 'Work', visits = 0;
+  const reset = async () => { on = 'Work'; };
+  Object.assign(x.driver, { start: reset, restart: reset, explore: async (a) => { on = a.name; if (on === 'In progress') visits++; },
+    tree: async () => on === 'Work' ? [title('Work'), button('In progress', '')]
+      : on === 'In progress' ? [title(on), item('Site A', ''), item('Site B', ''), item(visits > 1 ? '3 forms' : 'Loading', '')] : [title(on)] });
+  const { pages, failedPaths } = await x.run();
+  assert.equal(failedPaths, 0);
+  assert.deepEqual(pages.map((p) => p.title).sort(), ['In progress', 'Site A', 'Site B', 'Work']);
 });
