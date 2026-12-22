@@ -186,9 +186,11 @@ export async function openWeb(dir, config, { phone = false, signedOut = false, v
     await caughtUp();
     const open = () => [...asking].filter(([, at]) => at >= since).map(([id]) => id), end = Date.now() + DATA_MS;
     // Data often asks for more data, so it has to stay quiet for a moment.
+    // A turn can take longer than that moment on a busy page, so look at what is open before the time.
     let quiet = Date.now();
-    while (Date.now() < end && Date.now() - quiet < QUIET_MS) {
+    while (Date.now() < end) {
       if (open().length) quiet = Date.now();
+      else if (Date.now() - quiet >= QUIET_MS) break;
       await page.waitForTimeout(25); await caughtUp();
     }
     waited += Math.min(QUIET_MS, Date.now() - quiet);
