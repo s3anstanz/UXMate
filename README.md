@@ -22,6 +22,8 @@ Run it again after a release and it remembers your decisions and known issues, s
 
 ## How it works
 
+When you run it on your own computer, a page opens in your browser at the start. It shows what the agent is doing, and your screens and workflows land on it as each stage finishes. The same tab becomes the board you review, then follows the testing. Closing it does not stop the audit, and `uxmate live` opens it again. `uxmate auto` skips the page and sends you the report.
+
 1. **Map.** It reads your code and lists every screen, form, role and state.
 2. **Explore.** It opens the running app and records everything it can reach. Anything it could not reach is listed with the reason.
 3. **Define.** Three independent reviewers work out the key workflows from different evidence: the code, the live app, and the docs and tests. A judge merges their answers and keeps any disagreements visible. Each reviewer records whether it ran as a separate agent. When one agent played every role, the board says so and counts their agreement as one finding.

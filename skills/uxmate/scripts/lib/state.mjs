@@ -86,6 +86,8 @@ const schemas = {
       'resetStrategy?': one('relaunch','reinstall','fixture'), 'fixtureArguments?': list(text),
       'confirmation?': obj({ app: text, bundleId: text, digest: text, confirmedAt: text, launchSettings: text }) }),
   }),
+  // Where the live page is, and when this audit began. The run is the one it opened on.
+  live: obj({ since: num, run: count, 'port?': count, 'token?': text }),
   inventory: obj({ items: list(obj({ id, kind: one('route', 'screen', 'component', 'form', 'role', 'state'), name: text, 'path?': str, source: text })) }),
   exploration: obj({
     pages: list(obj({ url: text, title: str, 'screenshot?': str, 'captureOmitted?': text, 'path?': nativePath,

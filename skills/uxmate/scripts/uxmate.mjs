@@ -1,5 +1,4 @@
 #!/usr/bin/env node
-import { execFile } from 'node:child_process';
 import { resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { assign, handoff } from './lib/assign.mjs';
@@ -8,6 +7,7 @@ import { coverage } from './lib/coverage.mjs';
 import { crawl } from './lib/crawl.mjs';
 import { launchBrowser, phonesFor } from './lib/drivers/web.mjs';
 import { finish } from './lib/finish.mjs';
+import { beginAudit, noBrowser, openBrowser, serveLive, startLive, takeOver, wasSeen } from './lib/live.mjs';
 import { carriedDecisions, describeMemory, ignoreIssue } from './lib/memory.mjs';
 import { report } from './lib/report.mjs';
 import { agreements, startReview, submit, walkedUrls } from './lib/review.mjs';
@@ -22,6 +22,7 @@ const HELP = `UXMate
   uxmate confirm-backend                 Confirm the current build uses test data
   uxmate walk <id> --approve-actions     Run reviewed iOS actions on a disposable simulator
   uxmate doctor                          Check that a browser can start
+  uxmate live [--no-open]                Open a page that shows this audit as it happens
   uxmate crawl [--seed <path>]           Explore the app (repeat --seed for pages nothing links to)
   uxmate mark <item> <status> [--reason] Record an item as reached, blocked, or unreached
   uxmate coverage                        Compare the code with what was reached
@@ -48,7 +49,7 @@ const { values: opt, positionals: [command = 'help', ...args] } = parseArgs({
   allowPositionals: true,
   options: {
     dir: { type: 'string' }, url: { type: 'string' }, seed: { type: 'string', multiple: true }, reason: { type: 'string' }, all: { type: 'boolean' }, only: { type: 'string' },
-    'no-open': { type: 'boolean' }, comment: { type: 'string' }, proposal: { type: 'string' }, 'test-current': { type: 'boolean' }, help: { type: 'boolean' },
+    'no-open': { type: 'boolean' }, serve: { type: 'boolean' }, comment: { type: 'string' }, proposal: { type: 'string' }, 'test-current': { type: 'boolean' }, help: { type: 'boolean' },
     ios: {type:'boolean'}, app: {type:'string'}, bundle: {type:'string'}, 'approve-actions': {type:'boolean'},
     fix: { type: 'boolean' }, yes: { type: 'boolean' },
   },
@@ -70,12 +71,14 @@ const commands = {
       const ios = { appPath: need(opt.app,'--app'), bundleId: need(opt.bundle,'--bundle'), device:'iPhone 16', testBackendConfirmed:false, resetStrategy:'reinstall' };
       const build = inspectBuild(dir, ios);
       const { gitignore } = initProject(dir, { platform:'ios', ios, login:[], allowDestructive:false });
+      await beginAudit(dir);
       if (gitignore) say('Added ".uxmate/*" and "!.uxmate/memory.json" to .gitignore, so screenshots and results stay out of git and only memory is shared.');
       say(`Simulator build: ${build.app} (${ios.bundleId}, version ${build.version}, SHA-256 ${build.digest}). Verify test data before running uxmate confirm-backend.`);
       return;
     }
     const url = new URL(need(opt.url, '--url'));
     const { gitignore } = initProject(dir, { platform: 'web', baseUrl: url.href.replace(/\/$/, '') });
+    await beginAudit(dir);
     say('Ready. Settings are in .uxmate/config.json');
     if (gitignore) say('Added ".uxmate/*" and "!.uxmate/memory.json" to .gitignore, so screenshots and results stay out of git and only memory is shared.');
   },
@@ -83,6 +86,17 @@ const commands = {
     const browser = await launchBrowser(dir);
     say(`Browser works: ${browser.version()}`);
     await browser.close();
+  },
+  async live() {
+    readState(dir, 'config');
+    if (opt.serve) return serveLive(dir);
+    const quiet = 'Carry on without the live page. When the board is ready to review, run "uxmate report" and send the person .uxmate/report.html.';
+    const why = !opt['no-open'] && noBrowser();
+    if (why) return say(`No live page: ${why}. ${quiet}`);
+    const url = await startLive(dir);
+    say(`Live page: ${url}\nIt follows the audit by itself and works only on this computer. Carry on with the next stage.`);
+    if (opt['no-open']) return;
+    if (!await openBrowser(url) || !await wasSeen(dir)) say(`No browser opened it, so nobody may be watching. ${quiet}`);
   },
   async crawl() {
     const x = await crawl(dir, readState(dir, 'config'), { seeds: opt.seed, approveActions: opt['approve-actions'] });
@@ -163,16 +177,18 @@ const commands = {
     if (failed) process.exitCode = 2;
   },
   async review() {
-    const review = await startReview(dir);
     const weak = Object.entries(agreements(dir)).filter(([, a]) => a.independent < a.researchers);
+    const live = await takeOver(dir);
+    let review;
+    try { review = await startReview(dir, live ?? undefined); }
+    catch (e) { if (live) await startLive(dir).catch(() => {}); throw e; }
     if (weak.length) say(`Weak agreement: in ${weak.length} workflow${weak.length === 1 ? '' : 's'}, the researchers who found it were not all separate agents. The board says so. ${weak[0][1].note}`);
     say(`Workflow board: ${review.url}\nWaiting for a person to respond...`);
-    if (!opt['no-open']) {
-      const [cmd, ...rest] = { darwin: ['open'], win32: ['explorer'] }[process.platform] ?? ['xdg-open'];
-      execFile(cmd, [...rest, review.url], () => {});
-    }
+    // The live page is already open and has just turned into the review.
+    if (!opt['no-open'] && !(live?.watching && review.sameAddress)) openBrowser(review.url);
     const approval = await review.done;
     await review.close();
+    if (live) await startLive(dir).catch(() => {}); // the same tab goes on to show the testing
     say(JSON.stringify({ status: approval.status, decisions: approval.decisions, notes: approval.notes, fixes: approval.fixes }, null, 2));
   },
   decide() {

@@ -1,0 +1,246 @@
+import { test, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import { spawn, spawnSync } from 'node:child_process';
+import { chmodSync, existsSync, mkdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { delimiter, join } from 'node:path';
+import { setTimeout as sleep } from 'node:timers/promises';
+import { launchBrowser } from '../skills/uxmate/scripts/lib/drivers/web.mjs';
+import { beginAudit, noBrowser, openBrowser, progress, serveLive, serving, takeOver } from '../skills/uxmate/scripts/lib/live.mjs';
+import { startReview } from '../skills/uxmate/scripts/lib/review.mjs';
+import { readState, writeState } from '../skills/uxmate/scripts/lib/state.mjs';
+import { collisions } from './collisions.mjs';
+import { flow, step, tempDir, tempProject, PNG } from './helpers.mjs';
+
+const CLI = new URL('../skills/uxmate/scripts/uxmate.mjs', import.meta.url).pathname;
+let browser;
+before(async () => { browser = await launchBrowser(process.cwd()); });
+after(() => browser.close());
+
+const until = async (what, ms = 10000) => { for (const end = Date.now() + ms; Date.now() < end; await sleep(50)) { const v = await what(); if (v) return v; } assert.fail(`never happened: ${what}`); };
+const seen = { screenshot: 'shots/x/one.png' };
+const recorded = id => flow(id, { steps: [step('one', [['two', 'taps Next']], seen), step('two', [], seen)] });
+const pages = n => ({ pages: Array.from({ length: n }, (_, i) => ({ url: `http://x.test/${'abcdefghijklmnopq'[i]}`, title: `Screen ${i}`, ...seen, controls: [], links: [], consoleErrors: [], failedRequests: [] })), skipped: [], limitHit: false, marks: [] });
+const inventory = { items: [{ id: 'home', kind: 'route', name: 'Home', source: 'a:1' }] };
+const age = (dir, minutes) => { const then = new Date(Date.now() - minutes * 60000); spawnSync('find', [join(dir, '.uxmate'), '-exec', 'touch', '-d', then.toISOString(), '{}', '+']); };
+/** The same, with the audit itself also starting that much earlier. */
+const quietFor = (dir, minutes) => { writeState(dir, 'live', { ...readState(dir, 'live'), since: 0 }); age(dir, minutes); };
+
+async function project() {
+  const dir = tempProject('http://localhost:1');
+  mkdirSync(join(dir, '.uxmate', 'shots', 'x'), { recursive: true });
+  writeFileSync(join(dir, '.uxmate', 'shots', 'x', 'one.png'), PNG);
+  await beginAudit(dir);
+  return dir;
+}
+/** The live server, run in this process so a test can end it. */
+async function live(t, dir, options) {
+  const ended = serveLive(dir, options), up = await until(() => serving(dir));
+  t.after(async () => { await takeOver(dir); await ended; });
+  return { ...up, ended, url: `http://127.0.0.1:${up.port}/?t=${up.token}` };
+}
+async function watch(t, url, { width = 1280, height = 900, motion = false } = {}) {
+  const page = await browser.newPage({ viewport: { width, height }, reducedMotion: motion ? 'no-preference' : 'reduce' }), errors = [];
+  page.on('pageerror', e => errors.push(e.message));
+  let loads = 0; page.on('load', () => loads++);
+  t.after(() => page.close());
+  await page.goto(url); await page.locator('html[data-ready]').waitFor();
+  return { page, errors, loads: () => loads };
+}
+
+test('a browser is only tried where somebody could see it', () => {
+  assert.match(noBrowser({ CI: 'true' }, 'darwin'), /build server/);
+  assert.match(noBrowser({ SSH_CONNECTION: '1' }, 'darwin'), /remote/);
+  assert.match(noBrowser({}, 'linux'), /no display/);
+  assert.equal(noBrowser({ DISPLAY: ':0' }, 'linux'), undefined);
+  assert.equal(noBrowser({ WAYLAND_DISPLAY: 'wayland-0' }, 'linux'), undefined);
+  for (const system of ['darwin', 'win32']) assert.equal(noBrowser({ CI: 'false' }, system), undefined);
+});
+
+test('a browser that fails to open is noticed', { skip: process.platform !== 'linux' }, async () => {
+  const bin = tempDir(), path = process.env.PATH;
+  try {
+    process.env.PATH = bin;
+    assert.equal(await openBrowser('http://x.test'), false);
+    for (const code of [0, 3]) { writeFileSync(join(bin, 'xdg-open'), `#!/bin/sh\nexit ${code}\n`); chmodSync(join(bin, 'xdg-open'), 0o755); assert.equal(await openBrowser('http://x.test'), code === 0); }
+  } finally { process.env.PATH = path; }
+});
+
+test('without a display the command says so and starts nothing', async () => {
+  const dir = await project(), env = { ...process.env, CI: '1' };
+  const r = spawnSync(process.execPath, [CLI, 'live', '--dir', dir], { env, encoding: 'utf8' });
+  assert.equal(r.status, 0);
+  assert.match(r.stdout, /No live page: this is a build server.*uxmate report/);
+  assert.equal(await serving(dir), null);
+  spawnSync(process.execPath, [CLI, 'auto', '--dir', dir], { env: { ...env, CI: '', DISPLAY: ':0' } });
+  assert.equal(await serving(dir), null);
+});
+
+test('the command returns at once, leaves one server running, and a page nobody loads is reported', { skip: process.platform !== 'linux' }, async t => {
+  const dir = await project(), bin = tempDir();
+  writeFileSync(join(bin, 'xdg-open'), '#!/bin/sh\nexit 3\n'); chmodSync(join(bin, 'xdg-open'), 0o755);
+  const env = { ...process.env, CI: '', SSH_CONNECTION: '', SSH_TTY: '', DISPLAY: ':0', PATH: `${bin}${delimiter}${process.env.PATH}` };
+  t.after(() => takeOver(dir));
+  const run = (...more) => spawnSync(process.execPath, [CLI, 'live', '--dir', dir, ...more], { env, encoding: 'utf8' }).stdout;
+  const first = run();
+  assert.match(first, /No browser opened it/);
+  const link = s => s.match(/http\S+/)[0];
+  assert.equal(link(run('--no-open')), link(first));
+  assert.equal(statSync(join(dir, '.uxmate', 'live.json')).mode & 0o777, 0o600);
+});
+
+test('the stage follows the files, and ignores what an earlier audit left', async () => {
+  const dir = await project(), at = () => progress(dir);
+  assert.equal(at().stage, 0);
+  writeState(dir, 'inventory', inventory); assert.equal(at().stage, 1);
+  writeState(dir, 'exploration', pages(2)); assert.equal(at().stage, 2);
+  mkdirSync(join(dir, '.uxmate', 'proposals'), { recursive: true }); writeFileSync(join(dir, '.uxmate', 'proposals', 'code.json'), '{}');
+  assert.deepEqual(at().researchers.map(r => r.done), [true, false, false]);
+  writeState(dir, 'workflows', { workflows: [recorded('a'), flow('b')] });
+  assert.equal(at().stage, 3); assert.match(at().doing, /1 of 2/);
+  age(dir, 60); await beginAudit(dir);
+  assert.deepEqual([at().stage, at().shows], [0, []]);
+});
+
+test('screens and workflows arrive in the open page, and nothing can be judged yet', async t => {
+  const dir = await project(), { url } = await live(t, dir), { page, errors, loads } = await watch(t, url);
+  await page.locator('#dock').getByText('Reading the code').waitFor();
+  assert.ok(await page.locator('#wait .frame').count() > 3);
+  writeState(dir, 'inventory', inventory);
+  await page.locator('#dock').getByText('Exploring the app').waitFor();
+  writeState(dir, 'exploration', pages(3));
+  await until(async () => await page.locator('.hit').count() === 3);
+  await page.locator('#wait').waitFor({ state: 'hidden' });
+  writeState(dir, 'workflows', { workflows: [recorded('a')] });
+  await page.locator('#labels .place').getByText('Flow a').waitFor();
+  writeState(dir, 'workflows', { workflows: [recorded('a'), recorded('b')] });
+  await page.locator('#labels .place').getByText('Flow b').click();
+  for (const name of [/accurate/i, /Feels good/i, /Add to fixes/, /^Edit/, /Add workflow/, /Send feedback/, /Approve/]) assert.equal(await page.getByRole('button', { name }).count(), 0, String(name));
+  for (const key of 'aegf') await page.keyboard.press(key);
+  assert.equal(await page.locator('dialog[open]').count(), 0);
+  assert.equal(existsSync(join(dir, '.uxmate', 'approval.json')), false);
+  assert.equal(loads(), 1); assert.deepEqual(errors, []);
+});
+
+test('a file caught halfway through being written changes nothing on the page', async t => {
+  const dir = await project(), { url } = await live(t, dir);
+  writeState(dir, 'exploration', pages(3));
+  const { page, errors } = await watch(t, url);
+  await until(async () => await page.locator('.hit').count() === 3);
+  writeFileSync(join(dir, '.uxmate', 'exploration.json'), '{"pages": [');
+  await sleep(1500);
+  assert.equal(await page.locator('.hit').count(), 3);
+  writeState(dir, 'exploration', pages(4));
+  await until(async () => await page.locator('.hit').count() === 4);
+  assert.deepEqual(errors, []);
+});
+
+test('the same tab becomes the review, answers it, and goes back to following the audit', async t => {
+  const dir = await project(), server = await live(t, dir);
+  writeState(dir, 'workflows', { workflows: [recorded('a')] });
+  const { page, errors, loads } = await watch(t, server.url);
+  await page.locator('#labels .place').getByText('Flow a').waitFor();
+  await until(async () => (await serving(dir)).watching);
+  const out = []; const child = spawn(process.execPath, [CLI, 'review', '--dir', dir], { env: { ...process.env, PATH: '' } });
+  t.after(() => child.kill());
+  child.stdout.on('data', d => out.push(d)); const exit = new Promise(r => child.once('exit', r));
+  await page.getByRole('button', { name: /Review first/ }).click();
+  assert.match(out.join(''), new RegExp(`127.0.0.1:${server.port}/`));
+  await page.getByLabel('Add a comment').fill('Too many screens');
+  await page.getByRole('button', { name: 'Review scope' }).click();
+  await page.getByRole('button', { name: 'Send feedback to agent' }).click();
+  await exit;
+  assert.match(out.join(''), /Too many screens/);
+  await page.locator('#dock').getByText('Working on your feedback').waitFor();
+  assert.equal(loads(), 1); assert.deepEqual(errors, []);
+});
+
+test('undo in a second review never brings back an answer from the first', async t => {
+  const dir = await project(), server = await live(t, dir);
+  writeState(dir, 'workflows', { workflows: [recorded('a')] });
+  const { page, errors } = await watch(t, server.url);
+  const review = () => { const child = spawn(process.execPath, [CLI, 'review', '--no-open', '--dir', dir]); t.after(() => child.kill()); return new Promise(r => child.once('exit', r)); };
+  const first = review();
+  await page.getByRole('button', { name: /Review first/ }).click();
+  await page.getByRole('button', { name: 'Flag friction', exact: true }).click();
+  await page.getByLabel(/What bothers you/).fill('Too long');
+  await page.getByRole('button', { name: 'Review scope' }).click();
+  await page.getByRole('button', { name: 'Send feedback to agent' }).click();
+  await first;
+  writeState(dir, 'workflows', { workflows: [recorded('b')] });
+  await page.locator('#labels .place').getByText('Flow b').waitFor();
+  review();
+  await page.getByRole('button', { name: /Review first/ }).waitFor();
+  await page.keyboard.press('z');
+  await sleep(300);
+  assert.deepEqual(errors, []);
+  await page.locator('#dock').getByText('0 of 1 reviewed').waitFor();
+});
+
+test('a finished audit offers the report', async t => {
+  const dir = await project(), { url } = await live(t, dir);
+  writeState(dir, 'workflows', { workflows: [recorded('a')] });
+  const { page } = await watch(t, url);
+  mkdirSync(join(dir, '.uxmate', 'runs', '1'), { recursive: true }); writeFileSync(join(dir, '.uxmate', 'runs', '1', 'report.html'), '<h1>The report</h1>');
+  writeState(dir, 'memory', { ...(existsSync(join(dir, '.uxmate', 'memory.json')) ? readState(dir, 'memory') : { verdicts: {}, issues: [], improvements: [] }), run: 2 });
+  await page.locator('#dock').getByText('The audit is finished').waitFor();
+  await page.getByRole('button', { name: 'Open the report' }).click();
+  await page.getByRole('heading', { name: 'The report' }).waitFor();
+});
+
+test('a quiet audit says so instead of looking busy, and a lost page explains itself', async t => {
+  const dir = await project(), { url } = await live(t, dir);
+  quietFor(dir, 4);
+  const { page } = await watch(t, url, { motion: true });
+  await page.locator('#dock').getByText('Last update 4 minutes ago').waitFor();
+  quietFor(dir, 11);
+  await page.locator('#dock').getByText('Nothing new for 11 minutes').waitFor();
+  assert.equal(await page.evaluate(() => document.getAnimations().filter(a => a.playState === 'running' && a.animationName).length), 0);
+  await page.route('**/pulse*', r => r.abort());
+  await page.locator('#dock').getByText('The live page has stopped').waitFor({ timeout: 25000 });
+});
+
+test('reduced motion leaves nothing moving', async t => {
+  const dir = await project(), { url } = await live(t, dir), { page } = await watch(t, url);
+  assert.equal(await page.evaluate(() => document.getAnimations().filter(a => a.playState === 'running').length), 0);
+});
+
+test('only this machine, with the right token, can follow the audit', async t => {
+  const dir = await project(), { port } = await live(t, dir), at = `http://127.0.0.1:${port}`;
+  for (const path of ['', 'pulse', 'live', 'data', 'first', 'report']) for (const query of ['', '?t=wrong']) assert.ok((await fetch(`${at}/${path}${query}`)).status >= 400, path);
+  assert.ok((await fetch(`${at}/handover?t=wrong`, { method: 'POST' })).status >= 400);
+  assert.ok(await serving(dir));
+});
+
+test('the page closes itself when nobody needs it, or its project is gone', async () => {
+  for (const [options, then] of [[{ idle: 200 }, dir => age(dir, 5)], [{ idle: 200 }, dir => rmSync(join(dir, '.uxmate'), { recursive: true })]]) {
+    const dir = await project(), ended = serveLive(dir, options);
+    await until(() => serving(dir)); then(dir);
+    await Promise.race([ended, sleep(8000).then(() => assert.fail('still running'))]);
+  }
+});
+
+test('nothing on the live page covers or cuts off anything else, at any size', async t => {
+  const long = 'Compare two suppliers, agree on a price, and send the contract to everyone who has to sign it';
+  const stages = [['reading', () => {}], ['exploring', dir => writeState(dir, 'inventory', inventory)], ['finding', dir => writeState(dir, 'exploration', pages(17))],
+    ['recording', dir => writeState(dir, 'workflows', { workflows: [{ ...recorded('a'), title: long, goal: long }, recorded('b'), flow('c')] })], ['stuck', dir => quietFor(dir, 700)]];
+  const dir = await project(), { url } = await live(t, dir), found = [];
+  const sizes = [[1920, 1080], [1280, 720], [1000, 640], [768, 1024], [390, 844], [320, 568]];
+  const open = await Promise.all(sizes.map(async ([width, height]) => ({ at: `${width}x${height}`, ...await watch(t, url, { width, height }) })));
+  for (const [name, change] of stages) {
+    change(dir); await sleep(name === 'reading' ? 200 : 2500);
+    for (const { page, at } of open) {
+      const bad = await page.evaluate(collisions);
+      const early = name === 'reading' || name === 'exploring';
+      found.push(...bad.filter(b => !early || b !== 'nothing is on the stage').map(b => `${name} ${at}: ${b}`));
+      found.push(...await page.evaluate(() => {
+        const out = [], box = q => document.querySelector(q)?.getBoundingClientRect(), dock = box('#dock');
+        if (document.documentElement.scrollWidth > innerWidth) out.push('scrolls sideways');
+        for (const el of document.querySelectorAll('#dock .doing *, #dock .side *')) { const r = el.getBoundingClientRect(); if (r.width && (r.right > dock.right || r.bottom > dock.bottom + 1 || r.top < dock.top - 1)) out.push(`${el.textContent} leaves the panel`); }
+        if (!document.querySelector('#wait').hidden) for (const el of document.querySelectorAll('#wait .frame')) { const r = el.getBoundingClientRect(); if (r.width && (r.bottom > dock.top || r.top < 60)) out.push('a frame runs under a bar'); }
+        return out;
+      }).then(all => all.map(b => `${name} ${at}: ${b}`)));
+    }
+    if (process.env.SHOTS) for (const { page, at } of open) await page.screenshot({ path: join(process.env.SHOTS, `${name}-${at}.png`) });
+  }
+  assert.deepEqual([...new Set(found)], []);
+});
