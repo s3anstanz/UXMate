@@ -83,3 +83,18 @@ test('login may start by waiting, because the first page is opened first', async
   const [r] = await walked([['home', go('/')]], { login: [{ type: 'wait', role: 'heading', name: 'Home' }] });
   assert.equal(r.ok, true, r.error);
 });
+
+test('a link to another site is saved without its query', async () => {
+  const dir = tempProject(url, { phone: false });
+  await crawl(dir, readState(dir, 'config'));
+  const saved = readFileSync(join(dir, '.uxmate', 'exploration.json'), 'utf8');
+  assert.match(saved, /pay\.example\.com\/invoice\/123/);
+  assert.doesNotMatch(saved, /SECRET/);
+});
+
+test('init leaves .gitignore alone when git already ignores .uxmate', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'uxmate-')), git = (...a) => execFileSync('git', a, { cwd: dir, encoding: 'utf8' });
+  git('init', '-q'); writeFileSync(join(dir, '.git', 'info', 'exclude'), '.uxmate/\n');
+  assert.deepEqual(initProject(dir, { baseUrl: url }), { gitignore: false });
+  assert.equal(git('status', '--short'), '');
+});
