@@ -191,12 +191,15 @@ export async function openWeb(dir, config, { phone = false, signedOut = false, v
       throw new Error(`${target} did not load: ${e.message.split('\n')[0]}`);
     }
     await settle();
-    // A page can move itself to another address without loading it, so look at where it ended up.
+    // A page can move itself to another address without loading it, so ask the page where it ended up.
+    // A move between hash routes can take a moment to reach page.url().
     const landed = await page.evaluate(() => location.href).catch(() => page.url());
     if (isOffLimits(landed, config)) throw offLimits(landed);
-    // Being sent to a sign-in page is a wall. Opening a page that has a password field is not.
-    // Ask the page where it is: a move between hash routes can take a moment to reach page.url().
-    if (session && route(landed) !== route(target) && await asksToSignIn(page, config)) throw await wall(target);
+    if (session && await asksToSignIn(page, config)) {
+      // Being sent to a sign-in page is a wall. A password field on the page that was asked for is one only if the sign-in ended.
+      if (route(landed) !== route(target)) throw await wall(target);
+      if (await lapsed()) throw askedAgain();
+    }
     if (strayed()) throw await wall(target);
   };
   const find = async ({ role, name }) => {
@@ -246,7 +249,8 @@ export async function openWeb(dir, config, { phone = false, signedOut = false, v
     goto,
     /** Performs one action. Returns how long the app took in ms, and where the control was (0 to 1). */
     async act(action) {
-      const before = refused.length, asked = moves.asked, from = page.url(), began = Date.now();
+      const before = refused.length, asked = moves.asked, from = page.url();
+      const presses = ['click', 'press'].includes(action.type), asking = session && presses && await asksToSignIn(page, config).catch(() => false), began = Date.now();
       waited = 0;
       let box;
       const locate = async target => {
@@ -264,7 +268,7 @@ export async function openWeb(dir, config, { phone = false, signedOut = false, v
         if (!await until(action, WAIT_MS)) throw new Error(`Waited ${WAIT_MS / 1000} s, but ${described(action)} on ${page.url()}`);
       }
       else throw new Error(`Unknown action "${action.type}"`);
-      if (['click', 'press'].includes(action.type)) await arrive(asked);
+      if (presses) await arrive(asked);
       await page.waitForLoadState('load').catch(() => {});
       await settle();
       const ms = Math.max(1, Date.now() - began - waited), elsewhere = refused[before];
@@ -274,7 +278,7 @@ export async function openWeb(dir, config, { phone = false, signedOut = false, v
       if (elsewhere) { if (session && await lapsed()) throw askedAgain(); throw new Error(`${elsewhere} is not an allowed host`); }
       if (strayed()) throw await wall(page.url());
       // A page to change a password looks like a sign-in page too, so check that the sign-in still works.
-      if (session && ['click', 'press'].includes(action.type) && route(page.url()) !== route(from) && await asksToSignIn(page, config) && await lapsed()) throw askedAgain();
+      if (session && presses && (!asking || route(page.url()) !== route(from)) && await asksToSignIn(page, config) && await lapsed()) throw askedAgain();
       return { ms, box };
     },
     /** Checks an expected outcome, allowing it a few seconds to appear. */

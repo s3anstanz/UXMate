@@ -137,11 +137,34 @@ test('it ends by itself when nothing uses it and no page is open', async t => {
   await Promise.race([ended, sleep(20000).then(() => assert.fail('still holding the sign-in'))]);
 });
 
-test('renewing replaces what was there at sign-in, and keeps out what a walk added', () => {
-  const at = (local, db) => [{ origin: 'http://a.test', localStorage: local, indexedDB: db }];
-  const session = { id: '1', uses: 0, kept: ['a.test'], state: { cookies: [], origins: at([{ name: 'token', value: 'old' }], ['old']) } };
-  const now = { cookies: [{ name: 's', domain: 'a.test' }, { name: 'x', domain: 'other.test' }], origins: at([{ name: 'token', value: 'new' }, { name: 'draft', value: 'hi' }], ['new']) };
-  assert.deepEqual(renewed(session, now).state, { cookies: [now.cookies[0]], origins: at([{ name: 'token', value: 'new' }], ['new']) });
+test('renewing replaces what was there at sign-in, and keeps out what a walk added', async t => {
+  const server = createServer((q, r) => { r.setHeader('content-type', 'text/html'); r.end('<h1>App</h1>'); });
+  await new Promise(r => server.listen(0, '127.0.0.1', r)); t.after(() => { server.close(); server.closeAllConnections(); });
+  const browser = await launchBrowser(tempProject()); t.after(() => browser.close());
+  const context = await browser.newContext(), page = await context.newPage();
+  await page.goto(`http://127.0.0.1:${server.address().port}`);
+  /** Stores a token in every way an app might: a key inside the record, two of them, one deeper, or one beside it. */
+  const store = (token, more) => page.evaluate(([token, more]) => new Promise((done, failed) => {
+    localStorage.token = token; if (more) localStorage.draft = 'hi';
+    document.cookie = `session=${token}`;
+    const open = (name, stores, fill) => new Promise(ok => { const o = indexedDB.open(name, 1);
+      o.onupgradeneeded = () => { for (const [s, keyPath] of stores) o.result.createObjectStore(s, keyPath ? { keyPath } : {}); };
+      o.onsuccess = () => { const t = o.result.transaction(stores.map(([s]) => s), 'readwrite'); fill(s => t.objectStore(s)); t.oncomplete = () => { o.result.close(); ok(); }; t.onerror = failed; }; });
+    const at = new Date(0);
+    open('auth', [['in', 'k'], ['two', ['x', 'y']], ['deep', 'a.b'], ['beside', null]], s => {
+      s('in').put({ k: 'user', token }); s('in').put({ k: 'dated', token, at }); s('two').put({ x: 1, y: 'q', token, at }); s('deep').put({ a: { b: 'n' }, token, at }); s('beside').put(token, 'key'); s('beside').put({ token, at }, at);
+      if (more) { s('in').put({ k: 'draft' }); s('beside').put('draft', 'draft'); }
+    }).then(() => more && open('drafts', [['all', 'id']], s => s('all').put({ id: 1 }))).then(done);
+  }), [token, more]);
+  const snapshot = () => context.storageState({ indexedDB: true });
+  await store('old'); const then = await snapshot();
+  assert.match(JSON.stringify(then.origins), /old/);
+  await store('new', true); const now = await snapshot();
+  assert.match(JSON.stringify(now), /draft/);
+  now.cookies.push({ name: 'x', domain: 'other.test' });
+  const { state, uses } = renewed({ id: '1', uses: 0, kept: ['127.0.0.1'], state: then }, now);
+  assert.deepEqual(state, JSON.parse(JSON.stringify(then).replaceAll('old', 'new')));
+  assert.equal(uses, 1);
 });
 
 test('being sent to a sign-in page inside a hash-routed app is noticed', async t => {
@@ -246,14 +269,16 @@ test('Chrome opens at the address the person gave, and that page never counts as
   assert.deepEqual((await walk(dir, 'w')).steps[0].checked, [{ passed: true }]);
 });
 
-test('a sign-in that ends partway is noticed wherever it shows, and one closed page does not end it', async t => {
+for (const inPlace of [false, true]) test(`a sign-in that ends partway is noticed ${inPlace ? 'when the form shows at the same address' : 'wherever it shows, and one closed page does not end it'}`, async t => {
   const live = new Set(), app = createServer((q, r) => {
     const send = (body, headers = {}) => { r.writeHead(200, { 'content-type': 'text/html', ...headers }); r.end(`<link rel="icon" href="data:,">${body}`); };
     const go = (location, headers = {}) => { r.writeHead(303, { location, ...headers }); r.end(); };
     if (q.url === '/enter') { live.add('1'); return go('/', { 'set-cookie': 'in=1; Path=/' }); }
-    if (q.url === '/login') return send('<h1>Log in</h1><label>Password<input type="password"></label><a href="/enter">Email me a link</a>');
+    const form = () => send('<h1>Log in</h1><label>Password<input type="password"></label><a href="/enter">Email me a link</a>');
+    if (q.url === '/login') return form();
+    if (q.url === '/password') return send('<h1>Home</h1><label>New password<input type="password"></label>');
     if (q.url === '/end') { live.clear(); return send('<h1>Ended</h1><a href="/report">Report</a>'); }
-    if (!live.has(/in=(\w+)/.exec(q.headers.cookie ?? '')?.[1]) || q.url === '/admin') return go('/login');
+    if (!live.has(/in=(\w+)/.exec(q.headers.cookie ?? '')?.[1]) || q.url === '/admin') return inPlace ? form() : go('/login');
     send('<h1>Home</h1><a href="/report">Report</a>');
   });
   await new Promise(r => app.listen(0, '127.0.0.1', r)); t.after(() => { app.close(); app.closeAllConnections(); });
@@ -265,8 +290,8 @@ test('a sign-in that ends partway is noticed wherever it shows, and one closed p
     writeState(dir, 'workflows', { workflows: [flow('w', { steps: steps.map((s, i) => ({ ...s, next: steps[i + 1] ? [{ to: steps[i + 1].id, label: 'go' }] : [] })) })] });
     return { last: (await walk(dir, 'w')).steps.at(-1), after: await signInStatus(dir) };
   };
-  const closed = await go(goto('/admin'));
-  assert.match(closed.last.error, /may not be allowed to open it/);
+  const closed = await go(goto(inPlace ? '/password' : '/admin'));
+  if (inPlace) assert.equal(closed.last.ok, true, 'a page to change a password is not a sign-in page'); else assert.match(closed.last.error, /may not be allowed to open it/);
   assert.equal(closed.after.state, 'done');
   for (const steps of [[goto('/end'), click], [goto('/end'), goto('/report')]]) {
     const { last, after } = await go(...steps);
