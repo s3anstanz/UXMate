@@ -1,4 +1,5 @@
 import { createRequire } from 'node:module';
+import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { isAllowed, resolveValue } from '../safety.mjs';
@@ -51,7 +52,9 @@ const PAGE_CONTROLS = () => {
     });
 };
 
-const WAIT_MS = 15000, CHECK_MS = 5000, COVERED_MS = 1000;
+const WAIT_MS = 15000, CHECK_MS = 5000, COVERED_MS = 1000, STILL_MS = 3000;
+/** The desktop window that pages are explored and recorded in. */
+export const DESKTOP = { width: 1280, height: 800 };
 
 /**
  * What a click at the middle of a control would land on: the control itself ("clear"), its own styled label
@@ -93,7 +96,7 @@ export function phonesFor(config) {
 export const PHONE = PHONES[0];
 
 /** Operates a web app. Main-page navigation is confined to allowed hosts, redirects included. */
-export async function openWeb(dir, config, { phone = false, viewport = phone ? PHONE : { width: 1280, height: 800 } } = {}) {
+export async function openWeb(dir, config, { phone = false, viewport = phone ? PHONE : DESKTOP } = {}) {
   if (!config.baseUrl) throw new Error('Set baseUrl first: uxmate init --url http://localhost:3000');
   if (!isAllowed(config.baseUrl, config)) throw new Error(`${config.baseUrl} is not an allowed host. Add a test host to allowedHosts in .uxmate/config.json`);
   const browser = await launchBrowser(dir);
@@ -265,7 +268,17 @@ export async function openWeb(dir, config, { phone = false, viewport = phone ? P
         if (b) return [b.x, b.y, b.width, b.height];
       }
     },
-    screenshot: path => page.screenshot({ path, timeout: 30000 }), // a busy computer can be slow to draw
+    /** Waits until two pictures in a row match, so drawers have arrived and totals have finished counting. */
+    async screenshot(path) {
+      const end = Date.now() + STILL_MS;
+      let last, shot;
+      do {
+        if (last) await page.waitForTimeout(150);
+        last = shot;
+        shot = await page.screenshot({ animations: 'disabled', timeout: 30000 }); // a busy computer can be slow to draw
+      } while (!last?.equals(shot) && Date.now() < end);
+      writeFileSync(path, shot);
+    },
     size,
     /** How wide the page is, if that is more than the window can show. */
     async wide() { const w = await page.evaluate(() => document.documentElement.scrollWidth); return w > viewport.width + 1 ? w : undefined; },

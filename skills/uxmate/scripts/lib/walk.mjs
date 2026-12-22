@@ -1,7 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import { existsSync, mkdirSync, readdirSync, rmSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { openWeb, PHONE, phonesFor } from './drivers/web.mjs';
+import { DESKTOP, openWeb, PHONE, phonesFor } from './drivers/web.mjs';
 import { readState, stateDir, writeState } from './state.mjs';
 import { isRiskyLink, isRiskyName } from './safety.mjs';
 
@@ -100,7 +100,7 @@ async function cleanUp(driver, cleanup, config, tag) {
  * Performs steps in the app. Each path starts in a clean session.
  * `options.open` supplies the driver; `options.viewport` sets the window size; `options.phone` uses a phone-size one.
  */
-export async function walkSteps(dir, config, steps, shotFolder, { open, approveActions = false, skipLogin = false, phone = false, viewport = phone ? PHONE : { width: 1024, height: 700 }, cleanup = [], tag, notes = {} } = {}) {
+export async function walkSteps(dir, config, steps, shotFolder, { open, approveActions = false, skipLogin = false, phone = false, viewport = phone ? PHONE : DESKTOP, cleanup = [], tag, notes = {} } = {}) {
   const ios = config.platform === 'ios';
   open ??= ios ? (await import('./drivers/ios.mjs')).openIos : openWeb;
   if (ios) phone = false;

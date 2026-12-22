@@ -69,3 +69,12 @@ test('a styled checkbox under its own label can be ticked', async () => {
   assert.equal(r[1].ok, true, r[1].error);
   assert.equal(r[1].checked[0].passed, true);
 });
+
+test('a screenshot waits for a drawer moved by script to arrive', async () => {
+  const dir = tempProject(url, { phone: false }), driver = await openWeb(dir, readState(dir, 'config'));
+  try {
+    await driver.goto('/slide'); await driver.act(click('Open'));
+    await driver.screenshot(join(dir, 'a.png'));
+    assert.equal(await driver.page.locator('#d').evaluate(e => new DOMMatrix(getComputedStyle(e).transform).e), 0);
+  } finally { await driver.close(); }
+});
