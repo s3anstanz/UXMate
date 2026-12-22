@@ -26,7 +26,7 @@ An agent can do steps 1 and 2 when asked to "prepare release X.Y.Z".
 
 1. **Version pull request into `dev`.** On a branch from `dev`:
     - Set the version in `package.json`, `package-lock.json` (run `npm version X.Y.Z --no-git-tag-version`) and `skills/uxmate/scripts/lib/version.mjs`.
-    - In `CHANGELOG.md`, rename `## Unreleased` to `## X.Y.Z (YYYY-MM-DD)` with today's date, and add a new empty `## Unreleased` above it. Tidy the notes so they read well for users: lead with the biggest change, group them under `### Added`, `### Changed`, `### Fixed` and `### Removed`.
+    - In `CHANGELOG.md`, add `## X.Y.Z (YYYY-MM-DD)` with today's date above the last release. Fill it from the "Changelog" section of each pull request merged into `dev` since that release (`git log --oneline main..dev` lists them). Tidy the notes so they read well for users: lead with the biggest change, group them under `### Added`, `### Changed`, `### Fixed` and `### Removed`. Day-to-day pull requests never edit the changelog, so they do not conflict with each other.
     - Title it `Release X.Y.Z` and merge it into `dev` after review.
 2. **Release pull request from `dev` into `main`.** Title it `Release X.Y.Z`, and put that version's changelog section in the description. The usual tests run on it.
 3. **Merge it with "Create a merge commit"**, not "Squash and merge". A merge commit keeps `main` and `dev` on the same history, so nothing has to be merged back.

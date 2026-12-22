@@ -82,9 +82,11 @@ with a merge commit so the two branches keep the same history.
   only, and users install from it.
 - Only two kinds of pull request target `main`: a release pull request from
   `dev`, and an urgent fix that cannot wait for the next release.
-- When a change is something a UXMate user would notice, add one line to
-  the `Unreleased` section of [`CHANGELOG.md`](CHANGELOG.md), written for
-  users. Internal changes (tests, CI, refactors) need no line.
+- Leave [`CHANGELOG.md`](CHANGELOG.md) alone in day-to-day pull requests,
+  so parallel pull requests do not conflict over it. Instead, write the line
+  a user should read under "Changelog" in the pull request description, or
+  "Not user-facing" for tests, CI and refactors. The release pull request
+  collects those lines into the changelog.
 - To prepare a release, follow [`docs/releasing.md`](docs/releasing.md).
   Never create, move or delete a release tag by hand.
 
