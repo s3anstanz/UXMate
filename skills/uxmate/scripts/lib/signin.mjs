@@ -89,7 +89,7 @@ async function signInWindow(dir, config, { launch, wait, confirmed, stopped, tel
     const first = await context.newPage();
     const start = config.signInUrl ?? config.baseUrl;
     try { await first.goto(start, { timeout: 20000 }); }
-    catch (e) { if (/ERR_CONNECTION|ERR_NAME|ERR_ADDRESS/.test(e.message)) throw new Error(`Could not reach ${start}. Is the app running, and is that the right address?`); }
+    catch (e) { if (/ERR_CONNECTION|ERR_NAME|ERR_ADDRESS/.test(e.message)) throw new Error(`Could not reach ${start}. Is the app running, and is that the right address?`, { cause: e }); }
     await first.bringToFront().catch(() => {});
     let steady = null, tried = null;
     for (const end = Date.now() + wait; ; await sleep(250)) {

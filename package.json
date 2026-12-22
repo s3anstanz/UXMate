@@ -10,9 +10,13 @@
   },
   "scripts": {
     "test": "node --test test/*.test.mjs",
-    "sample": "node sample-app/server.mjs"
+    "sample": "node sample-app/server.mjs",
+    "lint": "eslint ."
   },
   "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "eslint": "^10.17.0",
+    "globals": "^17.15.1",
     "playwright": "^1.66.1"
   }
 }

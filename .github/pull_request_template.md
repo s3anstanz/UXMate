@@ -16,6 +16,7 @@
 
 <!-- Commands run and their results, plus manual checks. Say what is untested and why. -->
 
+- [ ] `npm run lint`
 - [ ] `npm test`
 
 ## Screenshots

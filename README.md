@@ -164,8 +164,11 @@ npm install
 ```
 
 ```bash
+npm run lint
 npm test
 ```
+
+Lint checks the board's scripts as the page joins them, so a name one piece uses but no piece defines is caught.
 
 The tests drive a real browser. They include a check that nothing on the board covers, crosses or cuts off anything else, at many window sizes and with deliberately awkward content. Any change to the board has to keep that at zero.
 

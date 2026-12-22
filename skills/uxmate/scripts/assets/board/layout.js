@@ -1,6 +1,7 @@
 // Pure geometry for the board, in screen pixels.
 // Sizes come from the real text, so nothing can land on top of anything else.
 'use strict';
+/* exported Layout */
 const Layout = (() => {
   const RANK = { low: 1, medium: 2, high: 3, critical: 4 };
   const worst = step => step.friction.reduce((top, f) => (RANK[f.severity] ?? 2) > (RANK[top] ?? 0) ? f.severity : top, '');

@@ -40,6 +40,8 @@ jobs:
           DISABLE_TELEMETRY: 1
 
       - run: npm ci
+      - name: Lint
+        run: npm run lint
       - run: npx playwright install --with-deps chromium
       - run: npm test
 

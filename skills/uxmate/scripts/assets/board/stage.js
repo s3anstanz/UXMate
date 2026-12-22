@@ -319,7 +319,7 @@ function addNotes(is, c, add, alive, near) {
 /** Pins sit on the control they are about. Ones that would touch move apart. */
 function pinSpots(c, size) {
   const x0 = sx(c.x), y0 = sy(c.y), w = c.w * cam.s, ht = c.h * cam.s, r = size / 2, put = [];
-  c.step.friction.forEach((f, i) => {
+  c.step.friction.forEach(f => {
     const b = f.box, [u, v] = b ? b.length > 2 ? [b[0] + b[2], b[1]] : b : [.95, .06];
     const left = x0 + r, right = Math.max(left, x0 + w - r), top = y0 + r, low = Math.max(top, y0 + ht - r);
     let x = clamp(x0 + u * w, left, right), y = clamp(y0 + v * ht, top, low);
