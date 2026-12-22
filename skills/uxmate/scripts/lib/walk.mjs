@@ -1,7 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import { existsSync, mkdirSync, readdirSync, rmSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { openWeb, PHONE, phonesFor } from './drivers/web.mjs';
+import { DESKTOP, openWeb, PHONE, phonesFor } from './drivers/web.mjs';
 import { readState, stateDir, writeState } from './state.mjs';
 import { isNamedSignIn, isRiskyLink, isRiskyName } from './safety.mjs';
 
@@ -24,7 +24,7 @@ export function pathsThrough(steps) {
 
 /** Where something is, from 0 to 1. On a phone, the visible part of something that runs off the edge counts. */
 async function boxOf(driver, tree, at, { width, height }, phone) {
-  const frame = driver.settle ? await driver.where(at) : tree.find(c => c.name === at.name && (!at.role || c.role === at.role))?.frame ?? await driver.where?.(at);
+  const frame = driver.settle ? await driver.where(at) : (tree.find(c => !c.covered && c.name === at.name && (!at.role || c.role === at.role)) ?? tree.find(c => c.name === at.name && (!at.role || c.role === at.role)))?.frame ?? await driver.where?.(at);
   if (!frame) return undefined;
   let [x, y, w, h] = frame;
   if (phone) {
@@ -100,7 +100,7 @@ async function cleanUp(driver, cleanup, config, tag) {
  * Performs steps in the app. Each path starts in a clean session.
  * `options.open` supplies the driver; `options.viewport` sets the window size; `options.phone` uses a phone-size one.
  */
-export async function walkSteps(dir, config, steps, shotFolder, { open, approveActions = false, skipLogin = false, phone = false, viewport = phone ? PHONE : { width: 1024, height: 700 }, cleanup = [], tag, notes = {} } = {}) {
+export async function walkSteps(dir, config, steps, shotFolder, { open, approveActions = false, skipLogin = false, phone = false, viewport = phone ? PHONE : DESKTOP, cleanup = [], tag, notes = {} } = {}) {
   const ios = config.platform === 'ios';
   open ??= ios ? (await import('./drivers/ios.mjs')).openIos : openWeb;
   if (ios) phone = false;
@@ -119,7 +119,10 @@ export async function walkSteps(dir, config, steps, shotFolder, { open, approveA
     try {
       if (ios) await driver.start();
       const signIn = ios ? !skipLogin : !aboutSignIn && !driver.signedIn;
-      if (signIn) for (const a of config.login ?? []) await driver.act(a);
+      if (signIn && config.login?.length) {
+        if (!ios) await driver.start(); // login may begin by waiting for something on the first page, as it does when exploring
+        for (const a of config.login) await driver.act(a);
+      }
       if (!ios && !['goto', 'launch'].includes(path[0].action?.type)) await driver.start();
       for (current of path) {
         driver.logs();

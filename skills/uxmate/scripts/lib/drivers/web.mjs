@@ -1,4 +1,5 @@
 import { createRequire } from 'node:module';
+import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { asksToSignIn, isAllowed, isOffLimits, isSignInAddress, resolveValue } from '../safety.mjs';
@@ -52,12 +53,40 @@ const PAGE_CONTROLS = () => {
   return [...document.querySelectorAll('a[href],button,input:not([type=hidden]),select,textarea,[role=button],[role=link],[role=tab],[role=menuitem],[role=checkbox],[role=switch]')]
     .filter(el => el.checkVisibility())
     .map(el => {
-      const r = el.getBoundingClientRect();
-      return { role: roleOf(el), name: nameOf(el), frame: [r.x, r.y, r.width, r.height].map(Math.round), ...(el.required || el.getAttribute('aria-required') === 'true' ? { required: true } : {}), ...(el.tagName === 'A' ? { href: el.href } : {}) };
+      const r = el.getBoundingClientRect(), x = r.x + r.width / 2, y = r.y + r.height / 2;
+      const top = x >= 0 && y >= 0 && x < innerWidth && y < innerHeight ? el.getRootNode().elementFromPoint(x, y) : null;
+      const covered = Boolean(top) && !el.contains(top) && ![...(el.labels ?? [])].some(l => l.contains(top));
+      return { role: roleOf(el), name: nameOf(el), ...(covered ? { covered } : {}), frame: [r.x, r.y, r.width, r.height].map(Math.round), ...(el.required || el.getAttribute('aria-required') === 'true' ? { required: true } : {}), ...(el.tagName === 'A' ? { href: el.href } : {}) };
     });
 };
 
-const WAIT_MS = 15000, CHECK_MS = 5000;
+const WAIT_MS = 15000, CHECK_MS = 5000, COVERED_MS = 1000, STILL_MS = 3000;
+/** The desktop window that pages are explored and recorded in. */
+export const DESKTOP = { width: 1280, height: 800 };
+
+/**
+ * What a click at the middle of a control would land on: the control itself ("clear"), its own styled label
+ * ("label"), or something else, such as an open dialog ("covered"). A control that only needs scrolling is tried
+ * where scrolling would put it, and then everything is put back, so looking never moves the page.
+ */
+const REACH = el => {
+  const land = () => {
+    const r = el.getBoundingClientRect(), x = r.x + r.width / 2, y = r.y + r.height / 2;
+    if (x < 0 || y < 0 || x >= innerWidth || y >= innerHeight) return 'covered';
+    const top = el.getRootNode().elementFromPoint(x, y);
+    if (!top || el.contains(top)) return 'clear';
+    return [...(el.labels ?? [])].some(l => l.contains(top)) ? 'label' : 'covered';
+  };
+  const here = land();
+  if (here !== 'covered') return here;
+  const held = [];
+  for (let p = el; p; p = p.parentElement ?? p.getRootNode().host) held.push([p, p.scrollTop, p.scrollLeft]);
+  el.scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' });
+  const there = land();
+  for (const [p, top, left] of held) p.scrollTo({ top, left, behavior: 'instant' });
+  return there;
+};
+const TOGGLES = ['checkbox', 'radio', 'switch'], CONTROLS = ['button', 'link', 'textbox', 'combobox', 'tab', 'menuitem', ...TOGGLES];
 const described = ({ role, name, url, absent }) => {
   const what = url !== undefined ? `the address did not start with ${url}` : `${role && role !== 'text' ? `no ${role} named` : 'no text'} "${name}" showed`;
   return absent ? (url !== undefined ? `the address still started with ${url}` : `"${name}" was still showing`) : what;
@@ -89,7 +118,7 @@ export const PHONE = PHONES[0];
  * Operates a web app. Main-page navigation is confined to allowed hosts, redirects included. It starts with the
  * person's sign-in, if they gave one for this audit, unless `signedOut` asks for a clean start.
  */
-export async function openWeb(dir, config, { phone = false, signedOut = false, viewport = phone ? PHONE : { width: 1280, height: 800 } } = {}) {
+export async function openWeb(dir, config, { phone = false, signedOut = false, viewport = phone ? PHONE : DESKTOP } = {}) {
   if (!config.baseUrl) throw new Error('Set baseUrl first: uxmate init --url http://localhost:3000');
   if (!isAllowed(config.baseUrl, config)) throw new Error(`${config.baseUrl} is not an allowed host. Add a test host to allowedHosts in .uxmate/config.json`);
   const session = signedOut ? null : await readSession(dir, config);
@@ -211,9 +240,17 @@ export async function openWeb(dir, config, { phone = false, signedOut = false, v
     const loose = page.getByRole(role ?? 'button', { name });
     // Password and unusual fields have no textbox role, so fall back to their label.
     const options = [target, loose, ...(name ? [page.getByLabel(name, { exact: true }), page.getByPlaceholder(name, { exact: true })] : [])];
-    const end = Date.now() + 5000;
+    const began = Date.now(), end = began + 5000;
     do {
-      for (const o of options) for (const el of await o.all()) if (await el.isVisible()) return el;
+      // A page behind a dialog keeps its controls, often with the same names, so prefer one a click would reach.
+      // Exact names still come before loose ones, on screen or not.
+      let covered;
+      for (const o of options) for (const el of await o.all()) {
+        if (!await el.isVisible()) continue;
+        if (await el.evaluate(REACH).catch(() => 'covered') !== 'covered') return el;
+        covered ??= el;
+      }
+      if (covered && Date.now() - began >= COVERED_MS) return covered;
       await page.waitForTimeout(100);
     } while (Date.now() < end);
     throw new Error(`No visible ${role ?? 'button'} named "${name ?? ''}" on ${page.url()}`);
@@ -223,7 +260,11 @@ export async function openWeb(dir, config, { phone = false, signedOut = false, v
   const holds = async ({ role, name, url }) => {
     if (url !== undefined) return page.url().startsWith(new URL(url, config.baseUrl).href);
     const found = role && role !== 'text' ? page.getByRole(role, name ? { name, exact: true } : {}) : page.getByText(name);
-    for (const el of await found.all().catch(() => [])) if (await el.isVisible().catch(() => false)) return true;
+    for (const el of await found.all().catch(() => [])) {
+      if (!await el.isVisible().catch(() => false)) continue;
+      // A control behind an open dialog is drawn but cannot be used, so it does not count as showing.
+      if (!CONTROLS.includes(role) || await el.evaluate(REACH).catch(() => 'covered') !== 'covered') return true;
+    }
     return false;
   };
   /** Waits until a check holds, or for "absent" until it stops holding. Gives up after `ms`. */
@@ -264,7 +305,11 @@ export async function openWeb(dir, config, { phone = false, signedOut = false, v
         return el;
       };
       if (action.type === 'goto' || action.type === 'launch') await goto(action.url ?? config.baseUrl);
-      else if (action.type === 'click') await (await locate(action)).click();
+      else if (action.type === 'click') {
+        const el = await locate(action);
+        // A styled checkbox sits under its own label. A person clicks the label, so click there too.
+        await el.click({ force: TOGGLES.includes(action.role) && await el.evaluate(REACH) === 'label' });
+      }
       else if (action.type === 'fill') await (await locate({ role: 'textbox', ...action })).fill(resolveValue(action.value));
       else if (action.type === 'press') await page.keyboard.press(action.value);
       else if (action.type === 'swipe') await page.mouse.wheel(0, action.value === 'down' ? -600 : 600);
@@ -300,7 +345,17 @@ export async function openWeb(dir, config, { phone = false, signedOut = false, v
         if (b) return [b.x, b.y, b.width, b.height];
       }
     },
-    screenshot: path => page.screenshot({ path, timeout: 30000 }), // a busy computer can be slow to draw
+    /** Waits until two pictures in a row match, so drawers have arrived and totals have finished counting. */
+    async screenshot(path) {
+      const end = Date.now() + STILL_MS;
+      let last, shot;
+      do {
+        if (last) await page.waitForTimeout(150);
+        last = shot;
+        shot = await page.screenshot({ animations: 'disabled', timeout: 30000 }); // a busy computer can be slow to draw
+      } while (!last?.equals(shot) && Date.now() < end);
+      writeFileSync(path, shot);
+    },
     size,
     /** How wide the page is, if that is more than the window can show. */
     async wide() { const w = await page.evaluate(() => document.documentElement.scrollWidth); return w > viewport.width + 1 ? w : undefined; },

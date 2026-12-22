@@ -22,6 +22,9 @@ export function normalise(url, base) {
   return u.href;
 }
 
+/** An address on another site can hold a key in its query, such as a payment link, so only its path is kept. */
+const shareable = (url, config) => { const u = new URL(url); if (isAllowed(url, config)) return url; u.search = u.hash = ''; return u.href; };
+
 /** Opens the same pages again at a phone's size. The main phone fills "phone"; others fill "otherPhones". */
 async function photographOnPhone(dir, config, pages, device, main) {
   const driver = await openWeb(dir, config, { phone: true, viewport: { width: device.width, height: device.height } });
@@ -48,7 +51,7 @@ export async function crawl(dir, config, options = {}) {
   const shots = join(stateDir(dir), 'shots', 'pages');
   const pages = [], skipped = [], seen = new Set(), perShape = new Map();
   let limitHit = false;
-  const skip = (url, reason) => skipped.push({ url, reason });
+  const skip = (url, reason) => skipped.push({ url: shareable(url, config), reason });
   const queue = [];
   const offer = (href, text = '', forced = false) => {
     let url;
@@ -86,7 +89,7 @@ export async function crawl(dir, config, options = {}) {
       await driver.screenshot(join(stateDir(dir), screenshot));
       const tree = await driver.tree();
       const links = tree.filter(c => c.href).map(c => ({ url: normalise(c.href, config.baseUrl), text: c.name }));
-      pages.push({ url: landed, title: await driver.title(), screenshot, controls: tree.map(({ role, name }) => ({ role, name })), links, ...driver.logs() });
+      pages.push({ url: landed, title: await driver.title(), screenshot, controls: tree.map(({ role, name }) => ({ role, name })), links: links.map(l => ({ ...l, url: shareable(l.url, config) })), ...driver.logs() });
       for (const l of links) offer(l.url, l.text);
     }
   } finally { await driver.close(); }

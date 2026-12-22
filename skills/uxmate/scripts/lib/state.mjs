@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, writeFileSync, renameSync, readdirSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { dirname, join } from 'node:path';
@@ -197,6 +198,9 @@ export function initProject(dir, settings = {}) {
   const defaults = { platform: 'web', allowedHosts: [], allowDestructive: false, maxPages: 100, maxPerRoute: 3, maxWorkflows: 20 };
   const current = hasState(dir, 'config') ? readState(dir, 'config') : {};
   writeState(dir, 'config', { ...defaults, ...current, ...settings });
+  // The whole folder is already ignored, for example in .git/info/exclude: leave the project's own file alone.
+  // A rule for only some of the files is not enough, because screenshots would still be open to a commit.
+  try { execFileSync('git', ['check-ignore', '-q', '.uxmate/'], { cwd: dir, stdio: 'ignore' }); return { gitignore: false }; } catch { /* not ignored, or not a repository */ }
   const ignore = join(dir, '.gitignore');
   const before = existsSync(ignore) ? readFileSync(ignore, 'utf8') : '';
   // Memory is worth sharing with a team. Screenshots and results may be private, so they stay out of git.
