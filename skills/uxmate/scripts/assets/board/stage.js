@@ -176,10 +176,16 @@ function fly(to, ms = flightTime(to)) {
   if (calm() || path.S < .004) { Object.assign(cam, { s: to.s, x: to.x, y: to.y }); wake(); return Promise.resolve(true); }
   return new Promise(done => { flight = { path, t0: performance.now(), ms, done }; wake(); });
 }
+/** The camera that keeps the board scrolled as far as it was. At the top it stays at the top, whatever size things are now. */
+function held() {
+  if (at.mode !== 'home') return cam;
+  const r = room(), stay = (v, start, win) => v + (start - win / 2) * (1 / cam.s - 1 / home.s);
+  return { x: stay(cam.x, r.x, W), y: stay(cam.y, r.y, H) };
+}
 /** Lays out the current scene for the room there is now, then moves the screens and the camera together. */
 function enter({ ms, keep } = {}) {
   if (at.mode === 'home') layHome(); else arrange(scene());
-  const to = view(keep ? cam : null), time = calm() ? 0 : ms ?? flightTime(to);
+  const to = view(keep ? held() : null), time = calm() ? 0 : ms ?? flightTime(to);
   islands.forEach(is => { if (is.w || scene() === is) moveCards(is, time); });
   stage.classList.toggle('home', at.mode === 'home');
   return fly(to, time);
