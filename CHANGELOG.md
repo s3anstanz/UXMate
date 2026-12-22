@@ -1,0 +1,23 @@
+# Changelog
+
+What changed in each UXMate release. Install the latest release with `npx skills add s3anstanz/UXMate`, and update with `npx skills update`.
+
+The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/). While UXMate is on 0.x, a change that breaks an existing setup or saved `.uxmate/` files raises the minor number.
+
+## Unreleased
+
+## 0.1.0 (2026-12-22)
+
+The first numbered release of UXMate, a UX audit and QA skill for coding agents.
+
+### Added
+
+- Map a web app from its code and the running product, record its key workflows step by step on desktop and phone sizes, and show them on a board where you judge each one.
+- Send simulated users and QA testers through only the workflows you approve. A bug counts once a second tester reproduces it.
+- Write an interactive, offline report with evidence, fix requests and single-bug rechecks.
+- Run a whole audit from one request with `uxmate auto`, and follow it on a live page that shows screens, workflows, tests and findings as they happen.
+- Sign in to the audited app from the live page, without UXMate seeing or saving your password.
+- Ask every setup question in one message before an audit starts.
+- Explore and record workflows in native iPhone apps on a dedicated simulator.
+- Install in Cursor, Codex and Claude Code with `npx skills add s3anstanz/UXMate`.
+- Print the installed version with `uxmate version`.

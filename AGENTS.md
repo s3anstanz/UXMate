@@ -75,6 +75,18 @@ Rules:
 Squash is the only way to merge, so the PR title becomes the final commit
 subject. Write the PR title with the same subject-line rules.
 
+## Branches and releases
+
+- Open every pull request against `dev`. `main` holds released versions
+  only, and users install from it.
+- Only two kinds of pull request target `main`: a release pull request from
+  `dev`, and an urgent fix that cannot wait for the next release.
+- When a change is something a UXMate user would notice, add one line to
+  the `Unreleased` section of [`CHANGELOG.md`](CHANGELOG.md), written for
+  users. Internal changes (tests, CI, refactors) need no line.
+- To prepare a release, follow [`docs/releasing.md`](docs/releasing.md).
+  Never create, move or delete a release tag by hand.
+
 ## Pull request overviews
 
 Every pull request description follows the template in

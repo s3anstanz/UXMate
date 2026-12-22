@@ -117,6 +117,24 @@ UXMate can explore and record workflows in a native iPhone app running in the si
 
 For safety, iOS exploration only taps controls you have reviewed as read-only, and every recorded action needs your approval first. Point it at a test build that cannot reach production data. The details are in [the iOS guide](skills/uxmate/references/ios.md), and [Tidy](sample-ios/README.md) is a small sample app to try it on.
 
+### Update and choose a version
+
+UXMate is released in numbered versions. The install command above always gets the latest release, and `npx skills update` moves you to the newest one. What changed in each release is in the [changelog](CHANGELOG.md) and on the [releases page](https://github.com/s3anstanz/UXMate/releases).
+
+To stay on one version until you choose to move, add it to the install command:
+
+```bash
+npx skills add s3anstanz/UXMate@v0.1.0
+```
+
+To try changes that are not released yet, install from the `dev` branch. It is tested, but it can change at any time:
+
+```bash
+npx skills add s3anstanz/UXMate#dev
+```
+
+Ask your assistant to run `uxmate version` to see which version you have.
+
 ## What it works with
 
 | | Status |
@@ -172,7 +190,7 @@ Lint checks the board's scripts as the page joins them, so a name one piece uses
 
 The tests drive a real browser. They include a check that nothing on the board covers, crosses or cuts off anything else, at many window sizes and with deliberately awkward content. Any change to the board has to keep that at zero.
 
-Changes go in through a pull request. The same tests run there on Linux and macOS, along with a check that a fresh install can open and explore an app. Commit messages and pull request descriptions follow the format in [AGENTS.md](AGENTS.md).
+Changes go in through a pull request against the `dev` branch, and reach users when a release moves them to `main` (see [how releases work](docs/releasing.md)). The same tests run there on Linux and macOS, along with a check that a fresh install can open and explore an app. Commit messages and pull request descriptions follow the format in [AGENTS.md](AGENTS.md).
 
 - [How it is designed](docs/design.md)
 - [The skill itself](skills/uxmate/SKILL.md)

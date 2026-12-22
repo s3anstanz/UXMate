@@ -12,6 +12,10 @@
 
 -
 
+## Changelog
+
+<!-- The line this adds under "Unreleased" in CHANGELOG.md, or "Not user-facing". -->
+
 ## Testing
 
 <!-- Commands run and their results, plus manual checks. Say what is untested and why. -->
