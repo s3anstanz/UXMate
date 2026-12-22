@@ -451,3 +451,20 @@ test('a picture is never of another screen than the one that was checked', async
   await assert.rejects(driver.screenshot(file), /changed during capture/);
   assert.equal(existsSync(file), false);
 });
+
+test('a value that changes while its picture is taken is checked again', async () => {
+  const dir = tempProject(undefined, config);
+  writeState(dir, 'workflows', { workflows: [flow('w', { steps: [
+    step('open', [], { action: { type: 'launch' }, expect: { role: 'textbox', name: 'Title', value: 'Saved edit' } }),
+  ] })] });
+  let shots = 0;
+  const at = (type, y, more) => ({ type, rect: { x: 10, y, width: 200, height: 40 }, isVisible: '1', ...more });
+  const api = { ...losesEdits(), source: async () => ({ type: 'Application', rect: { x: 0, y: 0, width: 393, height: 852 }, children: [
+    at('NavigationBar', 40, { label: 'Task' }), at('TextField', 100, { label: 'Title', value: shots ? 'Lost edit' : 'Saved edit' }),
+  ] }), call: async (path) => path === '/screenshot' ? (shots++, PNG.toString('base64')) : [] };
+  const open = async (d, c, options) => iosDriver(api, c, { ...options, patience });
+  const { outcomes } = await walk(dir, 'w', { open, approveActions: true });
+  assert.equal(shots, 2);
+  assert.equal(outcomes.desktop.passed, 0);
+  assert.equal(readState(dir, 'workflows').workflows[0].steps[0].checked[0].passed, false);
+});

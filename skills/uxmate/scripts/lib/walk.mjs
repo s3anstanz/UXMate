@@ -147,16 +147,17 @@ export async function walkSteps(dir, config, steps, shotFolder, { open, approveA
           ({ ms, box } = await driver.act(tagged(current.action)));
           made ||= usesTag([current.action]);
         }
-        const checked = [];
-        let broken = false;
-        if (ios) {
+        let checked = [], broken = false;
+        const checkScreen = async () => {
+          checked = [];
           const checks = expected(current);
           if (!checks.length) await driver.settle();
           for (const e of checks) checked.push(e.url === undefined ? await driver.check(tagged(e)) : { passed: false, saw: 'iOS screens have no address to check' });
           // Going on from the wrong screen could tap something nobody reviewed, so the path ends here, with its picture.
           broken = checked.some(c => !c.passed);
           if (!broken && current.expectedScreen && current.expectedScreen !== driver.location()) throw Error('Unexpected native screen during replay');
-        }
+        };
+        if (ios) await checkScreen();
         // A step already recorded on an earlier path is still checked here, because the next step needs it to be ready.
         if (!ios) for (const e of expected(current)) {
           checked.push(driver.check ? await driver.check(tagged(e)) : { passed: false, saw: 'This kind of app cannot be checked yet' });
@@ -165,7 +166,7 @@ export async function walkSteps(dir, config, steps, shotFolder, { open, approveA
         if (results.get(current.id).ok && checked.every(c => c.passed)) continue;
         const screenshot = `${shotFolder}/${current.id}.png`;
         mkdirSync(dirname(join(stateDir(dir), screenshot)), { recursive: true });
-        const captured = await driver.screenshot(join(stateDir(dir), screenshot));
+        const captured = await driver.screenshot(join(stateDir(dir), screenshot), ios ? { recheck: checkScreen } : undefined);
         const tree = await driver.tree(), size = await driver.size();
         const capture = ios && captured === false ? { captureOmitted: 'Sensitive input' } : { screenshot };
         const fields = tree.filter(c => ['textbox', 'combobox', 'checkbox', 'radio'].includes(c.role));

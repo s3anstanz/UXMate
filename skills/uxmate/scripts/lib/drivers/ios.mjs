@@ -301,13 +301,15 @@ export function iosDriver(api, config, { approveActions = false, patience = 1500
     if (a.type !== 'launch') snapshot = undefined;
     return { ms, box };
   }
-  /** "settling" allows the picture to be of a screen that is still filling up, for a caller that reads the screen again after. */
-  async function screenshot(file, { settling = false } = {}) {
+  /** "settling" allows the picture to be of a screen that is still filling up, for a caller that reads the screen again after.
+   *  "recheck" runs before each new try, because what was checked may have changed too. */
+  async function screenshot(file, { settling = false, recheck } = {}) {
     // A detail that loads late can change the screen under the picture, so it gets a few tries.
     let hidden, png;
     const at = snapshot?.url;
     for (let tries = 1; ; tries++) {
       if (!snapshot) await settle();
+      if (tries > 1) await recheck?.();
       // What was checked on one screen says nothing about another.
       if (at && !settling && snapshot.url !== at) throw Error('Screen changed during capture');
       await foreground();
