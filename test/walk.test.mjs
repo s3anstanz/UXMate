@@ -99,6 +99,21 @@ test('a key press that opens a slow page is seen on the new page, not the old on
   assert.ok(go.ms >= 350, `the wait is counted: ${go.ms}`);
 });
 
+test('a page that is busy before it moves on is still waited for', async t => {
+  const { createServer } = await import('node:http');
+  const busy = `event.preventDefault(); const f = this; setTimeout(() => { const from = performance.now(); while (performance.now() - from < 300); f.submit(); })`;
+  const server = createServer((q, r) => { r.setHeader('content-type', 'text/html'); r.end(`<title>t</title><h1>${q.url.includes('q=') ? 'Results' : 'Home'}</h1><form action="/find" onsubmit="${busy}"><input name="q" aria-label="Find"></form>`); });
+  await new Promise(r => server.listen(0, '127.0.0.1', r));
+  t.after(() => { server.close(); server.closeAllConnections(); });
+  const dir = tempProject(`http://127.0.0.1:${server.address().port}`, { phone: false });
+  writeState(dir, 'workflows', { workflows: [flow('w', [step('home', 'Open', { type: 'goto', url: '/' }, ['type']), step('type', 'Type', { type: 'fill', name: 'Find', value: 'milk' }, ['go']),
+    step('go', 'Search', { type: 'press', value: 'Enter' })])] });
+  await walk(dir, 'w');
+  const go = readState(dir, 'workflows').workflows[0].steps[2];
+  assert.match(go.url, /find\?q=milk/);
+  assert.ok(go.ms >= 250, `the busy time is counted: ${go.ms}`);
+});
+
 test('a step that was not performed says why in plain words, and forgets it once it works', async t => {
   const { dir, saved } = await setup(t, [step('open', 'Open task', { type: 'goto', url: '/tasks/1' }, ['del']), step('del', 'Delete', { type: 'click', role: 'link', name: 'Delete task' }, ['after']), step('after', 'See the list')]);
   const before = workflowHash(readState(dir, 'workflows').workflows);
