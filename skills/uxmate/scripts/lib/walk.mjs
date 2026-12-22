@@ -40,10 +40,10 @@ async function boxOf(driver, tree, at, { width, height }, phone) {
 export const expected = step => step.expect === undefined ? [] : [].concat(step.expect);
 
 /** An expected outcome in plain words, such as: "Task saved" shows. */
-export function expectation({ role, name, url, absent, accessibilityIdentifier }) {
+export function expectation({ role, name, url, absent, on, accessibilityIdentifier }) {
   if (url !== undefined) return `the address ${absent ? 'no longer starts' : 'starts'} with ${url}`;
   const label = name ?? accessibilityIdentifier, what = role && role !== 'text' ? `the ${role} "${label}"` : `"${label}"`;
-  return `${what} ${absent ? 'is gone' : 'shows'}`;
+  return `${what} ${absent ? 'is gone' : on === undefined ? 'shows' : on ? 'is on' : 'is off'}`;
 }
 
 /** How the expected outcomes of a walk turned out: how many steps had them, and which ones failed. */
@@ -62,6 +62,7 @@ export function outcomes(steps, results) {
 /** Why a step has no screenshot, for the person looking at the board. */
 function whyMissed({ error }) {
   if (/^Refused /.test(error)) return 'Not performed. It could delete, buy, or sign out, and that is turned off for this run.';
+  if (/^Not reached: an earlier check/.test(error)) return 'Not reached, because an earlier check failed.';
   if (/^Not reached/.test(error)) return 'Not reached, because an earlier step was not performed.';
   return `Could not be performed. ${error}`;
 }
@@ -137,14 +138,17 @@ export async function walkSteps(dir, config, steps, shotFolder, { open, approveA
           made ||= usesTag([current.action]);
         }
         const checked = [];
+        let broken = false;
         if (ios) {
-          // On iOS each expected control must appear before the walk goes on, so reaching it is the check.
-          const reachable = expected(current).filter(e => !e.absent && e.url === undefined);
-          for (const e of reachable.length ? reachable : [undefined]) await driver.settle(e && tagged(e));
-          for (const e of expected(current)) checked.push(reachable.includes(e) ? { passed: true } : { passed: false, saw: 'iOS walks can only check controls that appear' });
-          if (current.expectedScreen && current.expectedScreen !== driver.location()) throw Error('Unexpected native screen during replay');
+          const checks = expected(current);
+          if (!checks.length) await driver.settle();
+          for (const e of checks) checked.push(e.url === undefined ? await driver.check(tagged(e)) : { passed: false, saw: 'iOS screens have no address to check' });
+          // Going on from the wrong screen could tap something nobody reviewed, so the path ends here, with its picture.
+          broken = checked.some(c => !c.passed);
+          if (!broken && current.expectedScreen && current.expectedScreen !== driver.location()) throw Error('Unexpected native screen during replay');
         }
-        if (results.get(current.id).ok) continue;
+        // A step shared by several paths keeps its first result, unless its check fails on a later one.
+        if (results.get(current.id).ok && !broken) continue;
         if (!ios) for (const e of expected(current)) {
           checked.push(driver.check ? await driver.check(tagged(e)) : { passed: false, saw: 'This kind of app cannot be checked yet' });
         }
@@ -160,6 +164,10 @@ export async function walkSteps(dir, config, steps, shotFolder, { open, approveA
           boxes: await Promise.all(current.friction.map(f => f.at && boxOf(driver, tree, f.at, size, phone))), wide: phone ? await driver.wide?.() : undefined,
         });
         onStep?.(results.get(current.id));
+        if (broken) {
+          for (const s of path) if (!results.get(s.id).ok) results.set(s.id, { id: s.id, ok: false, error: 'Not reached: an earlier check failed' });
+          break;
+        }
       }
     } catch (e) {
       const failed = current ?? path[0];
@@ -200,8 +208,8 @@ async function record(dir, workflowId, { screens = ['desktop', 'phone'], ...opti
     if (!options.approveActions && actions.some(a => a.type !== 'launch')) throw Error('Review the iOS workflow and login steps, then pass --approve-actions');
     options.skipLogin = workflow.skipLogin;
     out.platform = 'ios';
-  } else if (actions.some(a => a.type === 'back' || a.accessibilityIdentifier || a.container)) {
-    throw Error('Native locators and back require an iOS project');
+  } else if (actions.some(a => a.type === 'back' || a.accessibilityIdentifier || a.container) || workflow.steps.some(s => expected(s).some(e => e.on !== undefined))) {
+    throw Error('Native locators, back and switch checks require an iOS project');
   }
   /** Puts each result in place as it comes, and tells the live page which step is next. */
   const follow = (on, keep) => {

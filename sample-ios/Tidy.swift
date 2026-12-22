@@ -116,6 +116,7 @@ struct Inbox: View {
 
 struct Detail: View {
     let item: Item
+    @EnvironmentObject var tasks: Tasks
     @State private var editing = false
     @State private var title = ""
     var body: some View {
@@ -127,13 +128,19 @@ struct Detail: View {
         .onAppear { title = item.title }
         .navigationTitle("Task")
         .sheet(isPresented: $editing) {
-            EditTask(title: $title)
+            EditTask(title: $title) { saved in
+                // Planted fault: the normal build updates the preview only.
+                #if FIXED
+                if let i = tasks.items.firstIndex(where: { $0.id == item.id }) { tasks.items[i].title = saved }
+                #endif
+            }
         }
     }
 }
 
 struct EditTask: View {
     @Binding var title: String
+    let save: (String) -> Void
     @State private var draft = ""
     @Environment(\.dismiss) private var dismiss
     var body: some View {
@@ -141,8 +148,8 @@ struct EditTask: View {
             Form {
                 TextField("Title", text: $draft).accessibilityIdentifier("edit.title")
                 Button("Save") {
-                    // Planted fault: update the preview only.
                     title = draft
+                    save(draft)
                     dismiss()
                 }.accessibilityIdentifier("edit.save")
             }.navigationTitle("Edit task").onAppear { draft = title }

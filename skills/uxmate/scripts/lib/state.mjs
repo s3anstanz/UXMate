@@ -46,13 +46,14 @@ const destination = (v, at, out) => {
   if (isObj(v) && !v.name && !v.accessibilityIdentifier) out.push(`${at} needs a label or identifier`);
 };
 // "expect" is what a step should show once its action is done: one outcome or a list. The walk fills in "checked", one per outcome.
-const outcomeShape = obj({ ...locator, 'url?': str, 'absent?': bool });
+const outcomeShape = obj({ ...locator, 'url?': str, 'absent?': bool, 'on?': bool });
 const outcome = (v, at, out) => {
   outcomeShape(v, at, out);
   if (!isObj(v)) return;
   const named = v.name !== undefined || v.accessibilityIdentifier !== undefined;
   if (named === (v.url !== undefined)) out.push(`${at} needs a name or a url, not both`);
-  for (const k of Object.keys(v)) if (![...Object.keys(locator).map(k => k.replace('?', '')), 'url', 'absent'].includes(k)) out.push(`${at}: "${k}" is not used. Use role, name, url, absent`);
+  for (const k of Object.keys(v)) if (![...Object.keys(locator).map(k => k.replace('?', '')), 'url', 'absent', 'on'].includes(k)) out.push(`${at}: "${k}" is not used. Use role, name, url, absent, on`);
+  if (v.on !== undefined && (v.absent || v.url !== undefined)) out.push(`${at}: "on" is for a switch that shows, so it cannot go with absent or url`);
 };
 const outcomes = (v, at, out) => Array.isArray(v) ? list(outcome)(v, at, out) : outcome(v, at, out);
 const checked = list(obj({ passed: bool, 'saw?': str }));

@@ -67,7 +67,7 @@ test('real HTTP driver returns a normalized action box and never retries a tap',
   await driver.start();
   const { box } = await driver.act(add);
   assert.deepEqual(box, [341 / 393, 63 / 852, 28 / 393, 36 / 852]);
-  await driver.settle({ name: 'Calendar', role: 'tab' });
+  assert.deepEqual(await driver.check({ name: 'Calendar', role: 'tab' }), { passed: true });
   const file = join(tempDir(), 'shot.png');
   await driver.screenshot(file);
   assert.deepEqual(readFileSync(file), PNG);
@@ -133,17 +133,16 @@ test('native walk launches once before login, clips off web passes and stops on 
     tree: async () => [],
     size: async () => ({ width: 390, height: 840 }),
     screenshot: async () => false,
-    settle: async (locator) => {
-      if (locator) throw Error('Wrong destination');
-    },
+    settle: async () => {},
+    check: async () => ({ passed: false, saw: 'It was not on the screen' }),
     close: async () => events.push('close'),
   });
   await assert.rejects(walk(dir, 'w', { open }), /approve-actions/);
   const result = await walk(dir, 'w', { open, approveActions: true });
   assert.deepEqual(events, ['start', 'Login', 'click', 'close']);
   assert.equal(result.phone, undefined);
-  assert.match(result.steps[1].error, /Wrong destination/);
-  assert.match(result.steps[2].error, /Not reached/);
+  assert.deepEqual(result.steps[1].checked, [{ passed: false, saw: 'It was not on the screen' }]);
+  assert.match(result.steps[2].error, /Not reached: an earlier check failed/);
   const saved = readState(dir, 'workflows').workflows;
   assert.equal(saved[0].steps[0].captureOmitted, 'Sensitive input');
   assert.equal(workflowHash(saved), workflowHash(workflows));
@@ -251,4 +250,107 @@ test('a container locator picks the live element at the chosen frame', async () 
   const driver = iosDriver(api, config, { approveActions: true });
   await driver.act({ type: 'click', name: 'Open', container: 'footer' });
   assert.deepEqual(clicked, ['/element/two/click']);
+});
+
+/** A list and a task that always opens with its old title, as in an app that loses an edit. */
+function losesEdits() {
+  const at = (type, y, more) => ({ type, rect: { x: 10, y, width: 200, height: 40 }, isVisible: '1', ...more });
+  let open = false;
+  return {
+    close: async () => {},
+    source: async () => ({ type: 'Application', rect: { x: 0, y: 0, width: 393, height: 852 }, isVisible: '1',
+      children: open
+        ? [at('StaticText', 100, { rawIdentifier: 'detail.title', label: 'Pick up coffee' }), at('Switch', 200, { rawIdentifier: 'remind', label: 'Remind me', value: '1' })]
+        : [at('Button', 100, { rawIdentifier: 'task.1', label: 'Pick up coffee' })] }),
+    mobile: async () => active,
+    call: async (path) => {
+      if (path === '/elements') return [{ [key]: 'task' }];
+      if (path === '/screenshot') return PNG.toString('base64');
+      if (path === '/se/log') return [];
+      if (path.endsWith('/enabled')) return true;
+      if (path.endsWith('/attribute/label')) return 'Pick up coffee';
+      if (path.endsWith('/click')) open = true;
+    },
+  };
+}
+const patience = 1200;
+
+test('a failed check keeps the picture and what the screen said, and stops the path', async () => {
+  const dir = tempProject(undefined, config);
+  writeState(dir, 'workflows', { workflows: [flow('w', { steps: [
+    step('open', [['reopen', 'next']], { action: { type: 'launch' } }),
+    step('reopen', [['later', 'next']], { action: { type: 'click', accessibilityIdentifier: 'task.1' }, expect: { accessibilityIdentifier: 'detail.title', name: 'Coffee for the team' } }),
+    step('later', [], { action: { type: 'click', accessibilityIdentifier: 'remind' } }),
+  ] })] });
+  const open = async (d, c, options) => iosDriver(losesEdits(), c, { ...options, patience });
+  const { outcomes } = await walk(dir, 'w', { open, approveActions: true });
+  const [, reopen, later] = readState(dir, 'workflows').workflows[0].steps;
+  assert.deepEqual(readFileSync(join(dir, '.uxmate', reopen.screenshot)), PNG);
+  assert.deepEqual(reopen.checked, [{ passed: false, saw: 'It said "Pick up coffee"' }]);
+  assert.equal(reopen.missed, undefined);
+  assert.equal(later.missed, 'Not reached, because an earlier check failed.');
+  assert.deepEqual(outcomes.desktop, { total: 1, passed: 0, failed: [{ step: 'reopen', expect: '"Coffee for the team" shows', saw: 'It said "Pick up coffee"' }] });
+});
+
+test('a shared step that fails its check on a later path is reported, with the picture of the failure', async () => {
+  const dir = tempProject(undefined, config);
+  writeState(dir, 'workflows', { workflows: [flow('w', { steps: [
+    step('open', [['one', 'first'], ['two', 'second']], { action: { type: 'launch' }, expect: { name: 'Tasks' } }),
+    step('one', [], { action: add }),
+    step('two', [], { action: add }),
+  ] })] });
+  let path = 0;
+  const failure = Buffer.from('the failure');
+  const open = async () => {
+    const second = ++path === 2;
+    return {
+      start: async () => {}, close: async () => {}, settle: async () => {}, act: async () => ({ ms: 4 }),
+      logs: () => ({}), location: () => 'screen://home', tree: async () => [], size: async () => ({ width: 390, height: 840 }),
+      screenshot: async file => writeFileSync(file, second ? failure : PNG),
+      check: async () => second ? { passed: false, saw: 'It was not on the screen' } : { passed: true },
+    };
+  };
+  const { outcomes } = await walk(dir, 'w', { open, approveActions: true });
+  const [shared, one, two] = readState(dir, 'workflows').workflows[0].steps;
+  assert.deepEqual(shared.checked, [{ passed: false, saw: 'It was not on the screen' }]);
+  assert.deepEqual(readFileSync(join(dir, '.uxmate', shared.screenshot)), failure);
+  assert.ok(one.screenshot);
+  assert.equal(two.missed, 'Not reached, because an earlier check failed.');
+  assert.deepEqual(outcomes.desktop, { total: 1, passed: 0, failed: [{ step: 'open', expect: '"Tasks" shows', saw: 'It was not on the screen' }] });
+});
+
+test('checks can say that something is gone, or that a switch is on or off', async () => {
+  const driver = iosDriver(losesEdits(), config, { approveActions: true, patience });
+  await driver.start();
+  await driver.act({ type: 'click', accessibilityIdentifier: 'task.1' });
+  assert.deepEqual(await driver.check({ accessibilityIdentifier: 'task.1', absent: true }), { passed: true });
+  assert.deepEqual(await driver.check({ accessibilityIdentifier: 'detail.title', absent: true }), { passed: false, saw: 'It was still on the screen' });
+  assert.deepEqual(await driver.check({ accessibilityIdentifier: 'remind', on: true }), { passed: true });
+  assert.deepEqual(await driver.check({ accessibilityIdentifier: 'remind', on: false }), { passed: false, saw: 'It was on' });
+  assert.deepEqual(await driver.check({ accessibilityIdentifier: 'missing' }), { passed: false, saw: 'It was not on the screen' });
+});
+
+test('an empty screen cannot prove that something is gone', async () => {
+  const api = losesEdits();
+  api.source = async () => ({ type: 'Application', rect: { x: 0, y: 0, width: 393, height: 852 }, children: [] });
+  const driver = iosDriver(api, config, { patience });
+  await assert.rejects(driver.check({ name: 'Saving', absent: true }), /empty/);
+});
+
+test('what a screen said is left out once a secret was typed', async () => {
+  const root = fixture();
+  root.children.push({ type: 'TextField', label: 'Email', rawIdentifier: 'email', rect: { x: 10, y: 300, width: 200, height: 40 }, isVisible: '1' });
+  process.env.UXMATE_TEST_EMAIL = 'someone@example.test';
+  const api = { source: async () => root, mobile: async () => active, call: async (path) =>
+    path === '/elements' ? [{ [key]: 'email' }] : path.endsWith('/enabled') ? true : path.endsWith('/attribute/label') ? 'Email' : path.endsWith('/attribute/value') ? 'someone@example.test' : null };
+  const driver = iosDriver(api, config, { approveActions: true, patience });
+  await driver.act({ type: 'fill', accessibilityIdentifier: 'email', value: '$UXMATE_TEST_EMAIL' });
+  root.children.at(-1).label = 'Signed in as someone@example.test';
+  assert.deepEqual(await driver.check({ accessibilityIdentifier: 'email', name: 'Welcome' }), { passed: false, saw: 'It said something else' });
+});
+
+test('a web walk refuses a check for a switch, which it could not make', async () => {
+  const dir = tempProject();
+  writeState(dir, 'workflows', { workflows: [flow('w', { steps: [step('one', [], { expect: { name: 'Remind me', on: true } })] })] });
+  await assert.rejects(walk(dir, 'w'), /iOS project/);
 });
