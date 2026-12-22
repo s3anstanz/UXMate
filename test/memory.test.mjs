@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync } from 'node:fs';
+import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { assign, handoff } from '../skills/uxmate/scripts/lib/assign.mjs';
 import { compareFlows } from '../skills/uxmate/scripts/lib/compare.mjs';
@@ -53,6 +53,44 @@ test('finishing a run saves known issues, archives results, and locks testing ag
   assert.ok(!hasState(dir, 'findings/b1') && !hasState(dir, 'assignments'));
   assert.throws(() => assign(dir), /not been approved/);
   assert.throws(() => finish(dir), /nothing to finish/i);
+});
+
+/** Stops finish partway through, by putting something in the way of one of the files it archives. */
+function interrupted(blocked) {
+  const dir = projectWith([flow('a')]), inTheWay = join(dir, '.uxmate', 'runs', '1', blocked);
+  submit(dir, { action: 'approve', decisions: { a: d('right') } });
+  assign(dir);
+  writeState(dir, 'findings/b1', bug('b1'));
+  result(dir, 'a--happy', 'issues');
+  mkdirSync(inTheWay, { recursive: true });
+  writeFileSync(join(inTheWay, 'x'), '');
+  assert.throws(() => finish(dir));
+  rmSync(inTheWay, { recursive: true });
+  return dir;
+}
+
+test('finishing again after an interruption completes the same run and saves each bug once', () => {
+  for (const blocked of ['findings', 'results', 'assignments.json', 'report.html']) {
+    const dir = interrupted(blocked);
+    assert.deepEqual(finish(dir), { run: 1, untested: 4 }, blocked);
+    const m = readState(dir, 'memory'), archive = join(dir, '.uxmate', 'runs', '1');
+    assert.equal(m.run, 2);
+    assert.deepEqual(m.issues.map(i => i.title), ['Bug b1']);
+    for (const f of ['findings/b1.json', 'results/a--happy.json', 'assignments.json', 'approval.json', 'report.html']) assert.ok(existsSync(join(archive, f)), `${f} after ${blocked}`);
+    assert.ok(hasState(dir, 'baseline/workflows'));
+    assert.throws(() => finish(dir), /nothing to finish/i);
+  }
+});
+
+test('a run stopped before anything was saved is finished from the start', () => {
+  const dir = projectWith([flow('a')]);
+  submit(dir, { action: 'approve', decisions: { a: d('right') } });
+  assign(dir);
+  writeState(dir, 'finishing', { run: 1, untested: 0, partial: false });
+  writeState(dir, 'findings/b1', bug('b1'));
+  assert.equal(finish(dir).untested, 5);
+  assert.deepEqual(readState(dir, 'memory').issues.map(i => i.title), ['Bug b1']);
+  assert.ok(!hasState(dir, 'finishing'));
 });
 
 test('the next report shows what is new, still there, fixed, and ignored', () => {

@@ -4,8 +4,34 @@ import { loadMemory } from './memory.mjs';
 import { report } from './report.mjs';
 import { hasState, readState, stateDir, writeState } from './state.mjs';
 
+const ARCHIVED = ['findings', 'results', 'assignments.json', 'approval.json', 'review-feedback.md', 'review-draft.json', 'report.md', 'report.html'];
+
+/**
+ * Completes a finish that was interrupted. Memory is saved in one step, and only then is anything moved.
+ * So once memory has gone on to the next run, only the moving is left, which is safe to repeat.
+ */
+export function completeFinish(dir) {
+  if (!hasState(dir, 'finishing')) return null;
+  const { run, untested, partial } = readState(dir, 'finishing');
+  const root = stateDir(dir), archive = join(root, 'runs', String(run)), baseline = join(root, 'baseline');
+  const saved = loadMemory(dir).run > run;
+  if (saved) {
+    mkdirSync(archive, { recursive: true });
+    if (!partial) {
+      rmSync(baseline, { recursive: true, force: true });
+      writeState(dir, 'baseline/workflows', readState(dir, 'workflows'));
+      if (existsSync(join(root, 'shots'))) cpSync(join(root, 'shots'), join(baseline, 'shots'), { recursive: true });
+    }
+    for (const f of ARCHIVED) if (existsSync(join(root, f))) renameSync(join(root, f), join(archive, f));
+  }
+  rmSync(join(root, 'finishing.json'));
+  return saved ? { run, untested } : null;
+}
+
 /** Closes a run: learns from it, archives it, and keeps its screens to compare with next time. */
 export function finish(dir) {
+  const completed = completeFinish(dir);
+  if (completed) return completed;
   if (!hasState(dir, 'assignments')) throw new Error('There is nothing to finish. Approve workflows and run "uxmate assign" first.');
   const issueIds = new Map();
   const r = report(dir, { issueIds }), memory = loadMemory(dir), { run } = memory;
@@ -20,16 +46,7 @@ export function finish(dir) {
   }
   for (const i of r.improvements) memory.improvements.find(x => x.workflowId === i.workflowId).status = i.status;
 
-  const root = stateDir(dir), archive = join(root, 'runs', String(run)), baseline = join(root, 'baseline');
-  mkdirSync(archive, { recursive: true });
-  if (!r.partial) {
-    rmSync(baseline, { recursive: true, force: true });
-    writeState(dir, 'baseline/workflows', readState(dir, 'workflows'));
-    if (existsSync(join(root, 'shots'))) cpSync(join(root, 'shots'), join(baseline, 'shots'), { recursive: true });
-  }
+  writeState(dir, 'finishing', { run, untested: r.untested.length, partial: !!r.partial });
   writeState(dir, 'memory', { ...memory, run: run + 1 });
-  for (const f of ['findings', 'results', 'assignments.json', 'approval.json', 'review-feedback.md', 'review-draft.json', 'report.md', 'report.html']) {
-    if (existsSync(join(root, f))) renameSync(join(root, f), join(archive, f));
-  }
-  return { run, untested: r.untested.length };
+  return completeFinish(dir);
 }

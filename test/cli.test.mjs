@@ -35,6 +35,17 @@ test('an app that is down exits with an error', async () => {
   assert.match(r.err, /Could not reach/);
 });
 
+test('the next command completes an interrupted finish before it starts a new round', async () => {
+  const dir = projectWith([flow('a')]);
+  await run(dir, 'decide', 'a', 'right'); await run(dir, 'approve'); await run(dir, 'assign');
+  // As a finish leaves things when it stops after saving memory: run 1 is over, but its files are still here.
+  writeState(dir, 'finishing', { run: 1, untested: 5, partial: false });
+  writeState(dir, 'memory', { ...readState(dir, 'memory'), run: 2 });
+  assert.match((await run(dir, 'assign')).err, /not been approved/);
+  assert.ok(existsSync(join(dir, '.uxmate', 'runs', '1', 'assignments.json')));
+  assert.ok(!existsSync(join(dir, '.uxmate', 'finishing.json')));
+});
+
 test('decisions can be made in chat, and assign stays locked until approve', async () => {
   const dir = projectWith([flow('a'), flow('b', { proposal })]);
   assert.equal((await run(dir, 'assign')).code, 1);

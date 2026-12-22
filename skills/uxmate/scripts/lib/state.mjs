@@ -122,6 +122,8 @@ const schemas = {
   }),
   results: obj({ assignmentId: id, by: text, outcome: one('passed', 'issues', 'blocked'), notes: str, 'checks?': list(obj({ text, passed: bool, evidence: str })) }),
   baseline: obj({ workflows: list(workflow) }),
+  // Exists only while "uxmate finish" is saving a run, so one that was interrupted can be completed.
+  finishing: obj({ run: count, untested: num, partial: bool }),
   memory: obj({
     run: count,
     verdicts: map(obj({ title: text, verdict: one('right', 'bad_ux', 'not_real'), 'accurate?': bool, comment: str, 'proposal?': one('accept', 'retry', 'keep_current'), testCurrent: bool, hash: text, run: count })),
