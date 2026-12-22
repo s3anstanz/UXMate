@@ -95,6 +95,17 @@ test('a simulator left by a sign-in process that was stopped is removed', async 
   assert.ok(!existsSync(join(dir, '.uxmate', 'signin.json')));
 });
 
+test('signing in again removes the simulator of a sign-in process that was stopped', async t => {
+  const dir = project(), m = mac(), left = await m.sim('create', SIGN_IN_PHONE, 'type.17', 'x.iOS-27-3');
+  writeState(dir, 'signin', { port: 9, token: 'gone', phone: left });
+  const { ended } = await signingIn(t, dir, m);
+  assert.ok(!m.phones.has(left));
+  assert.equal(m.phones.size, 1);
+  await forgetSession(dir);
+  await ended;
+  assert.equal(m.phones.size, 0);
+});
+
 test('an audit works on a copy with its own files, and never on the signed-in simulator', async () => {
   const m = mac(), saved = await m.sim('create', SIGN_IN_PHONE, 'type.17', 'x.iOS-27-3');
   const copy = await preparePhone(build, ios, saved, m.sim);
