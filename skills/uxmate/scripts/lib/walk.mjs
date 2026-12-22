@@ -86,14 +86,17 @@ export const newTag = phone => `uxm${randomBytes(3).toString('hex')}${phone ? 'p
  * Removes what one path created, in the same session. allowCleanup lets cleanup delete, and nothing
  * else, and only by clicking, after it has opened the record by clicking its tagged name. An address
  * with the tag in it proves nothing about which record it changes, so it gets no exception.
+ * `stayed` stops it when an action moves it to another workspace, where the next one could remove something that is not ours.
  */
-async function cleanUp(driver, cleanup, config, tag) {
+async function cleanUp(driver, cleanup, config, tag, stayed) {
   if (!cleanup.some(a => a.type === 'click' && a.name?.includes(UNIQUE))) throw new Error(`Cleanup must first click the record by a name that includes ${UNIQUE}, so it cannot remove anything else`);
   let opened = false;
   for (const a of cleanup) {
     const ours = a.type === 'click' && (opened || a.name?.includes(UNIQUE));
     if (!(config.allowCleanup && ours)) checkSafe(a, config);
-    await driver.act(withTag(a, tag));
+    const action = withTag(a, tag);
+    await driver.act(action);
+    await stayed(action.url ?? `"${action.name ?? action.type}" in the cleanup`);
     if (a.type === 'click' && a.name?.includes(UNIQUE)) opened = true;
   }
 }
@@ -127,7 +130,10 @@ export async function walkSteps(dir, config, steps, shotFolder, { open, approveA
     const pathTag = paths.length > 1 ? `${tag}${n + 1}` : tag;
     const tagged = a => withTag(a, pathTag);
     if (usesTag(path.flatMap(s => [s.action, ...(s.phoneFirst ?? [])].filter(Boolean)))) notes.tags.push(pathTag);
-    let current, made = false;
+    let current, made = false, moved;
+    const stayed = async by => { if (config.mustShow) await driver.stayed?.(by); };
+    /** The error that says the app moved, if it did. An action can move it and then fail for another reason. */
+    const movedBy = async (e, by) => e.moved ? e : e.walled ? undefined : stayed(by).then(() => undefined, m => m.moved ? m : undefined);
     try {
       if (ios) await driver.start();
       const signIn = !driver.signedIn && !(ios ? skipLogin : aboutSignIn);
@@ -136,6 +142,8 @@ export async function walkSteps(dir, config, steps, shotFolder, { open, approveA
         for (const a of config.login) await driver.act(a);
       }
       if (!ios && !['goto', 'launch'].includes(path[0].action?.type)) await driver.start();
+      // Opening the first page changes nothing yet, so a path that starts by opening one is checked once it is there.
+      if (!['goto', 'launch'].includes(path[0].action?.type)) await stayed();
       for (current of path) {
         driver.logs();
         let ms = 0, box;
@@ -145,6 +153,12 @@ export async function walkSteps(dir, config, steps, shotFolder, { open, approveA
           checkSafe(current.action, config);
           ({ ms, box } = await driver.act(tagged(current.action)));
           made ||= usesTag([current.action]);
+        }
+        // A phone rarely shows where it is, and asking the first page every time is slow, so it is asked at the start and the end.
+        if (phone ? current === path[0] || current === path.at(-1) : current.action) {
+          const { type, url } = current.action ? tagged(current.action) : {};
+          // The first page opened moves nobody, unless its address asks to.
+          await stayed(current === path[0] && type === 'goto' && !url.includes('?') ? undefined : url ?? `"${current.label}"`);
         }
         const checked = [];
         let broken = false;
@@ -185,15 +199,22 @@ export async function walkSteps(dir, config, steps, shotFolder, { open, approveA
         const failure = ios ? undefined : await pictureOf(dir, driver, `${shotFolder}/${failed.id}.failed.png`);
         results.set(failed.id, { id: failed.id, ok: false, error: e.message.split('\n')[0], url: driver.location(), ...(failure ? { failure } : {}) });
       }
+      moved = await movedBy(e, current && `"${current.label}"`);
       onStep?.(results.get(failed.id));
     }
     try {
-      if (cleanup.length && !made) notes.cleanup.push({ tag: pathTag, ok: false, error: `Skipped: this path typed nothing with ${UNIQUE}, so it made nothing to remove` });
+      // In another workspace, cleanup could remove something that is not ours.
+      if (moved && cleanup.length) notes.cleanup.push({ tag: pathTag, ok: false, error: 'Skipped: the app moved to another account or workspace' });
+      else if (cleanup.length && !made) notes.cleanup.push({ tag: pathTag, ok: false, error: `Skipped: this path typed nothing with ${UNIQUE}, so it made nothing to remove` });
       else if (cleanup.length) {
-        try { await cleanUp(driver, cleanup, config, pathTag); notes.cleanup.push({ tag: pathTag, ok: true }); }
-        catch (e) { notes.cleanup.push({ tag: pathTag, ok: false, error: e.message.split('\n')[0] }); }
+        try { await cleanUp(driver, cleanup, config, pathTag, stayed); notes.cleanup.push({ tag: pathTag, ok: true }); }
+        catch (e) {
+          moved = await movedBy(e, 'the cleanup');
+          notes.cleanup.push({ tag: pathTag, ok: false, error: (moved ?? e).message.split('\n')[0] });
+        }
       }
     } finally { await driver.close(); }
+    if (moved) throw Object.assign(moved, { steps: [...results.values()] });
   }
   return [...results.values()];
 }
@@ -231,6 +252,11 @@ async function record(dir, workflowId, { screens = ['desktop', 'phone'], ...opti
     say();
     return r => { keep(r); done.add(r.id); say(); };
   };
+  /** The earlier pictures are gone by the time a walk stops, so what it did record is saved before the error goes on. */
+  const kept = async (walking, keep) => {
+    try { const steps = await walking; steps.forEach(keep); return steps; }
+    catch (e) { if (e.steps) { e.steps.forEach(keep); writeState(dir, 'workflows', state); } throw e; }
+  };
   const folder = ios ? `shots/${workflowId}/ios-${Date.now()}` : `shots/${workflowId}`, root = join(stateDir(dir), folder);
   if (screens.includes('desktop')) {
     if (!ios && existsSync(root)) for (const f of readdirSync(root)) if (f !== 'phone' && f !== 'phones') rmSync(join(root, f), { recursive: true, force: true });
@@ -251,8 +277,7 @@ async function record(dir, workflowId, { screens = ['desktop', 'phone'], ...opti
     // The pictures of an earlier walk are gone, so nobody watching should be shown them.
     workflow.steps.forEach(step => { delete step.screenshot; delete step.missed; });
     const onStep = follow(undefined, keep);
-    out.steps = await walkSteps(dir, config, workflow.steps, folder, { cleanup: workflow.cleanup, ...options, notes: out.desktopNotes, onStep });
-    out.steps.forEach(keep);
+    out.steps = await kept(walkSteps(dir, config, workflow.steps, folder, { cleanup: workflow.cleanup, ...options, notes: out.desktopNotes, onStep }), keep);
   }
   const phones = screens.includes('phone') ? phonesFor(config) : [];
   if (phones.length) {
@@ -275,8 +300,7 @@ async function record(dir, workflowId, { screens = ['desktop', 'phone'], ...opti
           (step.otherPhones ??= {})[device.id] = { ...shot, ...(r.actionBox ? { actionBox: r.actionBox } : {}), ...(boxes ? { boxes } : {}) };
         }
       };
-      const results = await walkSteps(dir, config, workflow.steps, i ? `${folder}/phones/${device.id}` : `${folder}/phone`, { cleanup: workflow.cleanup, ...options, phone: true, viewport, notes, onStep: follow(device.name, keep) });
-      results.forEach(keep);
+      const results = await kept(walkSteps(dir, config, workflow.steps, i ? `${folder}/phones/${device.id}` : `${folder}/phone`, { cleanup: workflow.cleanup, ...options, phone: true, viewport, notes, onStep: follow(device.name, keep) }), keep);
       if (!i) Object.assign(out, { phone: results, phoneNotes: notes, phoneName: device.name });
       else out.otherPhones.push({ device, steps: results, notes });
     }
