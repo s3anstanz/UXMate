@@ -8,7 +8,7 @@ import { hasState, readState, stateDir, writeState } from './state.mjs';
 
 function proposal(page, root) {
   const chain = [{ action: { type: 'launch' }, url: root.url, title: root.title }, ...page.path];
-  const steps = chain.map(({ action, url, title }, i) => ({
+  const steps = chain.map(({ action, url }, i) => ({
     id: 'step' + i,
     label: i === 0 ? 'Launch app' : action.type === 'swipe' ? 'Scroll down' : 'Open ' + action.name,
     action,

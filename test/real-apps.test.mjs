@@ -56,7 +56,7 @@ test('with a dialog open, typing fills the dialog even when the page behind has 
   try {
     await driver.goto('/dialog'); await driver.act(click('Create patient'));
     await driver.act({ type: 'fill', role: 'textbox', name: 'Patient', value: 'Ada' });
-    assert.deepEqual(await driver.page.evaluate(() => [front.value, behind.value]), ['Ada', '']);
+    assert.deepEqual(await driver.page.evaluate(() => ['front', 'behind'].map(id => document.getElementById(id).value)), ['Ada', '']);
   } finally { await driver.close(); }
 });
 
@@ -68,7 +68,7 @@ test('an exact name wins over a loose one, even when it has to be scrolled to', 
       assert.equal(await driver.check({ role: 'textbox', name }).then(r => r.passed), true, `${name} shows`);
       assert.equal(await driver.page.evaluate(() => scrollY + [...document.querySelectorAll('div')].reduce((n, d) => n + d.scrollTop, 0)), 0, 'checking does not scroll');
       await driver.act({ type: 'fill', role: 'textbox', name, value: 'here' });
-      assert.deepEqual(await driver.page.evaluate(() => [exact.value, loose.value]), ['here', ''], page);
+      assert.deepEqual(await driver.page.evaluate(() => ['exact', 'loose'].map(id => document.getElementById(id).value)), ['here', ''], page);
     }
   } finally { await driver.close(); }
 });
