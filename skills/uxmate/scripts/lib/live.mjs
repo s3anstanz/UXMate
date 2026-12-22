@@ -8,6 +8,7 @@ import { hasLoginSteps } from './safety.mjs';
 import { confirmSignIn, forgetSession, setSignInUrl, signInStatus, startSignIn } from './session.mjs';
 import { boardData, serveBoard } from './review.mjs';
 import { hasState, readState, stateDir, workflowHash, writeState } from './state.mjs';
+import { underway } from './underway.mjs';
 
 const CLI = fileURLToPath(new URL('../uxmate.mjs', import.meta.url));
 const MINUTE = 60000;
@@ -39,7 +40,7 @@ function auditStart(dir) {
 
 const DATA = ['inventory', 'exploration', 'workflows', 'approval', 'assignments', 'memory', 'live'];
 /** Changes whenever the board has something new to show. */
-const versionOf = (dir, stage) => [stage, ...DATA.map(n => changedAt(join(stateDir(dir), `${n}.json`)))].join();
+const versionOf = (dir, stage, { crawl, walks }) => [stage, ...[crawl, ...walks].filter(Boolean).map(r => `${r.file}:${r.n}`), ...DATA.map(n => changedAt(join(stateDir(dir), `${n}.json`)))].join();
 /** The newest change to anything the audit writes. Screenshots count, so a long crawl never looks stuck. */
 function lastChange(dir) {
   const root = stateDir(dir), shots = join(root, 'shots');
@@ -47,6 +48,12 @@ function lastChange(dir) {
   const notes = ['proposals', 'results', 'findings'].flatMap(f => jsonIn(join(root, f)).map(n => join(root, f, n)));
   return Math.max(...[...DATA.map(n => join(root, `${n}.json`)), ...notes, ...folders].map(changedAt));
 }
+
+const short = title => title.length > 32 ? `${title.slice(0, 30).trimEnd()}…` : title;
+const recording = walks => walks.length > 1 ? `Recording ${walks.length} workflows at once`
+  : (({ workflow, done, of }) => `Recording “${short(workflow.title)}”: step ${Math.min(done + 1, of)} of ${of}`)(walks[0]);
+const exploring = ({ pages, on, done, stopped }) => stopped ? `Exploring stopped early, after ${plural(pages.length, 'screen')}`
+  : on ? `Checking the screens on ${on}: ${done + 1} of ${pages.length}` : `Exploring the app: ${plural(pages.length, 'screen')} so far`;
 
 /**
  * Where the audit is, worked out from the files it writes, so no agent has to report anything.
@@ -58,25 +65,31 @@ export function progress(dir, startedRun = loadMemory(dir).run) {
   if (run > startedRun) return at(STAGES.length, 'The audit is finished', { report: true });
   const since = auditStart(dir), fresh = name => changedAt(join(root, `${name}.json`)) >= since && hasState(dir, name);
   const ios = hasState(dir, 'config') && readState(dir, 'config').platform === 'ios';
+  const running = underway(dir, since), { walks } = running;
+  // A crawl that stopped early only counts until a later one is saved.
+  if (running.crawl?.at < changedAt(join(root, 'exploration.json'))) running.crawl = null;
   if (fresh('assignments')) {
     const { assignments } = readState(dir, 'assignments'), saved = new Set(jsonIn(join(root, 'results')).map(f => f.slice(0, -5)));
     const n = assignments.filter(a => saved.has(a.id)).length;
     return at(5, n < assignments.length ? `Testing: ${n} of ${plural(assignments.length, 'check')} done` : 'Testing is done. Writing the report', { shows: ['exploration', 'workflows'] });
   }
-  const shows = ['exploration', 'workflows'].filter(fresh);
+  const shows = ['exploration', 'workflows'].filter(n => fresh(n) || n === 'exploration' && running.crawl);
+  const showing = (stage, doing, more) => at(stage, doing, { shows, running, ...more });
   if (fresh('workflows')) {
     const { workflows } = readState(dir, 'workflows'), approval = fresh('approval') ? readState(dir, 'approval') : null;
-    if (approval?.status === 'changes_requested') return at(4, 'Working on your feedback', { shows });
-    if (approval?.hash === workflowHash(workflows)) return at(5, 'Handing out the tests', { shows });
-    const n = workflows.filter(w => w.steps.some(s => s.screenshot || s.missed)).length;
-    return at(3, n < workflows.length ? `Recording the workflows: ${n} of ${workflows.length} done` : `${plural(n, 'workflow')} recorded. Getting them ready for you`, { shows });
+    if (approval?.status === 'changes_requested') return showing(4, walks.length ? recording(walks) : 'Working on your feedback');
+    if (approval?.hash === workflowHash(workflows)) return showing(5, 'Handing out the tests');
+    const n = workflows.filter(w => w.steps.some(s => s.screenshot || s.missed) && !walks.some(r => r.workflow.id === w.id)).length;
+    if (walks.length) return showing(3, recording(walks), { note: `${n} of ${plural(workflows.length, 'workflow')} recorded so far.${walks.length === 1 && walks[0].on ? ` Now on ${walks[0].on}.` : ''}` });
+    return showing(3, n < workflows.length ? `Recording the workflows: ${n} of ${workflows.length} done` : `${plural(n, 'workflow')} recorded. Getting them ready for you`);
   }
+  if (running.crawl) return showing(1, exploring(running.crawl));
   if (fresh('exploration')) {
     const found = jsonIn(join(root, 'proposals')).filter(f => changedAt(join(root, 'proposals', f)) >= since).map(f => f.slice(0, -5));
-    return at(2, 'Working out what people come here to do', { shows, ...(ios ? {} : { researchers: [['code', 'Code'], ['live', 'Live app'], ['docs', 'Docs and tests']].map(([id, name]) => ({ name, done: found.includes(id) })) }) });
+    return showing(2, 'Working out what people come here to do', ios ? {} : { researchers: [['code', 'Code'], ['live', 'Live app'], ['docs', 'Docs and tests']].map(([id, name]) => ({ name, done: found.includes(id) })) });
   }
-  if (fresh('inventory')) return at(1, `Exploring the app. ${plural(readState(dir, 'inventory').items.length, 'part')} found in the code`, { shows });
-  return at(0, 'Reading the code', { shows });
+  if (fresh('inventory')) return showing(1, `Exploring the app. ${plural(readState(dir, 'inventory').items.length, 'part')} found in the code`);
+  return showing(0, 'Reading the code');
 }
 
 // --- whether anyone could be watching ----------------------------------------
@@ -178,7 +191,7 @@ export async function serveLive(dir, { idle = 30 * MINUTE, after = 10 * MINUTE }
   const saved = { since: 0, run: loadMemory(dir).run, ...(hasState(dir, 'live') ? readState(dir, 'live') : {}) };
   // Read every time, because a new audit can start while the page is still up.
   const startedRun = () => { try { return readState(dir, 'live').run; } catch { return saved.run; } };
-  let asked = 0, last = null, handed = false, close, needs, signIn = null, skipped = saved.skipSignIn ?? false, requested = false;
+  let asked = 0, last = null, running, handed = false, close, needs, signIn = null, skipped = saved.skipSignIn ?? false, requested = false;
   const skip = on => { skipped = on; requested = !on; saveLive(dir, { ...readState(dir, 'live'), skipSignIn: on }); };
   /** Whether the person should sign in, asked again on every beat because a window may be open. */
   const lookAtSignIn = async () => {
@@ -191,13 +204,13 @@ export async function serveLive(dir, { idle = 30 * MINUTE, after = 10 * MINUTE }
   const ended = new Promise(r => { close = r; });
   const now = () => {
     // An agent may be halfway through writing a file. Keep the last good answer until it is whole.
-    try { const at = progress(dir, startedRun()); last = { ...at, version: versionOf(dir, at.stage), changed: lastChange(dir) }; } catch (e) { if (!last) throw e; }
+    try { const { running: r = { crawl: null, walks: [] }, ...at } = progress(dir, startedRun()); running = r; last = { ...at, version: versionOf(dir, at.stage, r), changed: lastChange(dir) }; } catch (e) { if (!last) throw e; }
     return { ...last, quiet: Math.max(0, Date.now() - last.changed), first: changedAt(firstShot(dir)), signIn };
   };
   let good = null;
   const server = await serveBoard(dir, {
     port: saved.port, token: saved.token,
-    data: () => { try { const live = now(); good = { ...boardData(dir, live), live, follow: true }; } catch (e) { if (!good) throw e; } return good; },
+    data: () => { try { const live = now(); good = { ...boardData(dir, live, running), live, follow: true }; } catch (e) { if (!good) throw e; } return good; },
     routes: {
       'GET /live': async () => { await lookAtSignIn(); const watching = Date.now() - asked < 5000; return { live: now(), watching }; },
       'GET /pulse': async () => { asked = Date.now(); await lookAtSignIn(); return { live: now() }; },

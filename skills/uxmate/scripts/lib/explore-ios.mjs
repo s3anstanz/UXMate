@@ -1,5 +1,6 @@
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
+import { brief } from './crawl.mjs';
 import { resolveValue } from './safety.mjs';
 import { openIos } from './drivers/ios.mjs';
 import { screenOf, skipReason, matches } from './drivers/ios-screen.mjs';
@@ -91,7 +92,7 @@ class Limit extends Error {}
 export async function exploreIos(
   dir,
   config,
-  { open = openIos, seeds = [], approveActions = false, now = Date.now } = {},
+  { open = openIos, seeds = [], approveActions = false, now = Date.now, report } = {},
 ) {
   if (seeds.length) throw Error('URL seeds are unavailable for native discovery');
   if (config.login?.length && !approveActions)
@@ -245,6 +246,7 @@ export async function exploreIos(
       ...driver.logs(),
     };
     pages.push(page);
+    report?.save({ pages: brief(pages) });
     seen.set(page.url, page);
     views.add(page.url + ':' + viewport);
     enqueue(view, page, path);

@@ -1,13 +1,17 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
-import { chmodSync, existsSync, mkdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, readdirSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
 import { delimiter, join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { launchBrowser } from '../skills/uxmate/scripts/lib/drivers/web.mjs';
 import { beginAudit, noBrowser, openBrowser, progress, serveLive, serving, takeOver } from '../skills/uxmate/scripts/lib/live.mjs';
-import { startReview } from '../skills/uxmate/scripts/lib/review.mjs';
+import { boardData } from '../skills/uxmate/scripts/lib/review.mjs';
 import { readState, writeState } from '../skills/uxmate/scripts/lib/state.mjs';
+import { crawl } from '../skills/uxmate/scripts/lib/crawl.mjs';
+import { walk } from '../skills/uxmate/scripts/lib/walk.mjs';
+import { reporter, underway } from '../skills/uxmate/scripts/lib/underway.mjs';
+import { startSampleApp } from '../sample-app/server.mjs';
 import { collisions } from './collisions.mjs';
 import { flow, step, tempDir, tempProject, PNG } from './helpers.mjs';
 
@@ -119,6 +123,71 @@ test('screens and workflows arrive in the open page, and nothing can be judged y
   assert.equal(await page.locator('dialog[open]').count(), 0);
   assert.equal(existsSync(join(dir, '.uxmate', 'approval.json')), false);
   assert.equal(loads(), 1); assert.deepEqual(errors, []);
+});
+
+test('every screen of a crawl and every step of a walk is reported before the command ends', async t => {
+  const app = await startSampleApp(0); t.after(() => app.close());
+  const dir = tempProject(app.url, { phones: ['iphone-se'], maxPages: 4 }), seen = [];
+  await beginAudit(dir);
+  const watching = setInterval(() => { try { const { running, doing, note } = progress(dir); if (running) seen.push({ doing, note, crawl: running.crawl?.pages.length, steps: running.walks[0]?.workflow.steps.map(s => !!s.screenshot).join() }); } catch {} }, 15);
+  t.after(() => clearInterval(watching));
+  await crawl(dir, readState(dir, 'config'));
+  const some = [...new Set(seen.map(s => s.crawl))];
+  assert.ok(some.includes(1) && some.includes(4), some.join());
+  assert.ok(seen.some(s => /iPhone SE: \d of 4/.test(s.doing)));
+  assert.equal(progress(dir).running.crawl, null);
+  writeState(dir, 'workflows', { workflows: [flow('w', { title: 'Look around', steps: [step('one', [['two', 'opens settings']], { action: { type: 'goto', url: `${app.url}/` } }), step('two', [], { action: { type: 'goto', url: `${app.url}/settings` } })] })] });
+  seen.length = 0;
+  await walk(dir, 'w');
+  assert.ok(seen.some(s => s.steps === 'true,false' && s.doing === 'Recording “Look around”: step 2 of 2'), JSON.stringify(seen.slice(0, 9)));
+  assert.ok(seen.some(s => s.note === '0 of 1 workflow recorded so far. Now on iPhone SE.'));
+  assert.deepEqual(readdirSync(join(dir, '.uxmate', 'underway')), []);
+  assert.match(progress(dir).doing, /1 workflow recorded/);
+});
+
+test('screens land one by one, and an interrupted crawl keeps what it reached until the next one', async t => {
+  const dir = await project(), { url } = await live(t, dir), { page, errors } = await watch(t, url);
+  const hits = n => until(async () => await page.locator('.hit').count() === n);
+  let crawling = reporter(dir, 'crawl');
+  for (const n of [1, 2, 3]) { crawling.save({ pages: pages(n).pages }); await page.locator('#dock').getByText(`Exploring the app: ${n} screen${n > 1 ? 's' : ''} so far`).waitFor(); await hits(n); }
+  assert.equal(await page.getByText(/Not reached/).count(), 0);
+  crawling.fail();
+  await page.locator('#dock').getByText('Exploring stopped early, after 3 screens').waitFor();
+  await hits(3);
+  crawling = reporter(dir, 'crawl'); crawling.save({ pages: pages(1).pages });
+  await hits(1);
+  writeState(dir, 'exploration', pages(4)); crawling.end();
+  await hits(4);
+  assert.deepEqual(errors, []);
+});
+
+test('two walks at once both show, and one that died or walks an older version does not', async () => {
+  const dir = await project();
+  writeState(dir, 'workflows', { workflows: [flow('a'), flow('b')] });
+  const a = reporter(dir, 'walk'), b = reporter(dir, 'walk');
+  a.save({ workflow: recorded('a'), done: 1, of: 2 }); b.save({ workflow: recorded('b'), done: 0, of: 2 });
+  assert.equal(progress(dir).doing, 'Recording 2 workflows at once');
+  const shown = () => boardData(dir, progress(dir), progress(dir).running).workflows.map(w => !!w.steps[0].screenshot);
+  assert.deepEqual(shown(), [true, true]);
+  a.save({ workflow: { ...recorded('a'), title: 'Rewritten since' }, done: 1, of: 2 });
+  assert.deepEqual(shown(), [false, true]);
+  a.end();
+  const folder = join(dir, '.uxmate', 'underway'), [left] = readdirSync(folder), silent = new Date(Date.now() - 20000);
+  b.save({ workflow: recorded('b'), done: 0, of: 2 }); await beginAudit(dir); writeState(dir, 'live', { ...readState(dir, 'live'), since: 0 });
+  utimesSync(join(folder, left), silent, silent);
+  assert.equal(underway(dir).walks.length, 0);
+  b.end();
+});
+
+test('new screens wait while the person is moving the board', async t => {
+  const dir = await project(), { url } = await live(t, dir);
+  writeState(dir, 'exploration', pages(3));
+  const { page } = await watch(t, url);
+  await until(async () => await page.locator('.hit').count() === 3);
+  writeState(dir, 'exploration', pages(5));
+  await page.mouse.move(600, 300);
+  for (let i = 0; i < 12; i++) { await page.mouse.wheel(0, 3); await sleep(200); assert.equal(await page.locator('.hit').count(), 3); }
+  await until(async () => await page.locator('.hit').count() === 5);
 });
 
 test('a file caught halfway through being written changes nothing on the page', async t => {

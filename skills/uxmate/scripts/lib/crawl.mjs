@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import { openWeb, phonesFor } from './drivers/web.mjs';
 import { hasState, readState, stateDir, writeState } from './state.mjs';
 import { isAllowed, isOffLimits, isRiskyLink } from './safety.mjs';
+import { reporter } from './underway.mjs';
 
 const ID_PART = /^(\d+|[0-9a-f]{8}-[0-9a-f-]{27}|[0-9a-f]{16,}|\d{4}-\d{2}-\d{2})$/i;
 
@@ -25,8 +26,11 @@ export function normalise(url, base) {
 /** An address on another site can hold a key in its query, such as a payment link, so only its path is kept. */
 const shareable = (url, config) => { const u = new URL(url); if (isAllowed(url, config)) return url; u.search = u.hash = ''; return u.href; };
 
+/** Pages without the parts the board never shows, because a report is written again for every screen. */
+export const brief = pages => pages.map(p => ({ ...p, controls: [] }));
+
 /** Opens the same pages again at a phone's size. The main phone fills "phone"; others fill "otherPhones". */
-async function photographOnPhone(dir, config, pages, device, main) {
+async function photographOnPhone(dir, config, pages, device, main, onPage) {
   const driver = await openWeb(dir, config, { phone: true, viewport: { width: device.width, height: device.height } });
   const at = main ? 'shots/pages/phone' : `shots/pages/phones/${device.id}`, folder = join(stateDir(dir), at);
   const keep = (p, shot) => { if (main) p.phone = shot; else (p.otherPhones ??= {})[device.id] = shot; };
@@ -34,7 +38,8 @@ async function photographOnPhone(dir, config, pages, device, main) {
   try {
     await driver.start();
     if (!driver.signedIn) for (const action of config.login ?? []) await driver.act(action);
-    for (const p of pages) {
+    for (const [n, p] of pages.entries()) {
+      onPage(n);
       const file = p.screenshot.split('/').at(-1);
       try { await driver.goto(p.url); } catch (e) { keep(p, { device: device.id, missed: e.message }); continue; }
       await driver.screenshot(join(folder, file));
@@ -44,9 +49,17 @@ async function photographOnPhone(dir, config, pages, device, main) {
   } finally { await driver.close(); }
 }
 
+/** Explores the app and saves what it found. The live page can follow each screen as it is reached. */
 export async function crawl(dir, config, options = {}) {
-  if (config.platform === 'ios') return (await import('./explore-ios.mjs')).exploreIos(dir, config, options);
-  const { seeds = [] } = options;
+  const report = reporter(dir, 'crawl');
+  try {
+    const result = config.platform === 'ios' ? await (await import('./explore-ios.mjs')).exploreIos(dir, config, { ...options, report }) : await exploreWeb(dir, config, options, report);
+    report.end();
+    return result;
+  } catch (e) { report.fail(); throw e; }
+}
+
+async function exploreWeb(dir, config, { seeds = [] }, report) {
   const driver = await openWeb(dir, config);
   const shots = join(stateDir(dir), 'shots', 'pages');
   const pages = [], skipped = [], seen = new Set(), perShape = new Map();
@@ -91,10 +104,11 @@ export async function crawl(dir, config, options = {}) {
       const links = tree.filter(c => c.href).map(c => ({ url: normalise(c.href, config.baseUrl), text: c.name }));
       pages.push({ url: landed, title: await driver.title(), screenshot, controls: tree.map(({ role, name }) => ({ role, name })), links: links.map(l => ({ ...l, url: shareable(l.url, config) })), ...driver.logs() });
       for (const l of links) offer(l.url, l.text);
+      report.save({ pages: brief(pages) });
     }
   } finally { await driver.close(); }
 
-  if (pages.length) for (const [i, device] of phonesFor(config).entries()) await photographOnPhone(dir, config, pages, device, !i);
+  if (pages.length) for (const [i, device] of phonesFor(config).entries()) await photographOnPhone(dir, config, pages, device, !i, n => report.save({ pages: brief(pages), on: device.name, done: n }));
 
   const marks = hasState(dir, 'exploration') ? readState(dir, 'exploration').marks : [];
   const result = { pages, skipped, limitHit, marks };

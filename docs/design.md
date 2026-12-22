@@ -138,6 +138,9 @@ How it does that:
 `uxmate live` starts a small background server and opens the board before there is anything on it.
 
 - It works out the stage from the files the audit writes. No agent has to report progress.
+- `uxmate crawl` and `uxmate walk` report each screen as they reach it, in a file of their own under
+  `.uxmate/underway/`. Results are still saved once, at the end, so nothing else ever reads half an exploration
+  or recording. If a crawl stops early, its screens stay on the page until the next one.
 - The page asks once a second whether anything changed, and takes in new data without reloading.
   Screens that were already there keep their place.
 - It never looks blank or falsely busy. The app's first screen shows while the code is read, light passes over

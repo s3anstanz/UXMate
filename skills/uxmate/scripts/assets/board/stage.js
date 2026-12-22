@@ -176,10 +176,16 @@ function fly(to, ms = flightTime(to)) {
   if (calm() || path.S < .004) { Object.assign(cam, { s: to.s, x: to.x, y: to.y }); wake(); return Promise.resolve(true); }
   return new Promise(done => { flight = { path, t0: performance.now(), ms, done }; wake(); });
 }
+/** The camera that keeps the board scrolled as far as it was. At the top it stays at the top, whatever size things are now. */
+function held() {
+  if (at.mode !== 'home') return cam;
+  const r = room(), stay = (v, start, win) => v + (start - win / 2) * (1 / cam.s - 1 / home.s);
+  return { x: stay(cam.x, r.x, W), y: stay(cam.y, r.y, H) };
+}
 /** Lays out the current scene for the room there is now, then moves the screens and the camera together. */
 function enter({ ms, keep } = {}) {
   if (at.mode === 'home') layHome(); else arrange(scene());
-  const to = view(keep ? cam : null), time = calm() ? 0 : ms ?? flightTime(to);
+  const to = view(keep ? held() : null), time = calm() ? 0 : ms ?? flightTime(to);
   islands.forEach(is => { if (is.w || scene() === is) moveCards(is, time); });
   stage.classList.toggle('home', at.mode === 'home');
   return fly(to, time);
@@ -259,7 +265,7 @@ const badge = (c, i) => c.step.friction.length > 1 ? LETTERS[i % 26].toUpperCase
 function addNotes(is, c, add, alive, near) {
   const all = c.step.friction;
   all.forEach((f, i) => {
-    const pin = h('button', { class: `pin ${f.severity}`, 'data-pin': c.step.id, tabindex: -1, 'aria-label': `Comment ${badge(c, i)}: ${f.problem}`, title: f.problem, onclick: () => openNote(c, i) }, badge(c, i));
+    const pin = h('button', { class: `pin ${f.severity}${at.mode === 'home' ? ' dot' : ''}`, 'data-pin': c.step.id, tabindex: -1, 'aria-label': `Comment ${badge(c, i)}: ${f.problem}`, title: f.problem, onclick: () => openNote(c, i) }, badge(c, i));
     add(pin, () => {
       const inTray = trayLight() * (c.kind === 'now' ? 1 : 0) * (1 - is.on) * (is.ghost > .5 ? 0 : 1), o = Math.max(inTray, alive());
       if (o < .02 || c.x === undefined || near() && at.walking && at.ring < .5) return null;
