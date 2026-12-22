@@ -6,6 +6,19 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## Unreleased
 
+### Added
+
+- Ask every setup question for an iPhone audit in one message, and choose the iPhone model with `uxmate init --ios --device`.
+
+### Changed
+
+- `uxmate setup-ios` now checks for Appium and can install it. It no longer creates a "UXMate iPhone" simulator, which audits never used. If you have one, you can delete it in Xcode.
+
+### Fixed
+
+- `uxmate init --ios` works on Macs that cannot simulate an iPhone 16.
+- A fix request for an iPhone app now gives commands that work there.
+
 ## 0.1.0 (2026-12-22)
 
 The first numbered release of UXMate, a UX audit and QA skill for coding agents.

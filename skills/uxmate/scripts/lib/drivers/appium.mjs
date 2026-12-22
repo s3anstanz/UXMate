@@ -11,6 +11,13 @@ const sim = (...args) =>
     timeout: 180000,
     maxBuffer: 16e6,
   }).trim();
+/** The pinned Appium install that drives the simulator. */
+export const toolsFolder = () =>
+  resolve(process.env.UXMATE_IOS_TOOLS || fileURLToPath(new URL('../../../ios-tools', import.meta.url)));
+const appium = () => join(toolsFolder(), 'node_modules/.bin/appium');
+export const hasTools = () =>
+  existsSync(appium()) && existsSync(join(toolsFolder(), 'node_modules/appium-xcuitest-driver'));
+
 async function port() {
   const socket = createServer();
   await new Promise((done, reject) => socket.once('error', reject).listen(0, '127.0.0.1', done));
@@ -55,15 +62,8 @@ export function sessionApi(request, id) {
 
 // Each path owns a fresh simulator. Never select a device by its display name.
 export async function startSession(build, ios, recheck) {
-  const tools = resolve(
-    process.env.UXMATE_IOS_TOOLS ||
-      fileURLToPath(new URL('../../../ios-tools', import.meta.url)),
-  );
-  const executable = join(tools, 'node_modules/.bin/appium');
-  if (!existsSync(executable) || !existsSync(join(tools, 'node_modules/appium-xcuitest-driver')))
-    throw Error(
-      'Install Appium and XCUITest with npm ci --prefix skills/uxmate/ios-tools or set UXMATE_IOS_TOOLS',
-    );
+  const tools = toolsFolder(), executable = appium();
+  if (!hasTools()) throw Error('Appium is not installed. Run "uxmate setup-ios" to see how to add it');
   const runtimes = JSON.parse(sim('list', '-j', 'runtimes'))
     .runtimes.filter((r) => r.isAvailable && r.identifier.includes('.iOS-'))
     .sort((a, b) => b.version.localeCompare(a.version, 'en', { numeric: true }));

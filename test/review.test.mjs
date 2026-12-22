@@ -2,7 +2,7 @@ import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { startReview, submit, workflowHash, buildMap } from '../skills/uxmate/scripts/lib/review.mjs';
+import { startReview, submit, workflowHash, buildMap, fixRequest } from '../skills/uxmate/scripts/lib/review.mjs';
 import { launchBrowser } from '../skills/uxmate/scripts/lib/drivers/web.mjs';
 import { readState, writeState } from '../skills/uxmate/scripts/lib/state.mjs';
 import { flow, step, proposal, projectWith } from './helpers.mjs';
@@ -561,4 +561,15 @@ test('a fix request carries the workflow comment and, for a phone-only problem, 
   assert.match(first, /shots\/x\/one\.png/);
   assert.match(second, /shots\/x\/two\.png/);
   assert.doesNotMatch(third, /screenshot/);
+});
+
+test('a fix request for an iPhone workflow says how to check it on a new build', () => {
+  const friction = [{ problem: 'Edit is lost', why: 'The old title is back', severity: 'high' }];
+  const steps = [step('open', [['saved', 'Next']], { url: 'screen://a/b' }), step('saved', [], { friction })];
+  const text = fixRequest('Tidy', flow('edit', { steps }), steps[1], friction[0]);
+  assert.match(text, /Rebuild the simulator app/);
+  assert.match(text, /uxmate confirm-backend/);
+  assert.match(text, /uxmate walk edit --approve-actions/);
+  const web = [step('open', [], { url: 'http://localhost/', friction })];
+  assert.doesNotMatch(fixRequest('Shop', flow('edit', { steps: web }), web[0], friction[0]), /approve-actions|simulator/);
 });
