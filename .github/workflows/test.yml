@@ -35,7 +35,7 @@ jobs:
           HEAD: ${{ github.event.pull_request.head.sha }}
         run: |
           if [ "$EVENT" = pull_request ]; then
-            changed=$(git diff --name-only "$BASE...$HEAD")
+            changed=$(git diff --name-only --no-renames "$BASE...$HEAD") # a rename lists both its old and new path
             full=$(.github/scripts/needs-full-tests.sh <<<"$changed")
           else
             full=true
