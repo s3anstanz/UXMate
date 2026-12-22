@@ -224,6 +224,13 @@ test('the list has the problems of both sizes, and a verdict says which size it 
   assert.equal((await sent).postDataJSON().decisions.w.on, 'phone');
 });
 
+test('a board recorded only on phones opens at phone size', async t => {
+  const flows = twoSizes(); for (const w of flows) for (const s of w.steps) delete s.screenshot;
+  const { page, errors } = await open(t, flows, { width: 1040, height: 941, map: false });
+  assert.equal(await page.locator('html').getAttribute('data-device'), 'phone');
+  assert.deepEqual(errors, []);
+});
+
 test('with no phone pictures there is no switch, and no comment is hidden', async t => {
   const [w] = twoSizes(); w.steps.forEach(s => { delete s.phone; });
   const { page } = await open(t, [w], { width: 1040, height: 941, map: false });

@@ -4,6 +4,8 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { openWeb } from './drivers/web.mjs';
 import { loadMemory } from './memory.mjs';
+import { hasLoginSteps } from './safety.mjs';
+import { confirmSignIn, forgetSession, setSignInUrl, signInStatus, startSignIn } from './session.mjs';
 import { boardData, serveBoard } from './review.mjs';
 import { hasState, readState, stateDir, workflowHash, writeState } from './state.mjs';
 import { underway } from './underway.mjs';
@@ -16,7 +18,7 @@ const plural = (n, one) => `${n} ${n === 1 ? one : `${one}s`}`;
 const changedAt = path => { try { return statSync(path).mtimeMs; } catch { return 0; } };
 const jsonIn = folder => { try { return readdirSync(folder).filter(f => f.endsWith('.json')); } catch { return []; } };
 const saveLive = (dir, live) => { writeState(dir, 'live', live); chmodSync(join(stateDir(dir), 'live.json'), 0o600); }; // it holds the page's token
-const firstShot = dir => join(stateDir(dir), 'live-first.png');
+export const firstShot = dir => join(stateDir(dir), 'live-first.png');
 
 // --- where the audit is ----------------------------------------------------
 
@@ -26,7 +28,8 @@ export async function beginAudit(dir) {
   // Running init again partway through does not start over while the page is up.
   if (live.run === run && await serving(dir)) return;
   rmSync(firstShot(dir), { force: true });
-  saveLive(dir, { ...live, since: Date.now(), run });
+  await forgetSession(dir); // a sign-in lasts for one audit
+  saveLive(dir, { ...live, since: Date.now(), run, skipSignIn: false });
 }
 
 /** When this audit began: at the last "uxmate init", or when the previous run was saved. */
@@ -131,6 +134,12 @@ export async function takeOver(dir) {
   return r && { port: r.port, token: r.token, watching: r.watching };
 }
 
+/** Has the live page show its sign-in card, whatever it had settled on. */
+export const showSignIn = dir => ask(dir, 'ask', 'POST');
+
+/** What the agent tells the person, so they look at the one place that signs them in. */
+export const askOnPage = url => `Tell the person now, in chat: "Please sign in to your app here: ${url}"`;
+
 /** Starts the live server in its own process, at the address it had before if there was one. */
 export async function startLive(dir) {
   const up = await serving(dir);
@@ -153,12 +162,28 @@ export async function wasSeen(dir, ms = 10000) {
   return false;
 }
 
-/** Takes one picture of the app as it opens, so the page has something real to show from the start. */
+/**
+ * Takes one picture of the app as it opens, so the page has something real to show from the start.
+ * Resolves to whether the app wants the person to sign in.
+ */
 async function photographFirst(dir) {
-  const config = readState(dir, 'config');
-  if (config.platform === 'ios' || existsSync(firstShot(dir))) return;
-  const app = await openWeb(dir, config);
-  try { await app.start(); await app.screenshot(firstShot(dir)); } finally { await app.close(); }
+  const config = readState(dir, 'config'), app = await openWeb(dir, config);
+  try { await app.start(); await app.screenshot(firstShot(dir)); } catch { /* it may be down, or send people elsewhere to sign in */ } finally { await app.close(); }
+  return app.asksToSignIn() && !hasLoginSteps(config);
+}
+
+/**
+ * Holds a command back while the person signs in. It gives up before most agents would end the command, and says
+ * what to do.
+ */
+export async function awaitSignIn(dir, say, ms = 90000) {
+  let said = false;
+  for (const end = Date.now() + ms; ; await sleep(500)) {
+    const page = await serving(dir), live = page?.live, state = (await signInStatus(dir))?.state === 'open' ? 'open' : live?.signIn?.state;
+    if (!['checking', 'needed', 'open'].includes(state)) return;
+    if (state !== 'checking' && !said) { said = true; say('Waiting for the person to sign in...'); }
+    if (Date.now() > end) throw new Error(state === 'open' ? 'The person has not signed in yet. Remind them of the Chrome window that is open for it. Do other work meanwhile, then run this again.' : `The person has not signed in yet. Ask them to press "Sign in with Chrome" on the live page: ${address(page)}. Do other work meanwhile, then run this again.`);
+  }
 }
 
 /** Runs inside the background process until the audit is over, a review takes the address, or nobody needs it. */
@@ -166,31 +191,59 @@ export async function serveLive(dir, { idle = 30 * MINUTE, after = 10 * MINUTE }
   const saved = { since: 0, run: loadMemory(dir).run, ...(hasState(dir, 'live') ? readState(dir, 'live') : {}) };
   // Read every time, because a new audit can start while the page is still up.
   const startedRun = () => { try { return readState(dir, 'live').run; } catch { return saved.run; } };
-  let asked = 0, last = null, running, handed = false, close;
+  let asked = 0, last = null, running, handed = false, close, needs, signIn = null, skipped = saved.skipSignIn ?? false, requested = false;
+  const skip = on => { skipped = on; requested = !on; saveLive(dir, { ...readState(dir, 'live'), skipSignIn: on }); };
+  /** Whether the person should sign in, asked again on every beat because a window may be open. */
+  const lookAtSignIn = async () => {
+    const config = readState(dir, 'config'), { signInUrl, baseUrl } = config;
+    if (config.platform === 'ios') return;
+    const held = await signInStatus(dir);
+    const state = held && held.state !== 'idle' ? held.state : requested ? 'needed' : needs === undefined ? 'checking' : !needs && !held?.problem && !(signInUrl && !hasLoginSteps(config)) ? 'none' : skipped ? 'skipped' : 'needed';
+    signIn = { state, checking: held?.checking, problem: held?.problem ?? '', id: held?.id, url: signInUrl ?? baseUrl };
+  };
   const ended = new Promise(r => { close = r; });
   const now = () => {
     // An agent may be halfway through writing a file. Keep the last good answer until it is whole.
     try { const { running: r = { crawl: null, walks: [] }, ...at } = progress(dir, startedRun()); running = r; last = { ...at, version: versionOf(dir, at.stage, r), changed: lastChange(dir) }; } catch (e) { if (!last) throw e; }
-    return { ...last, quiet: Math.max(0, Date.now() - last.changed), first: existsSync(firstShot(dir)) };
+    return { ...last, quiet: Math.max(0, Date.now() - last.changed), first: changedAt(firstShot(dir)), signIn };
   };
   let good = null;
   const server = await serveBoard(dir, {
     port: saved.port, token: saved.token,
     data: () => { try { const live = now(); good = { ...boardData(dir, live, running), live, follow: true }; } catch (e) { if (!good) throw e; } return good; },
     routes: {
-      'GET /live': () => { const watching = Date.now() - asked < 5000; return { live: now(), watching }; },
-      'GET /pulse': () => { asked = Date.now(); return { live: now() }; },
+      'GET /live': async () => { await lookAtSignIn(); const watching = Date.now() - asked < 5000; return { live: now(), watching }; },
+      'GET /pulse': async () => { asked = Date.now(); await lookAtSignIn(); return { live: now() }; },
       'POST /handover': () => { handed = true; setImmediate(close); return { watching: Date.now() - asked < 90000 }; },
+      'POST /signin': async (req, send) => {
+        let raw = '';
+        for await (const chunk of req) { raw += chunk; if (raw.length > 5000) return send(413, 'Too much data'); }
+        try { if (raw) setSignInUrl(dir, JSON.parse(raw).url); } catch (e) { return send(400, e.message); }
+        skip(false); await startSignIn(dir); return {};
+      },
+      // The agent needs the person signed in, even if the first page is public or they skipped it before.
+      'POST /ask': () => { skip(false); return {}; },
+      'POST /signedin': async () => { await confirmSignIn(dir); return {}; },
+      'POST /skip': () => { skip(true); return {}; },
       'GET /first': () => existsSync(firstShot(dir)) ? readFileSync(firstShot(dir)) : null,
       'GET /report': () => { for (const f of [join('runs', String(startedRun()), 'report.html'), 'report.html']) if (existsSync(join(stateDir(dir), f))) return readFileSync(join(stateDir(dir), f), 'utf8'); return null; },
     },
   });
-  saveLive(dir, { since: saved.since, run: saved.run, port: server.port, token: server.token });
+  saveLive(dir, { since: saved.since, run: saved.run, skipSignIn: skipped, port: server.port, token: server.token });
   const started = Date.now();
-  let pictured;
-  const look = () => {
+  let pictured, since = saved.since;
+  const look = async () => {
     if (!existsSync(stateDir(dir))) return close();
-    let state; try { state = now(); if (readState(dir, 'live').since !== pictured) { pictured = readState(dir, 'live').since; photographFirst(dir).catch(() => {}); } } catch { return; }
+    let state; try {
+      await lookAtSignIn(); state = now();
+      // Look at the app again for a new audit, and once the person was signed out.
+      const live = readState(dir, 'live'), of = [live.since, signIn?.id].join();
+      if (signIn && of !== pictured) { pictured = of; if (signIn.id || live.since !== since) requested = false; since = live.since; needs = signIn.id ? false : undefined; skipped = live.skipSignIn ?? false;
+        // Signing in took its own picture. Another browser here could use up a token the crawl is about to need.
+        if (!signIn.id) photographFirst(dir).then(n => { needs = n; }, () => { needs = false; });
+      }
+    } catch { return; }
+    if (state.report) forgetSession(dir);
     const unseen = Date.now() - Math.max(asked, started);
     if (state.report ? unseen > after || state.quiet > 4 * idle : unseen > idle && state.quiet > idle) close();
   };

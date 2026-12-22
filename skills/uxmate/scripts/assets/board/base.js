@@ -62,7 +62,9 @@ const readSizes = () => {
 const tookAny = (s, id) => s.phone?.device === id || !!s.otherPhones?.[id];
 readSizes();
 let device = 'desktop', model = PHONES[0]?.id;
-try { if (hasPhone && localStorage.getItem('uxmate-device') === 'phone') device = 'phone'; const m = localStorage.getItem('uxmate-phone'); if (PHONES.some(p => p.id === m)) model = m; } catch {}
+// With no desktop pictures of any workflow, the desktop view would be blank.
+const phoneOnly = () => B.workflows.some(w => w.steps.some(s => s.phone?.screenshot)) && !B.workflows.some(w => w.steps.some(s => s.screenshot));
+try { if (phoneOnly()) device = 'phone'; if (hasPhone && localStorage.getItem('uxmate-device') === 'phone') device = 'phone'; const m = localStorage.getItem('uxmate-phone'); if (PHONES.some(p => p.id === m)) model = m; } catch {}
 root.dataset.device = device;
 const phoneNow = () => PHONES.find(p => p.id === model) ?? B.phone;
 /** What one phone recorded for a step or page. "phone" names the phone that took it; older runs did not, so theirs was the main phone. */

@@ -7,6 +7,36 @@ export function isAllowed(url, config) {
   return [...LOCAL, ...(config.allowedHosts ?? [])].some(h => h === u.hostname || h === u.host);
 }
 
+/** Whether an address is inside a part of the app the person said to leave alone, such as "/admin". */
+export function isOffLimits(url, config) {
+  const inside = (path, area) => path === area || path.startsWith(`${area}/`);
+  try {
+    const u = new URL(url), hash = u.hash.replace(/^#!?/, '').split('?')[0];
+    return (config.offLimits ?? []).some(a => { const area = a.replace(/\/+$/, ''); return inside(decodeURIComponentSafe(u.pathname), area) || inside(decodeURIComponentSafe(hash), area); });
+  } catch { return false; }
+}
+
+const SIGN_IN = /(^|[/#])(log-?in|sign-?in|sso)(\/|$)/i;
+const pageOf = u => u.origin + u.pathname.replace(/\/+$/, '') + (/^#!?\//.test(u.hash) ? u.hash.split('?')[0] : '');
+/** True for the address the person said they sign in at, unless it is the app's own first page. */
+export const isNamedSignIn = (url, { signInUrl, baseUrl } = {}) => {
+  try { const at = pageOf(new URL(url, baseUrl)); return Boolean(signInUrl) && at === pageOf(new URL(signInUrl)) && at !== pageOf(new URL(baseUrl)); } catch { return false; }
+};
+/** True for an address that looks like a sign-in page, or is the one the person named. */
+export const isSignInAddress = (url, config = {}) => {
+  try {
+    const u = new URL(url);
+    return SIGN_IN.test(u.pathname) || SIGN_IN.test(u.hash.split('?')[0]) || isNamedSignIn(url, config);
+  } catch { return false; }
+};
+
+/** Whether the page on screen is a sign-in page: another site, a sign-in address, or a password field. */
+export async function asksToSignIn(page, config) {
+  if (!isAllowed(page.url(), config) || isSignInAddress(page.url(), config)) return true;
+  for (const el of await page.locator('input[type=password]').all()) if (await el.isVisible()) return true;
+  return false;
+}
+
 const RISKY = /\b(log ?out|sign ?out|delete|remove|destroy|erase|unsubscribe|deactivate|purchase|buy|pay|place order|revoke|cancel \w+|reset (all|data|everything))\b/i;
 const words = s => s.replace(/[-_/.?&=]+/g, ' ').trim();
 
@@ -19,6 +49,9 @@ export function isRiskyLink(url, text = '') {
   return isRiskyName(decodeURIComponentSafe(path)) || /\/cancel(\/|$|\?)/i.test(path) || isRiskyName(text);
 }
 function decodeURIComponentSafe(s) { try { return decodeURIComponent(s); } catch { return s; } }
+
+/** Whether config.json has sign-in steps that can run here, with every secret they need set. */
+export const hasLoginSteps = config => Boolean(config.login?.length) && config.login.every(a => { try { resolveValue(a.value); return true; } catch { return false; } });
 
 /** "$NAME" means: read it from the environment, so secrets stay out of state files. */
 export function resolveValue(value = '') {

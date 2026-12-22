@@ -1,9 +1,9 @@
 import { randomBytes } from 'node:crypto';
 import { existsSync, mkdirSync, readdirSync, rmSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { openWeb, PHONE, phonesFor } from './drivers/web.mjs';
+import { DESKTOP, openWeb, PHONE, phonesFor } from './drivers/web.mjs';
 import { readState, stateDir, writeState } from './state.mjs';
-import { isRiskyLink, isRiskyName } from './safety.mjs';
+import { isNamedSignIn, isRiskyLink, isRiskyName } from './safety.mjs';
 import { reporter } from './underway.mjs';
 
 /** Routes from a first step to each ending, so every step and branch is covered once. */
@@ -25,7 +25,7 @@ export function pathsThrough(steps) {
 
 /** Where something is, from 0 to 1. On a phone, the visible part of something that runs off the edge counts. */
 async function boxOf(driver, tree, at, { width, height }, phone) {
-  const frame = driver.settle ? await driver.where(at) : tree.find(c => c.name === at.name && (!at.role || c.role === at.role))?.frame ?? await driver.where?.(at);
+  const frame = driver.settle ? await driver.where(at) : (tree.find(c => !c.covered && c.name === at.name && (!at.role || c.role === at.role)) ?? tree.find(c => c.name === at.name && (!at.role || c.role === at.role)))?.frame ?? await driver.where?.(at);
   if (!frame) return undefined;
   let [x, y, w, h] = frame;
   if (phone) {
@@ -102,7 +102,7 @@ async function cleanUp(driver, cleanup, config, tag) {
  * `options.open` supplies the driver; `options.viewport` sets the window size; `options.phone` uses a phone-size one.
  * `options.onStep` gets each result as soon as its step ends.
  */
-export async function walkSteps(dir, config, steps, shotFolder, { open, approveActions = false, skipLogin = false, phone = false, viewport = phone ? PHONE : { width: 1024, height: 700 }, cleanup = [], tag, notes = {}, onStep } = {}) {
+export async function walkSteps(dir, config, steps, shotFolder, { open, approveActions = false, skipLogin = false, phone = false, viewport = phone ? PHONE : DESKTOP, cleanup = [], tag, notes = {}, onStep } = {}) {
   const ios = config.platform === 'ios';
   open ??= ios ? (await import('./drivers/ios.mjs')).openIos : openWeb;
   if (ios) phone = false;
@@ -111,15 +111,20 @@ export async function walkSteps(dir, config, steps, shotFolder, { open, approveA
   const paths = pathsThrough(steps);
   notes.tags = []; notes.cleanup = [];
   for (const [n, path] of paths.entries()) {
-    const driver = await open(dir, config, { viewport, phone, approveActions });
+    // A workflow about signing in starts signed out.
+    const aboutSignIn = path.some(s => s.action?.url && (/login|sign-?in|^\/sso\b/i.test(s.action.url) || isNamedSignIn(s.action.url, config)));
+    const driver = await open(dir, config, { viewport, phone, approveActions, signedOut: aboutSignIn });
     const pathTag = paths.length > 1 ? `${tag}${n + 1}` : tag;
     const tagged = a => withTag(a, pathTag);
     if (usesTag(path.flatMap(s => [s.action, ...(s.phoneFirst ?? [])].filter(Boolean)))) notes.tags.push(pathTag);
     let current, made = false;
     try {
       if (ios) await driver.start();
-      const signIn = ios ? !skipLogin : !path.some(s => /login|sign-?in/i.test(s.action?.url ?? ''));
-      if (signIn) for (const a of config.login ?? []) await driver.act(a);
+      const signIn = ios ? !skipLogin : !aboutSignIn && !driver.signedIn;
+      if (signIn && config.login?.length) {
+        if (!ios) await driver.start(); // login may begin by waiting for something on the first page, as it does when exploring
+        for (const a of config.login) await driver.act(a);
+      }
       if (!ios && !['goto', 'launch'].includes(path[0].action?.type)) await driver.start();
       for (current of path) {
         driver.logs();

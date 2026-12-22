@@ -2,7 +2,7 @@ import { mkdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { openWeb, phonesFor } from './drivers/web.mjs';
 import { hasState, readState, stateDir, writeState } from './state.mjs';
-import { isAllowed, isRiskyLink } from './safety.mjs';
+import { isAllowed, isOffLimits, isRiskyLink } from './safety.mjs';
 import { reporter } from './underway.mjs';
 
 const ID_PART = /^(\d+|[0-9a-f]{8}-[0-9a-f-]{27}|[0-9a-f]{16,}|\d{4}-\d{2}-\d{2})$/i;
@@ -23,6 +23,9 @@ export function normalise(url, base) {
   return u.href;
 }
 
+/** An address on another site can hold a key in its query, such as a payment link, so only its path is kept. */
+const shareable = (url, config) => { const u = new URL(url); if (isAllowed(url, config)) return url; u.search = u.hash = ''; return u.href; };
+
 /** Pages without the parts the board never shows, because a report is written again for every screen. */
 export const brief = pages => pages.map(p => ({ ...p, controls: [] }));
 
@@ -34,7 +37,7 @@ async function photographOnPhone(dir, config, pages, device, main, onPage) {
   mkdirSync(folder, { recursive: true });
   try {
     await driver.start();
-    for (const action of config.login ?? []) await driver.act(action);
+    if (!driver.signedIn) for (const action of config.login ?? []) await driver.act(action);
     for (const [n, p] of pages.entries()) {
       onPage(n);
       const file = p.screenshot.split('/').at(-1);
@@ -61,7 +64,7 @@ async function exploreWeb(dir, config, { seeds = [] }, report) {
   const shots = join(stateDir(dir), 'shots', 'pages');
   const pages = [], skipped = [], seen = new Set(), perShape = new Map();
   let limitHit = false;
-  const skip = (url, reason) => skipped.push({ url, reason });
+  const skip = (url, reason) => skipped.push({ url: shareable(url, config), reason });
   const queue = [];
   const offer = (href, text = '', forced = false) => {
     let url;
@@ -69,6 +72,7 @@ async function exploreWeb(dir, config, { seeds = [] }, report) {
     if (!/^https?:/.test(url) || seen.has(url)) return;
     seen.add(url);
     if (!isAllowed(url, config)) return skip(url, `${new URL(url).host} is not an allowed host`);
+    if (isOffLimits(url, config)) return skip(url, 'Off limits: the person asked to leave it alone');
     if (isRiskyLink(url, text)) return skip(url, 'Risky link: it could sign out, delete, or buy something');
     const shape = shapeOf(url), n = perShape.get(shape) ?? 0;
     if (!forced && n >= config.maxPerRoute) { limitHit = true; return skip(url, `Limit: already opened ${n} pages like this one`); }
@@ -78,7 +82,7 @@ async function exploreWeb(dir, config, { seeds = [] }, report) {
 
   try {
     await driver.start();
-    for (const action of config.login ?? []) await driver.act(action);
+    if (!driver.signedIn) for (const action of config.login ?? []) await driver.act(action);
     rmSync(shots, { recursive: true, force: true });
     mkdirSync(shots, { recursive: true });
     offer(config.baseUrl, '', true);
@@ -98,7 +102,7 @@ async function exploreWeb(dir, config, { seeds = [] }, report) {
       await driver.screenshot(join(stateDir(dir), screenshot));
       const tree = await driver.tree();
       const links = tree.filter(c => c.href).map(c => ({ url: normalise(c.href, config.baseUrl), text: c.name }));
-      pages.push({ url: landed, title: await driver.title(), screenshot, controls: tree.map(({ role, name }) => ({ role, name })), links, ...driver.logs() });
+      pages.push({ url: landed, title: await driver.title(), screenshot, controls: tree.map(({ role, name }) => ({ role, name })), links: links.map(l => ({ ...l, url: shareable(l.url, config) })), ...driver.logs() });
       for (const l of links) offer(l.url, l.text);
       report.save({ pages: brief(pages) });
     }

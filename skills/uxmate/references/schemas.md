@@ -14,7 +14,15 @@ Everything is in `.uxmate/`. Run `uxmate validate <name>` after writing a file. 
     { "type": "click", "role": "button", "name": "Sign in" } ] }
 ```
 
-`login` is optional and runs before exploring and before each walk. Write secrets as `$NAME`: the person sets `UXMATE_EMAIL` and `UXMATE_PASSWORD` in the terminal that runs `uxmate`, for a test account, and they are never saved. `allowCleanup` is optional: `true` lets a workflow's `cleanup` delete the records that walk created, and nothing else. Add `"phone": false` when the app is not meant for phones. Otherwise every page and step is recorded on a desktop and in phone-size windows: by default `"phones": ["iphone-18-pro", "iphone-18-pro-max", "iphone-se"]`. The first is the main phone, whose pictures researchers judge; the board can switch to any of them. Other choices are `iphone-air` and `iphone-17e`. Name fewer phones to make walks faster.
+`signInUrl` is where Chrome opens for the person to sign in. `uxmate init --sign-in` and `uxmate login --url` set it. Leave `login` out when a person can sign in. It is for runs with nobody at the computer: steps that sign in to a test account before exploring and before each walk. They are skipped when the person has signed in. Write secrets as `$NAME`, read from environment variables and never saved. If the sign-in page is on another host, that host must be in `allowedHosts`. `allowCleanup` is optional: `true` lets a workflow's `cleanup` delete the records that walk created, and nothing else. Add `"phone": false` when the app is not meant for phones. Otherwise every page and step is recorded on a desktop and in phone-size windows: by default `"phones": ["iphone-18-pro", "iphone-18-pro-max", "iphone-se"]`. The first is the main phone, whose pictures researchers judge; the board can switch to any of them. Other choices are `iphone-air` and `iphone-17e`. Name fewer phones to make walks faster.
+
+`offLimits` lists paths to leave alone, such as `["/admin"]`. Crawls and walks refuse them and everything under them. It covers pages, not requests an allowed page makes. `setup` holds what was settled before the audit began, and `uxmate init` clears it:
+
+```json
+"setup": { "focus": "Reports and forms", "limits": "Do not email anyone", "assumed": ["Tested on localhost:3000, because no address was given."] }
+```
+
+`assumed` is for points nobody was asked about. The report lists them.
 
 ## inventory.json
 
