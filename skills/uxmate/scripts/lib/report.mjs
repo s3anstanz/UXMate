@@ -82,7 +82,9 @@ export function report(dir, { issueIds } = {}) {
     : firstRound ? `First round only: ${new Set(assignments.map(a => a.workflowId)).size} of ${workflows.length} workflows were picked for testing. Run "uxmate review" to judge them and test more.` : '';
   const md = ['# UXMate report', '', `${bugs.length} ${memory.run > 1 ? 'new' : 'confirmed'} bugs, ${known.length ? `${known.length} still there, ` : ''}${fixed.length ? `${fixed.length} fixed, ` : ''}${ux.length} UX findings, ${unconfirmed.length} unconfirmed, ${untested.length} checks not completed.`, ''];
   if (scope) md[2] = `${scope} ${md[2]}`;
+  const assumed = hasState(dir, 'config') ? readState(dir, 'config').setup?.assumed ?? [] : [];
   const lists = [
+    ['Assumed without asking', assumed],
     ['Improvements you accepted', improvements.flatMap(i => [`${i.title}: ${STATUS[i.status]}`, ...(i.checked ?? []).map(c => `${c.passed ? 'Yes' : 'No'}: ${c.text}. ${c.evidence}`)])],
     ['Fixed since the last run', fixed.map(i => `${i.title}: ${recheck(i).notes}`)], ['Seen but ignored', ignored.map(i => `${i.title}: ${i.reason}`)],
   ].filter(([, items]) => items.length);

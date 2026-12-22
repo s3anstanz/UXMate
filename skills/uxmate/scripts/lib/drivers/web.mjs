@@ -1,7 +1,7 @@
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { asksToSignIn, isAllowed, isSignInAddress, resolveValue } from '../safety.mjs';
+import { asksToSignIn, isAllowed, isOffLimits, isSignInAddress, resolveValue } from '../safety.mjs';
 import { expireSession, readSession, renewSession } from '../session.mjs';
 
 const SCRIPTS = fileURLToPath(new URL('../..', import.meta.url)).replace(/[\\/]$/, '');
@@ -94,7 +94,8 @@ export async function openWeb(dir, config, { phone = false, signedOut = false, v
   if (!isAllowed(config.baseUrl, config)) throw new Error(`${config.baseUrl} is not an allowed host. Add a test host to allowedHosts in .uxmate/config.json`);
   const session = signedOut ? null : await readSession(dir, config);
   // The app may pass through its sign-in site on the way in, as it did when the person signed in.
-  const mayOpen = url => isAllowed(url, config) || Boolean(session?.through.includes(new URL(url).host));
+  const mayOpen = url => !isOffLimits(url, config) && (isAllowed(url, config) || Boolean(session?.through.includes(new URL(url).host)));
+  const offLimits = url => new Error(`${url} is off limits: the person asked to leave it alone`);
   const browser = await launchBrowser(dir);
   const context = await browser.newContext({ viewport: { width: viewport.width, height: viewport.height }, serviceWorkers: 'block', ...(session ? { storageState: session.state } : {}), ...(phone ? { isMobile: true, hasTouch: true, deviceScaleFactor: 2 } : {}) });
   const refused = [];
@@ -181,10 +182,12 @@ export async function openWeb(dir, config, { phone = false, signedOut = false, v
   const goto = async url => {
     const target = new URL(url, config.baseUrl).href;
     if (!isAllowed(target, config)) throw new Error(`${target} is not an allowed host`);
+    if (isOffLimits(target, config)) throw offLimits(target);
     const before = refused.length;
     try { await openPage(target); }
     catch (e) {
       if (refused.length > before) {
+        if (isOffLimits(refused.at(-1), config)) throw offLimits(refused.at(-1));
         if (session) throw await wall(target);
         throw new Error(`${refused.at(-1)} is not an allowed host. If it is the app's sign-in page, run "uxmate login" and ask the person to sign in`);
       }
@@ -192,10 +195,13 @@ export async function openWeb(dir, config, { phone = false, signedOut = false, v
       throw new Error(`${target} did not load: ${e.message.split('\n')[0]}`);
     }
     await settle();
+    // A page can move itself to another address without loading it, so ask the page where it ended up.
+    // A move between hash routes can take a moment to reach page.url().
+    const landed = await page.evaluate(() => location.href).catch(() => page.url());
+    if (isOffLimits(landed, config)) throw offLimits(landed);
     if (session && await asksToSignIn(page, config)) {
       // Being sent to a sign-in page is a wall. A password field on the page that was asked for is one only if the sign-in ended.
-      // Ask the page where it is: a move between hash routes can take a moment to reach page.url().
-      if (route(await page.evaluate(() => location.href).catch(() => page.url())) !== route(target)) throw await wall(target);
+      if (route(landed) !== route(target)) throw await wall(target);
       if (await lapsed()) throw askedAgain();
     }
     if (strayed()) throw await wall(target);
@@ -242,7 +248,7 @@ export async function openWeb(dir, config, { phone = false, signedOut = false, v
     async start() {
       const before = refused.length;
       try { await goto(config.baseUrl); walled = await asksToSignIn(page, config); if (session && walled) throw askedAgain(); }
-      catch (e) { walled ||= Boolean(e.walled) || refused.length > before; expired = Boolean(session) && walled; throw e; }
+      catch (e) { walled ||= Boolean(e.walled) || refused.length > before && !isOffLimits(refused.at(-1), config); expired = Boolean(session) && walled; throw e; }
     },
     goto,
     /** Performs one action. Returns how long the app took in ms, and where the control was (0 to 1). */
@@ -270,6 +276,9 @@ export async function openWeb(dir, config, { phone = false, signedOut = false, v
       await page.waitForLoadState('load').catch(() => {});
       await settle();
       const ms = Math.max(1, Date.now() - began - waited), elsewhere = refused[before];
+      // An app that changes pages without loading them only shows its new address afterwards.
+      const barred = [...refused.slice(before), page.url()].find(u => isOffLimits(u, config));
+      if (barred) throw offLimits(barred);
       if (elsewhere) { if (session && await lapsed()) throw askedAgain(); throw new Error(`${elsewhere} is not an allowed host`); }
       if (strayed()) throw await wall(page.url());
       // A page to change a password looks like a sign-in page too, so check that the sign-in still works.

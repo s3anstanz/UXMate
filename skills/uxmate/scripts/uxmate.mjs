@@ -82,7 +82,8 @@ const commands = {
       return;
     }
     const url = new URL(need(opt.url, '--url'));
-    const { gitignore } = initProject(dir, { platform: 'web', baseUrl: url.href.replace(/\/$/, '') });
+    // What was agreed for the last audit does not carry over to this one.
+    const { gitignore } = initProject(dir, { platform: 'web', baseUrl: url.href.replace(/\/$/, ''), setup: undefined });
     if (opt['sign-in']) setSignInUrl(dir, opt['sign-in']);
     await beginAudit(dir);
     say('Ready. Settings are in .uxmate/config.json');

@@ -5,7 +5,7 @@ import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { readState, writeState } from '../skills/uxmate/scripts/lib/state.mjs';
 import { startSampleApp } from '../sample-app/server.mjs';
-import { flow, projectWith, proposal, tempDir } from './helpers.mjs';
+import { flow, projectWith, proposal, step, tempDir } from './helpers.mjs';
 
 const CLI = new URL('../skills/uxmate/scripts/uxmate.mjs', import.meta.url).pathname.replace(/%20/g, ' ');
 const run = (dir, ...args) => new Promise(r => execFile(process.execPath, [CLI, ...args], { cwd: dir }, (e, out, err) => r({ code: e?.code ?? 0, out, err })));
@@ -142,6 +142,19 @@ test('auto leads an agent to a full report without approvals, and records no ver
   assert.equal(readState(dir, 'memory').run, 2);
   has('workflows', { workflows: walked });
   assert.match((await auto()).out, /test these 10 assignments/);
+});
+
+test('auto accepts a phone-only recording, and the report lists what was assumed without asking', async () => {
+  const dir = projectWith([flow('a', { steps: [step('one', [], { phone: { device: 'iphone-18-pro', screenshot: 'shots/x/one.png' } })] })]);
+  writeState(dir, 'config', { ...readState(dir, 'config'), setup: { focus: 'Reports', limits: '', assumed: ['Phone only, because the app has no desktop layout'] } });
+  writeState(dir, 'inventory', { items: [] });
+  writeState(dir, 'exploration', { pages: [], skipped: [], limitHit: false, marks: [] });
+  assert.match((await run(dir, 'auto')).out, /test these 2 assignments/);
+  assert.equal((await run(dir, 'report')).code, 0);
+  for (const ext of ['md', 'html']) assert.match(readFileSync(join(dir, '.uxmate', `report.${ext}`), 'utf8'), /Assumed without asking[\s\S]*Phone only, because/);
+  // A new audit agrees its setup again, so old assumptions are never reported as its own.
+  await run(dir, 'init', '--url', 'http://localhost:3000');
+  assert.equal(readState(dir, 'config').setup, undefined);
 });
 
 test('auto is refused for iOS and never opens a recheck or changed workflows', async () => {

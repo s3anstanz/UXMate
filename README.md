@@ -89,7 +89,9 @@ The assistant runs UXMate's scripts in a terminal. Let it start a browser and op
 
 Everything it records goes in `.uxmate/` inside your project, so the next run, or a teammate, can pick up where the last one stopped. Setting up adds two lines to your `.gitignore`: `.uxmate/*` keeps screenshots and results out of git, and `!.uxmate/memory.json` shares past decisions and known issues with your team.
 
-If your app needs signing in, your assistant asks which address to test, such as localhost or staging, and where you sign in before it starts. The live page then has a **Sign in with Chrome** button. Press it and sign in the way you normally do, whether that is a password, a code, a magic link or single sign-on. The window closes by itself and the audit carries on. UXMate never sees your password and never saves the sign-in: it stays in memory and is gone when the audit ends. A test account is best, because walks create records in the account you use. Some providers, Google among them, may refuse to sign in inside an automated browser; use another way in if that happens.
+Before it starts, the assistant asks everything it needs in one message: which address to test, where you sign in, desktop or phone, the whole app or one area, and what is off limits. Its best guesses from your code are already filled in, so you can answer "looks good". Say any of it in your first request and it will not ask, for example `/uxmate audit the reports pages on localhost:3000, desktop only`.
+
+If your app needs signing in, the live page has a **Sign in with Chrome** button. Press it and sign in the way you normally do, whether that is a password, a code, a magic link or single sign-on. The window closes by itself and the audit carries on. UXMate never sees your password and never saves the sign-in: it stays in memory and is gone when the audit ends. A test account is best, because walks create records in the account you use. Some providers, Google among them, may refuse to sign in inside an automated browser; use another way in if that happens.
 
 For an agent running where nobody can sign in, set a test account's `UXMATE_EMAIL` and `UXMATE_PASSWORD` as environment variables there.
 
@@ -105,7 +107,7 @@ Add `auto` to go all the way to the report without stopping for approval. Use it
 | Codex | `$uxmate auto` |
 | A bot in Slack or another chat | "Run uxmate auto on this app and send me the report file." |
 
-Asking for `auto` gives permission to test. The agent maps the app, records the workflows, runs two checks on each of the five most important ones, and sends you one report file. If it needs you to sign in or install a browser, that happens once at the start.
+Asking for `auto` gives permission to test. The agent maps the app, records the workflows, runs two checks on each of the five most important ones, and sends you one report file. It does not ask the setup questions. It uses what your request says and safe defaults for the rest, and the report lists what it assumed. If it needs you to sign in or install a browser, that happens once at the start.
 
 The report always opens on the workflow board, with the findings beside it. Nothing is marked right or wrong for you: judge the workflows there, then use **Copy for chat** to send your review back to the agent. An agent working alone lists its bugs as unconfirmed, because a second agent has to reproduce them. This works for web apps only; iPhone apps still need your approval along the way.
 
@@ -135,6 +137,7 @@ Your own assistant does the thinking, so the quality and cost depend on the mode
 ## Safety
 
 - Only apps on your own computer are opened by default. You have to name any other test site.
+- Pages you say are off limits are never opened by its crawls and walks.
 - Risky actions such as Delete are refused unless you allow them.
 - Nothing is tested until you approve it on the board, or ask for `auto`. Approval is checked in code. If the workflows change after you approve, you are asked again.
 - It proposes improvements but never changes your app.
