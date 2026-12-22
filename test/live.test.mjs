@@ -392,11 +392,13 @@ test('only this machine, with the right token, can follow the audit', async t =>
 });
 
 test('the page closes itself when nobody needs it, or its project is gone', async () => {
-  for (const [options, then] of [[{ idle: 200 }, dir => age(dir, 5)], [{ idle: 200 }, dir => rmSync(join(dir, '.uxmate'), { recursive: true })]]) {
+  // Long enough that a slow machine sees the page before it closes. In the second case only the missing project can close it in time.
+  const cases = [[{ idle: 3000 }, dir => age(dir, 5)], [{ idle: 60000 }, dir => rmSync(join(dir, '.uxmate'), { recursive: true })]];
+  await Promise.all(cases.map(async ([options, then]) => {
     const dir = await project(), ended = serveLive(dir, options);
     await until(() => serving(dir)); then(dir);
-    await Promise.race([ended, sleep(8000).then(() => assert.fail('still running'))]);
-  }
+    await Promise.race([ended, sleep(20000).then(() => assert.fail('still running'))]);
+  }));
 });
 
 test('nothing on the live page covers or cuts off anything else, at any size', async t => {
