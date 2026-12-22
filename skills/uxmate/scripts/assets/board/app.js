@@ -3,8 +3,8 @@
 // --- places to be ------------------------------------------------------------
 let tour = 0, later = 0;
 function hush() { tour++; clearTimeout(later); later = 0; Object.assign(at, { walking: false, paused: false, hurt: null, pointer: null, ring: 1 }); closeRace(); }
-function settle(opts) { renderTop(); renderDock(); const p = enter(opts); tell(); return p; }
-function goHome() { hush(); Object.assign(at, { mode: 'home', wf: null, key: null }); return settle(); }
+function settle(opts) { following = onAction(); renderTop(); renderDock(); const p = enter(opts); tell(); return p; }
+function goHome() { if (B.live && !WF.length && pages.length) return goMap(); hush(); Object.assign(at, { mode: 'home', wf: null, key: null }); return settle(); }
 function goMap() { hush(); Object.assign(at, { mode: 'map', wf: null, key: null }); return settle(); }
 function goPage(k) { hush(); Object.assign(at, { mode: 'map', wf: null, key: k }); return settle(); }
 function goRoute(id, opts) { hush(); Object.assign(at, { mode: 'route', wf: id, key: null }); walked.add(id); return settle(opts); }

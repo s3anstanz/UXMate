@@ -121,8 +121,9 @@ and Apple's license are always left to the person, with the exact step to take.
 - **In the report** - `report.html` always opens on a copy of the board that needs no server, so a person who
   was not there for the run still sees every journey. Findings are a second view beside it. Answers leave it by "Copy for chat".
 - **Why** - who it is for, the evidence, and where the researchers disagreed.
-- **All screens** - a grid of every screen, where each was reached from, and what was
-  not reached.
+- **All screens** - a map of every screen, left to right. Each column is one more link away from the
+  first screen, and an arrow shows the first link that led to a screen, so shared menus do not fill
+  the map with lines. Screens that no link leads to, and what was not reached, are listed below it.
 
 Nothing may cover, cross, or cut off anything else at any window size. A test enforces this.
 
@@ -142,7 +143,9 @@ How it does that:
   `.uxmate/underway/`. Results are still saved once, at the end, so nothing else ever reads half an exploration
   or recording. If a crawl stops early, its screens stay on the page until the next one.
 - The page asks once a second whether anything changed, and takes in new data without reloading.
-  Screens that were already there keep their place.
+  Screens that were already there keep their place, and an arrow draws itself to each new one.
+- The view follows the newest screen, then the workflow being recorded. It stops when the person scrolls away
+  or opens something, and **Follow** starts it again.
 - It never looks blank or falsely busy. The app's first screen shows while the code is read, light passes over
   the screens during stages with no pictures of their own, and after ten quiet minutes the motion
   stops and the page says the agent may have stopped.

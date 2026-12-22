@@ -3,11 +3,32 @@
 /** New screens wait this long after a scroll, click or key, so the board never moves under someone's hand. */
 const SETTLE = 1200;
 const QUIET = 2 * 60000, STUCK = 10 * 60000;
-let lost = 0, taking = false, liveSig = '', lastInput = -1e9;
+let following = true, fresh = null, lost = 0, taking = false, liveSig = '', lastInput = -1e9;
 const stuck = () => !!B.live && !B.live.report && (lost > 15 || B.live.quiet > STUCK);
 /** Whether light passes over the screens: only while the agent is busy with something this page cannot see. */
 const sweeping = () => !!B.live && !still.matches && !stuck() && (B.live.stage === 2 || B.live.stage === 3);
 const minutes = ms => plural(Math.floor(ms / 60000), 'minute');
+
+// --- following along: the view stays on the newest thing until the person moves it ---
+/** The newest screen, or the workflow being recorded, while the agent is still adding to them. */
+const newest = () => !B.live || stuck() || B.live.report ? null : at.mode === 'map' && B.live.stage === 1 ? fresh ?? `map/${pages.at(-1)?.id}` : at.mode === 'home' && B.live.stage === 3 ? fresh : null;
+/** Whether this is the place where things are happening: screens at first, then the workflows. */
+const onAction = () => !!B.live && !at.key && at.mode === (WF.length ? 'home' : 'map');
+const tracking = () => following && onAction();
+/** The camera on the newest thing. The view then keeps to the edges of what there is. */
+function aim() {
+  const c = cards.get(newest()), place = at.mode === 'home' ? home : scene()?.at; if (!c || !place) return null;
+  const r = room(), b = at.mode === 'home' ? c.is.tray : { x: c.rx, y: c.ry, w: c.w, h: c.h }; if (!b) return null;
+  return { x: b.x + b.w / 2 - (r.x + r.w / 2 - W / 2) / place.s, y: b.y + b.h / 2 - (r.y + r.h / 2 - H / 2) / place.s };
+}
+/** After a scroll: moving away stops the following, and moving back to the newest thing starts it again. */
+function strayed(to) {
+  if (!onAction()) return;
+  const v = rest(here(), aim()), on = Math.hypot(v.x - to.x, v.y - to.y) * to.s < 40;
+  if (on !== following) { following = on; renderDock(); }
+}
+const canFollow = () => !B.live.report && !stuck() && !wantsSignIn() && !tracking();
+function followAgain() { following = true; WF.length ? goHome() : goMap(); }
 
 /** Puts new data on the board. Screens that were there keep their place and move from it. */
 async function take(data) {
@@ -26,13 +47,18 @@ async function take(data) {
   hush(); stop();
   if (B.live || at.done) { at.done = null; at.problem = ''; }
   // Workflows take over from screens when they first appear, and a review always starts from the whole board.
-  if (WF.length && !had.flows || had.live !== !!B.live || at.wf && !byId.has(at.wf)) Object.assign(at, { mode: 'home', wf: null, key: null });
+  if (had.live !== !!B.live) following = true;
+  if (WF.length && !had.flows && (following || !had.pages) || had.live !== !!B.live || at.wf && !byId.has(at.wf)) Object.assign(at, { mode: 'home', wf: null, key: null });
   if (!WF.length && at.mode === 'home' && pages.length) at.mode = 'map';
   if (at.mode === 'map' && !pages.length) at.mode = 'home';
   build();
   if (at.key && !cards.has(at.key)) { at.key = null; if (at.mode === 'step') at.mode = 'route'; }
   for (const is of islands) { const was = scenes.get(is.id); if (was) Object.assign(is, { on: was.on, show: was.show, near: was.near, ghost: was.ghost }); }
   for (const [k, c] of cards) { const was = place.get(k); if (was?.x !== undefined) Object.assign(c, { x: was.x, y: was.y, a: was.a, dim: was.dim }); }
+  const shot = c => c.node ? pageShot(c.node) : c.step?.screenshot, isNew = c => c.kind === 'page' ? !place.has(c.key) : c.kind === 'now' && shot(c) && (!place.has(c.key) || !shot(place.get(c.key)));
+  // The order screens were reached in, not the order they are laid out in.
+  fresh = (B.live?.stage === 1 ? pages.map(n => cards.get(`map/${n.id}`)) : [...cards.values()]).findLast(isNew)?.key ?? fresh;
+  if (B.live && had.pages && !still.matches) for (const c of island('map')?.web ?? []) if (!place.has(c.key)) c.tie = 0;
   liveSig = ''; waitingRoom(); signInCard(); renderTop(); renderDock();
   // The first screens fade in where they belong. After that the view stays where the person left it.
   const settled = enter({ ms: 700, keep: at.mode === had.mode });
@@ -139,7 +165,7 @@ function liveNow() {
     h('ol', { class: 'path', 'aria-label': 'Stages' }, stages.map((name, i) => h('li', { class: i < stage ? 'over' : i === stage ? 'here' : null, 'aria-current': i === stage ? 'step' : null }, name))));
 }
 const liveWhen = () => h('div', { class: 'side' }, h('p', { class: stuck() ? 'warn' : null }, lost > 15 ? 'The audit carries on. Ask your agent to run “uxmate live” to bring this page back.' : stuck() ? 'The agent may have stopped, so check on it. Everything so far is saved.' : B.live.report ? 'Everything is saved.' : B.live.quiet > QUIET ? `Last update ${minutes(B.live.quiet)} ago` : B.live.signIn?.state === 'done' ? 'You are signed in' : 'Updated just now'),
-  canSignIn() ? h('div', {}, h('button', { class: 'btn', onclick: () => { wanted = true; showLive(); } }, B.live.signIn.state === 'done' ? 'Switch account' : 'Sign in')) : null);
+  canSignIn() || canFollow() ? h('div', {}, canFollow() ? h('button', { class: 'btn', title: 'Keep the newest screens in view', onclick: followAgain }, 'Follow') : null, canSignIn() ? h('button', { class: 'btn', onclick: () => { wanted = true; showLive(); } }, B.live.signIn.state === 'done' ? 'Switch account' : 'Sign in') : null) : null);
 /** Draws the panel again only when its words change, so it never takes the focus away. */
 function showLive() {
   signInCard();

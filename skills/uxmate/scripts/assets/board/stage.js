@@ -65,10 +65,15 @@ function flowIsland(w) {
 }
 function pageIsland() {
   const is = { id: 'map', cards: [], groups: [], on: 0, ghost: 0, show: 0, near: 0, until: 0 }, title = new Map(pages.map(n => [n.id, pageTitle(n)]));
-  const order = [...pages].sort((a, b) => !!a.unlinked - !!b.unlinked || a.depth - b.depth);
-  const from = (n, i) => n.unlinked ? 'No link to it was found' : n.parent ? `From ${title.get(n.parent)}` : i ? '' : 'First screen';
-  is.cards = order.map((n, i) => ({ key: `map/${n.id}`, is, node: n, kind: 'page', ...shape(aspectOf(pageShot(n))), name: `${title.get(n.id)}${n.count > 1 ? ` (${n.count} alike)` : ''}`, sub: `${from(n, i)}${pageShot(n) ? '' : `${from(n, i) ? '. ' : ''}No ${device === 'phone' ? 'phone ' : ''}screenshot`}`, a: 0, dim: 0 }));
-  is.groups = [{ kind: 'page', cards: is.cards }];
+  // The first screen, then everything a link leads to. A screen nothing leads to, and that leads nowhere, goes in rows below.
+  const first = pages.find(n => !n.parent && !n.unlinked), leads = new Set(pages.map(n => n.parent)), alone = n => n !== first && !n.parent && !leads.has(n.id);
+  const order = [...pages].sort((a, b) => alone(a) - alone(b) || (b === first) - (a === first) || a.depth - b.depth);
+  const from = n => n === first ? 'First screen' : n.parent ? `From ${title.get(n.parent)}` : 'No link to it was found', none = n => pageShot(n) ? '' : `No ${device === 'phone' ? 'phone ' : ''}screenshot`;
+  is.cards = order.map(n => { const size = shape(aspectOf(pageShot(n))); return { key: `map/${n.id}`, is, node: n, kind: 'page', big: 1, size, ...size, name: `${title.get(n.id)}${n.count > 1 ? ` (${n.count} alike)` : ''}`, sub: none(n), told: [from(n), none(n)].filter(Boolean).join('. '), a: 0, dim: 0, tie: 1 }; });
+  is.web = is.cards.filter(c => !alone(c.node)); const index = new Map(is.web.map((c, i) => [c.node.id, i]));
+  for (const c of is.web) c.parent = index.get(c.node.parent) ?? null;
+  const loose = is.cards.filter(c => alone(c.node));
+  if (loose.length) is.groups.push({ kind: 'loose', cards: loose, title: `No link found: ${loose.length}` });
   if (gapsIn().length) {
     const gaps = gapsIn().map(u => ({ key: `gap/${u.id}`, is, kind: 'gap', name: u.name, sub: u.reason.replace(/^(Not checked yet):.*/, '$1'), w: 0, h: 0, a: 0, dim: 0 }));
     is.cards = [...is.cards, ...gaps]; is.groups.push({ kind: 'gap', cards: gaps, title: `Not reached: ${gaps.length}`, flat: true });
@@ -98,6 +103,7 @@ function layHome() {
   });
 }
 function arrange(is) {
+  if (is.web) return arrangeMap(is);
   const slim = narrow(), cell = is.cell ?? CELL, both = compares(is), cls = both ? 'foot brief' : 'foot';
   const groups = is.groups.filter(g => !is.w || (both ? g.kind !== 'side' : g.kind !== 'prop')), titled = g => g.head && (both || !['now', 'prop'].includes(g.kind));
   const p = Layout.story(groups.map(g => ({
@@ -119,6 +125,19 @@ function arrange(is) {
     const top = p.heads.find(hd => hd.g === gi), l = Math.min(...fs.map(f => f.x)), r = Math.max(...fs.map(f => f.x)) + p.k, b = Math.max(...fs.map(f => f.y + f.h + f.foot));
     is.at.panes.push({ x: x0 + (l - out) / s, y: y0 + (top.y - 10) / s, w: (r - l + out * 2) / s, h: (b - top.y + 10 + out) / s });
   });
+}
+/** The map: screens joined by the first link that led to each. */
+function arrangeMap(is) {
+  // The first screen is bigger than the rest, where there is space for that.
+  const slim = narrow(), cell = is.cell, lead = slim ? 1 : 1.8, first = is.web[0];
+  if (first && first.parent === null) Object.assign(first, { big: lead, w: first.size.w * lead, h: first.size.h * lead });
+  const p = Layout.web(is.web.map(c => ({ parent: c.parent, foot: w => tall(c.foot, w) })), is.groups.map(g => ({ n: g.cards.length, wide: true, flat: g.flat, head: w => tall(g.head, w) + (slim ? 8 : 12), foot: (i, w) => tall(g.cards[i].foot, w) })), room(),
+    { aspect: cell.w / cell.h, lead, gap: slim ? 20 : 32, gutter: slim ? 34 : 72, far: 190, row: slim ? 18 : 22, most: 560, least: slim ? 84 : 100, cozy: slim ? 104 : 124 });
+  const s = p.k / cell.w, { x: x0, y: y0 } = home.box;
+  const put = (c, f, w) => { c.live = true; c.rx = x0 + (f.x + w / 2) / s - c.w / 2; c.ry = y0 + (f.y + f.h) / s - c.h; };
+  is.at = { s, k: p.k, fits: p.fits, box: { x: x0, y: y0, w: p.w / s, h: p.h / s }, arrows: [], panes: [], heads: new Map(p.heads.map(hd => [is.groups[hd.g], { x: x0 + hd.x / s, y: y0 + hd.y / s, w: hd.w }])) };
+  is.web.forEach((c, i) => put(c, p.tree[i], p.tree[i].w));
+  is.groups.forEach((g, gi) => g.cards.forEach((c, i) => { if (g.flat) Object.assign(c, { w: cell.w, h: 0 }); put(c, p.frames[gi][i], p.k); }));
 }
 /** Sends every screen to its place: in its tray, or in the open scene. */
 function moveCards(is, ms) {
@@ -148,12 +167,12 @@ function stepView(c) {
   for (let i = 0; i < 4; i++) {
     // Under the screen, long comments scroll, so the screen itself stays worth looking at.
     if (full && slim) { most = Math.max(80, r.h - text - 14 - Math.min(c.h * r.w / c.w, r.h * .42)); nh = Math.min(full, most); under = nh + 14; }
-    s = Math.min((r.w - side) / c.w, Math.max(48, r.h - text - under) / c.h, 1); text = tall(c.foot, slim ? r.w : c.w * s, c.step ? 'foot big' : c.foot.className);
+    s = Math.min((r.w - side) / c.w, Math.max(48, r.h - text - under) / c.h, 1 / (c.big ?? 1)); text = tall(c.foot, slim ? r.w : c.w * s, c.step ? 'foot big' : c.foot.className);
   }
   const left = r.x + (r.w - c.w * s - side) / 2, top = r.y + Math.max(0, r.h - Math.max(c.h * s + text + under, slim ? 0 : nh)) / 2;
   return { s, x: c.rx + (W / 2 - left) / s, y: c.ry + (H / 2 - top) / s, text, most, nw };
 }
-function view(from) {
+function view(from = tracking() ? aim() : null) {
   const c = focus(); if (c) return stepView(c);
   return rest(at.mode === 'home' ? home : scene().at, from);
 }
@@ -176,16 +195,21 @@ function fly(to, ms = flightTime(to)) {
   if (calm() || path.S < .004) { Object.assign(cam, { s: to.s, x: to.x, y: to.y }); wake(); return Promise.resolve(true); }
   return new Promise(done => { flight = { path, t0: performance.now(), ms, done }; wake(); });
 }
-/** The camera that keeps the board scrolled as far as it was. At the top it stays at the top, whatever size things are now. */
+/** The camera that keeps the view where it is, although the board around it has changed. */
 function held() {
-  if (at.mode !== 'home') return cam;
-  const r = room(), stay = (v, start, win) => v + (start - win / 2) * (1 / cam.s - 1 / home.s);
-  return { x: stay(cam.x, r.x, W), y: stay(cam.y, r.y, H) };
+  if (at.mode === 'home') { // scrolled as far as it was, so at the top it stays at the top
+    const r = room(), stay = (v, start, win) => v + (start - win / 2) * (1 / cam.s - 1 / home.s);
+    return { x: stay(cam.x, r.x, W), y: stay(cam.y, r.y, H) };
+  }
+  // On the map, the screen in the middle of the view stays there.
+  const is = scene(); if (!is?.web || at.key) return cam;
+  const off = c => Math.hypot(c.x + c.w / 2 - cam.x, c.y + c.h / 2 - cam.y), c = is.web.filter(c => c.x !== undefined).reduce((a, b) => !a || off(b) < off(a) ? b : a, null), k = cam.s / is.at.s;
+  return c ? { x: c.rx + (cam.x - c.x) * k, y: c.ry + (cam.y - c.y) * k } : cam;
 }
 /** Lays out the current scene for the room there is now, then moves the screens and the camera together. */
 function enter({ ms, keep } = {}) {
   if (at.mode === 'home') layHome(); else arrange(scene());
-  const to = view(keep ? held() : null), time = calm() ? 0 : ms ?? flightTime(to);
+  const to = view(keep && !tracking() ? held() : undefined), time = calm() ? 0 : ms ?? flightTime(to);
   islands.forEach(is => { if (is.w || scene() === is) moveCards(is, time); });
   stage.classList.toggle('home', at.mode === 'home');
   return fly(to, time);
@@ -221,7 +245,7 @@ function addTray(is, add) {
 }
 function addHead(is, g, add) {
   const p = is.w?.proposal, fewer = is.main - is.propMain;
-  const el = g.kind === 'side' ? h('div', { class: 'branch', 'aria-hidden': 'true' }, g.title) : g.kind === 'gap' ? h('div', { class: 'rule' }, g.title)
+  const el = g.kind === 'side' ? h('div', { class: 'branch', 'aria-hidden': 'true' }, g.title) : g.kind === 'gap' || g.kind === 'loose' ? h('div', { class: 'rule' }, g.title)
     : g.kind === 'now' && p ? h('div', { class: 'rule' }, 'Now', h('small', {}, plural(is.main, 'step')))
     : g.kind === 'prop' ? h('div', { class: 'lead' }, h('div', { class: 'rule prop' }, 'Proposed', h('small', {}, plural(is.propMain, 'step')), fewer > 0 ? h('em', {}, `${fewer} fewer`) : null), h('p', {}, p.rationale), p.tradeoffs.length ? h('p', { class: 't' }, `Trade-offs: ${dot(p.tradeoffs.join('. '))}`) : null) : null;
   if (!el) return;
@@ -231,7 +255,7 @@ function addCard(is, c, add) {
   const alive = () => is.on * c.a * (1 - c.dim), near = () => focus() === c;
   if (c.kind !== 'gap') {
     const press = () => c.node ? at.key === c.key ? goMap() : goPage(c.key) : at.walking || at.key !== c.key ? goStep(c.key) : goRoute(c.wf);
-    const hit = h('button', { class: 'hit', tabindex: -1, 'data-step': c.step && c.kind !== 'prop' ? c.step.id : null, 'data-board': c.kind === 'prop' ? 'proposed' : null, 'aria-label': c.node ? `Screen: ${dot(c.name)} ${c.sub}` : describe(c), onclick: press, onfocus: () => { if (tabbed && c.step && at.key !== c.key) goStep(c.key); } });
+    const hit = h('button', { class: 'hit', tabindex: -1, 'data-step': c.step && c.kind !== 'prop' ? c.step.id : null, 'data-board': c.kind === 'prop' ? 'proposed' : null, 'aria-label': c.node ? `Screen: ${dot(c.name)} ${c.told}` : describe(c), onclick: press, onfocus: () => { if (tabbed && c.step && at.key !== c.key) goStep(c.key); } });
     add(hit, () => {
       const small = c.kind === 'now' && trayLight() * (1 - is.on) > .5; hit.inert = small;
       if (small) return { x: sx(c.x), y: sy(c.y), w: c.w * cam.s, h: c.h * cam.s };
@@ -246,7 +270,7 @@ function addCard(is, c, add) {
     const o = alive() * is.show * traced(c); if (o < .02 || !is.at) return null;
     const big = near(), v = big ? stepView(c) : is.at, cls = !c.step ? c.foot.className : big ? 'foot big' : is.at.cls; if (c.foot.className !== cls) c.foot.className = cls;
     const k = Math.min(1, cam.s / v.s), wide = big && narrow() ? room().w : 0;
-    return { x: wide ? sx(c.x + c.w / 2) - wide * k / 2 : sx(big ? c.x : c.x - ((is.cell ?? CELL).w - c.w) / 2), y: sy(c.y + c.h), k, w: wide || (big ? c.w * v.s : is.at.k), o };
+    return { x: wide ? sx(c.x + c.w / 2) - wide * k / 2 : sx(big ? c.x : c.x - ((is.cell ?? CELL).w * (c.big ?? 1) - c.w) / 2), y: sy(c.y + c.h), k, w: wide || (big ? c.w * v.s : is.at.k * (c.big ?? 1)), o };
   });
   if (c.step && c.kind !== 'prop' && !pics.get(c.step.screenshot)?.mips.length) {
     const why = c.step.missed ?? 'No screenshot yet', brief = why.split('. ')[0], el = h('div', { class: 'blank', 'aria-hidden': 'true' }, brief);
@@ -383,15 +407,32 @@ function drawIsland(is, base) {
       ctx.beginPath(); if (x1 - x0 > 12 * px) { ctx.moveTo(x0, y); ctx.lineTo(x1, y); } ctx.moveTo(x1 - r, y - r); ctx.lineTo(x1, y); ctx.lineTo(x1 - r, y + r); ctx.stroke();
     }
   }
+  if (is.web && is.at) ties(is, base * (1 - is.near));
   for (const [c, a] of list) { const g = c.kind !== 'prop' && GLOW[c.worst]; if (g) { ctx.globalAlpha = a * g[2] * clamp(1.15 - cam.s * .9, .4, 1); soft(c, g[0], C[c.worst], g[1]); } }
   for (const [c, a] of list) {
     ctx.globalAlpha = a; soft(c, 22, C.shade, 0, 14);
     if (c.kind === 'prop') { sketch(c); continue; }
     picture(c.node ? pageShot(c.node) : c.step.screenshot, c); path(c, Math.max(c.w, c.h) * ROUND);
     if (sweeping() && (c.node || !pics.get(c.step.screenshot)?.mips.length)) sweep(c);
-    ctx.strokeStyle = c.worst ? C[c.worst] : C.edge; ctx.lineWidth = (c.worst ? 2 : 1) / cam.s; ctx.stroke();
+    const hot = c.key === newest(); ctx.strokeStyle = hot ? C.accent : c.worst ? C[c.worst] : C.edge; ctx.lineWidth = (hot ? 3 : c.worst ? 2 : 1) / cam.s; ctx.stroke();
   }
   ctx.globalAlpha = 1;
+}
+/** Arrows from each screen to the ones it led to. A new one draws itself in, from the screen that was already there. */
+function ties(is, base) {
+  const px = 1 / is.at.s, r = 5 * px, side = c => (is.cell.w * (c.big ?? 1) - c.w) / 2;
+  ctx.strokeStyle = C.wire; ctx.lineCap = ctx.lineJoin = 'round'; ctx.lineWidth = 2 * px;
+  for (const b of is.web) {
+    const a = is.web[b.parent], alpha = a ? base * Math.min(a.a, traced(a), traced(b)) * (b.tie < 1 ? 1 : b.a) : 0; if (alpha < .01 || !b.tie || a.x === undefined || b.x === undefined) continue;
+    // Turns happen only between the columns, so an arrow never crosses a screen or its words.
+    const x0 = a.x + a.w + 8 * px, y0 = a.y + a.h / 2, x1 = b.x - 9 * px, y1 = b.y + b.h / 2, g0 = x0 + side(a), g1 = x1 - side(b), m = (g0 + g1) / 2, len = Math.hypot(x1 - x0, y1 - y0) * 1.3 + 1;
+    ctx.globalAlpha = alpha; ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(g0, y0);
+    // Side by side, each arrow curves its own way. In a map too long for the window they share one line down, or they would run into a thick bundle.
+    if (is.at.fits) ctx.bezierCurveTo(m, y0, m, y1, g1, y1); else { const turn = Math.min(12 * px, Math.abs(y1 - y0) / 2, (g1 - g0) / 2); ctx.arcTo(m, y0, m, y1, turn); ctx.arcTo(m, y1, x1, y1, turn); }
+    ctx.lineTo(x1, y1);
+    if (b.tie < 1) ctx.setLineDash([len * smooth(b.tie), len * 2]); ctx.stroke(); ctx.setLineDash([]);
+    if (b.tie > .85) { ctx.beginPath(); ctx.moveTo(x1 - r, y1 - r); ctx.lineTo(x1, y1); ctx.lineTo(x1 - r, y1 + r); ctx.stroke(); }
+  }
 }
 /** Slow light over a screen while the agent works on something the page cannot see. The path to fill is already set. */
 function sweep(c) {
@@ -451,6 +492,7 @@ function tick(t) {
     if (t >= is.until - 140 || calm()) near(is, 'show', here ? 1 : 0);
     for (const c of is.cards) {
       if (c.move) { const u = clamp((t - c.move.t0) / c.move.ms, 0, 1), e = smooth(u); c.x = lerp(c.move.from[0], c.move.to[0], e); c.y = lerp(c.move.from[1], c.move.to[1], e); if (u >= 1) c.move = null; dirty = true; }
+      if (c.tie < 1 && here && !c.move) { c.tie = calm() ? 1 : Math.min(1, c.tie + dt / 600); dirty = true; }
       near(c, 'a', (here ? c.live : c.kind === 'now') ? 1 : 0); near(c, 'dim', here && close && close !== c ? 1 : 0);
     }
   }
@@ -476,11 +518,11 @@ function landed() {
     if (at.done || race || fingers.size) return;
     const r = room(), cx = cam.x + (r.x + r.w / 2 - W / 2) / cam.s, cy = cam.y + (r.y + r.h / 2 - H / 2) / cam.s, away = b => Math.hypot(Math.max(b.x - cx, 0, cx - b.x - b.w), Math.max(b.y - cy, 0, cy - b.y - b.h));
     const nearest = (list, of) => list.reduce((a, b) => !a || away(of(b)) < away(of(a)) ? b : a, null), c = focus(), zoom = cam.s / here().s;
-    if (at.mode === 'home') { const is = zoom > 1.25 && nearest(islands.filter(i => i.tray), i => i.tray); return is ? goRoute(is.id) : fly(rest(home, cam), 260); }
+    if (at.mode === 'home') { const is = zoom > 1.25 && nearest(islands.filter(i => i.tray), i => i.tray); if (is) return goRoute(is.id); strayed(rest(home, cam)); return fly(rest(home, cam), 260); }
     if (c) { const v = stepView(c), z = cam.s / v.s; if (z < .8) return c.node ? goMap() : goRoute(c.wf); if (z > 1.05) return; const o = nearest(c.is.cards.filter(o => o.live && o.kind !== 'gap'), o => o); return o.node ? goPage(o.key) : goStep(o.key); }
     if (zoom < .8) return goHome();
     if (zoom > 1.3) { const o = nearest(scene().cards.filter(o => o.live && o.kind !== 'gap'), o => o); return o.node ? goPage(o.key) : goStep(o.key); }
-    fly(rest(here(), cam), 260);
+    strayed(rest(here(), cam)); fly(rest(here(), cam), 260);
   }, 140);
 }
 const overText = e => e.target.closest?.('.notes') && e.target.closest('.notes').scrollHeight > e.target.closest('.notes').clientHeight + 1;
