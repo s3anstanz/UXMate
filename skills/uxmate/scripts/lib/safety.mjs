@@ -18,11 +18,15 @@ export function isOffLimits(url, config) {
 
 const SIGN_IN = /(^|[/#])(log-?in|sign-?in|sso)(\/|$)/i;
 const pageOf = u => u.origin + u.pathname.replace(/\/+$/, '') + (/^#!?\//.test(u.hash) ? u.hash.split('?')[0] : '');
+/** True for the address the person said they sign in at, unless it is the app's own first page. */
+export const isNamedSignIn = (url, { signInUrl, baseUrl } = {}) => {
+  try { const at = pageOf(new URL(url, baseUrl)); return Boolean(signInUrl) && at === pageOf(new URL(signInUrl)) && at !== pageOf(new URL(baseUrl)); } catch { return false; }
+};
 /** True for an address that looks like a sign-in page, or is the one the person named. */
 export const isSignInAddress = (url, config = {}) => {
   try {
-    const u = new URL(url), named = config.signInUrl && pageOf(new URL(config.signInUrl));
-    return SIGN_IN.test(u.pathname) || SIGN_IN.test(u.hash.split('?')[0]) || Boolean(named) && named === pageOf(u) && named !== pageOf(new URL(config.baseUrl));
+    const u = new URL(url);
+    return SIGN_IN.test(u.pathname) || SIGN_IN.test(u.hash.split('?')[0]) || isNamedSignIn(url, config);
   } catch { return false; }
 };
 

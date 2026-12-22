@@ -195,6 +195,32 @@ test('choosing to continue signed out lets the audit go on', async t => {
   await until(async () => await state() === 'needed');
   await fetch(at('skip'), { method: 'POST' });
   assert.equal(await state(), 'skipped');
+
+  await t.test('until the agent asks again, which brings the card back and waits', async t => {
+    const asked = run(dir, 'login');
+    await until(async () => await state() === 'needed');
+    await sleep(1500);
+    await fetch(at('skip'), { method: 'POST' });
+    const r = await asked;
+    assert.match(r.out, /Please sign in to your app here: http.*Waiting for the person/s);
+  });
+});
+
+test('asking for a sign-in shows the card for an app whose first page is public', async t => {
+  const app = await startApp(t, { open: true }), dir = tempProject(app.url, { phone: false });
+  await beginAudit(dir);
+  const ended = serveLive(dir); await until(() => serving(dir));
+  t.after(async () => { await takeOver(dir); await ended; });
+  const state = async () => (await serving(dir)).live.signIn?.state;
+  await until(async () => await state() === 'none');
+  const asked = run(dir, 'login');
+  await until(async () => await state() === 'needed');
+  let page; await holder(t, dir, { launch: person(async p => { page = p; }) });
+  await until(() => page?.url().startsWith(app.url));
+  await page.goto(`${app.url}/home`); await page.getByRole('link', { name: 'Verify' }).click();
+  const r = await asked;
+  assert.equal(r.code, 0, r.err); assert.match(r.out, /Signed in/);
+  assert.match((await run(dir, 'login')).out, /Already signed in/);
 });
 
 test('Chrome opens at the address the person gave, and that page never counts as being signed in', async t => {
@@ -213,6 +239,11 @@ test('Chrome opens at the address the person gave, and that page never counts as
   assert.deepEqual([opened, (await signInStatus(dir)).state], [['/welcome'], 'open']);
   await page.getByRole('link').click();
   assert.equal((await settled()).state, 'done');
+
+  // A workflow that opens that page is about signing in, so it starts signed out.
+  writeState(dir, 'workflows', { workflows: [flow('w', { steps: [step('welcome', [], { action: { type: 'goto', url: '/welcome' }, expect: { role: 'heading', name: 'Welcome' } })] })] });
+  writeState(dir, 'config', { ...readState(dir, 'config'), phone: false });
+  assert.deepEqual((await walk(dir, 'w')).steps[0].checked, [{ passed: true }]);
 });
 
 test('a sign-in that ends partway is noticed wherever it shows, and one closed page does not end it', async t => {
