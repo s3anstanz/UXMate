@@ -2,9 +2,9 @@
 
 Found a security problem? Please don't open a public issue. [Report it privately](https://github.com/s3anstanz/UXMate/security/advisories/new) instead.
 
-Include what happened, the steps to see it again, and your UXMate commit, coding agent and system. Leave out real passwords, keys and private screenshots.
+Include what happened, the steps to see it again, and your UXMate version (`uxmate version`), coding agent and system. Leave out real passwords, keys and private screenshots.
 
-Fixes go into `main`. Older copies are not updated, so install the latest one.
+Security fixes ship in the next release, as soon as they are ready. Only the latest release is supported, so update with `npx skills update`.
 
 ## What matters most
 

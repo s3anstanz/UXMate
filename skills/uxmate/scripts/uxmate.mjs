@@ -16,9 +16,10 @@ import { forgetSession, readSession, setSignInUrl, signInStatus, startSignIn } f
 import { checkIos, fixNext, runProgram } from './lib/setup-ios.mjs';
 import { serveSignIn } from './lib/signin.mjs';
 import { hasState, initProject, readState, writeState } from './lib/state.mjs';
+import { VERSION } from './lib/version.mjs';
 import { UNIQUE, walk } from './lib/walk.mjs';
 
-const HELP = `UXMate
+const HELP = `UXMate ${VERSION}
 
   uxmate init --url <address>            Set up .uxmate/ in this project (adds it to .gitignore)
        [--sign-in <address>]             Where the person signs in, if the app needs it
@@ -47,6 +48,7 @@ const HELP = `UXMate
   uxmate memory                          Show past verdicts, known issues, and improvements
   uxmate setup-ios [--fix] [--yes]       Check this Mac for an iOS simulator, and set one up
   uxmate ignore <issue> --reason <why>   Stop reporting a known issue
+  uxmate version                         Print the installed UXMate version
 
   Add --dir <folder> to work on another project.`;
 
@@ -56,7 +58,7 @@ const { values: opt, positionals: [command = 'help', ...args] } = parseArgs({
     dir: { type: 'string' }, 'sign-in': { type: 'string' }, url: { type: 'string' }, seed: { type: 'string', multiple: true }, reason: { type: 'string' }, all: { type: 'boolean' }, only: { type: 'string' },
     'no-open': { type: 'boolean' }, serve: { type: 'boolean' }, comment: { type: 'string' }, proposal: { type: 'string' }, 'test-current': { type: 'boolean' }, help: { type: 'boolean' },
     ios: {type:'boolean'}, app: {type:'string'}, bundle: {type:'string'}, 'approve-actions': {type:'boolean'},
-    fix: { type: 'boolean' }, yes: { type: 'boolean' },
+    fix: { type: 'boolean' }, yes: { type: 'boolean' }, version: { type: 'boolean' },
   },
 });
 const dir = resolve(opt.dir ?? '.');
@@ -65,6 +67,7 @@ const say = text => console.log(text);
 
 const commands = {
   help: () => say(HELP),
+  version: () => say(VERSION),
   async 'confirm-backend'() {
     const { confirmBackend } = await import('./lib/drivers/ios-build.mjs');
     confirmBackend(dir);
@@ -90,6 +93,7 @@ const commands = {
     if (gitignore) say('Added ".uxmate/*" and "!.uxmate/memory.json" to .gitignore, so screenshots and results stay out of git and only memory is shared.');
   },
   async doctor() {
+    say(`UXMate ${VERSION}`);
     const browser = await launchBrowser(dir);
     say(`Browser works: ${browser.version()}`);
     await browser.close();
@@ -279,7 +283,8 @@ const commands = {
 };
 
 try {
-  if (opt.help) commands.help();
+  if (opt.version) commands.version();
+  else if (opt.help) commands.help();
   else if (!Object.hasOwn(commands, command)) throw new Error(`Unknown command "${command}". Run "uxmate help".`);
   else {
     // These would mix a new round with the files of a run whose finish was interrupted.

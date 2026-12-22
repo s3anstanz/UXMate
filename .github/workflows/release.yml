@@ -1,0 +1,70 @@
+name: Release
+
+# Publishes a release when a new version reaches main, after the tests pass on that exact commit.
+# The tests run on every push to main (see test.yml), so a release is never made from untested code.
+# A version with a suffix, such as 0.3.0-rc.1, can also be released from dev as a pre-release.
+on:
+  workflow_run:
+    workflows: [Tests]
+    types: [completed]
+    branches: [main, dev]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    name: Tag and publish
+    # Only after a push (never a pull request), and only when every test passed.
+    if: github.event.workflow_run.event == 'push' && github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
+          persist-credentials: false
+
+      - name: Decide whether this commit is a new release
+        id: version
+        env:
+          BRANCH: ${{ github.event.workflow_run.head_branch }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=$(node -p "require('./package.json').version")
+          skill=$(node --input-type=module -e "import('./skills/uxmate/scripts/lib/version.mjs').then(m => console.log(m.VERSION))")
+          if [ "$version" != "$skill" ]; then
+            echo "::error::package.json says $version but skills/uxmate/scripts/lib/version.mjs says $skill"
+            exit 1
+          fi
+          prerelease=false
+          [[ $version == *-* ]] && prerelease=true
+          if [ "$BRANCH" = dev ] && [ "$prerelease" = false ]; then
+            echo "dev is at $version, which is not a pre-release. Releases come from main."
+            echo "publish=false" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          if gh release view "v$version" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
+            echo "v$version is already released. Nothing to do."
+            echo "publish=false" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          { echo "publish=true"; echo "version=$version"; echo "prerelease=$prerelease"; } >> "$GITHUB_OUTPUT"
+
+      - name: Publish the GitHub Release
+        if: steps.version.outputs.publish == 'true'
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+          PRERELEASE: ${{ steps.version.outputs.prerelease }}
+          SHA: ${{ github.event.workflow_run.head_sha }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          .github/scripts/release-notes.sh "$VERSION" > "$RUNNER_TEMP/notes.md"
+          flags=()
+          [ "$PRERELEASE" = true ] && flags+=(--prerelease)
+          gh release create "v$VERSION" --repo "$GITHUB_REPOSITORY" --target "$SHA" \
+            --title "UXMate $VERSION" --notes-file "$RUNNER_TEMP/notes.md" "${flags[@]}"

@@ -2,7 +2,7 @@ name: Tests
 
 on:
   push:
-    branches: [main]
+    branches: [main, dev]
   pull_request:
 
 permissions:
@@ -12,7 +12,8 @@ concurrency:
   group: tests-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
-# main requires the jobs named "Tests (...)" before a pull request can merge.
+# main and dev require the jobs named "Tests (...)" before a pull request can merge.
+# release.yml waits for this workflow by its name, "Tests".
 # Renaming one means updating that list too.
 jobs:
   linux:
