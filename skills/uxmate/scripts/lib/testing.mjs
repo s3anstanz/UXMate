@@ -1,0 +1,41 @@
+import { readdirSync, statSync } from 'node:fs';
+import { join } from 'node:path';
+import { loadMemory } from './memory.mjs';
+import { doubt, LENS } from './report.mjs';
+import { hasState, readState, stateDir } from './state.mjs';
+
+/** Every file of one kind that can be read now. A tester may be halfway through writing one, or have got one wrong. */
+function saved(dir, folder) {
+  let names = []; try { names = readdirSync(join(stateDir(dir), folder)).filter(f => f.endsWith('.json')); } catch {}
+  return names.flatMap(f => {
+    const name = `${folder}/${f.slice(0, -5)}`;
+    try { return [{ ...readState(dir, name), at: statSync(join(stateDir(dir), `${name}.json`)).mtimeMs }]; } catch { return []; }
+  });
+}
+
+/** What testing has shown so far: for each tested workflow, its checks and the findings, newest first. */
+export function testing(dir) {
+  if (!hasState(dir, 'assignments')) return {};
+  const { assignments } = readState(dir, 'assignments'), results = saved(dir, 'results'), { issues } = loadMemory(dir), out = {};
+  const known = f => issues.find(i => i.id === f.issueId);
+  const findings = saved(dir, 'findings').filter(f => known(f)?.status !== 'ignored').sort((a, b) => b.at - a.at);
+  for (const a of assignments) {
+    const w = out[a.workflowId] ??= { checks: [], found: [] };
+    w.checks.push({ name: LENS[a.lens], outcome: results.find(r => r.assignmentId === a.id)?.outcome ?? null });
+    w.found.push(...findings.filter(f => f.assignmentId === a.id).map(f => ({
+      id: f.id, title: f.title, severity: f.severity, expected: f.expected, actual: f.actual, at: f.at, known: !!known(f),
+      // A bug counts once somebody other than its finder repeats it, exactly as in the report.
+      state: f.kind === 'ux' ? 'ux' : !f.reproduction ? 'checking' : doubt(f) ? 'unconfirmed' : 'confirmed',
+    })));
+  }
+  for (const w of Object.values(out)) w.found.sort((a, b) => b.at - a.at);
+  return out;
+}
+
+/** The findings so far in one line, or nothing before the first. */
+export function foundSoFar(tests) {
+  const all = Object.values(tests).flatMap(w => w.found), of = state => all.filter(f => f.state === state).length;
+  const bugs = of('confirmed'), checking = of('checking'), ux = of('ux');
+  const parts = [bugs && `${bugs} confirmed ${bugs === 1 ? 'bug' : 'bugs'}`, checking && `${checking} possible ${checking === 1 ? 'bug' : 'bugs'} to repeat`, ux && `${ux} UX ${ux === 1 ? 'finding' : 'findings'}`].filter(Boolean);
+  return parts.length ? `So far: ${parts.join(', ')}.` : undefined;
+}

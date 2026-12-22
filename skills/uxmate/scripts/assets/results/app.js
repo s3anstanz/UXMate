@@ -363,5 +363,6 @@ if (board) {
   $('nav .sep').hidden = true;
   document.querySelectorAll('[data-view]').forEach((b) => (b.onclick = () => view(b.dataset.view)));
   // The board is the audit. Findings are one part of it, a click away.
-  view('workflows');
+  // Someone who just watched the tests run is here for what they found.
+  view(location.hash === '#findings' ? 'results' : 'workflows');
 }

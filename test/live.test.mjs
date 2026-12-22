@@ -7,12 +7,15 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { launchBrowser } from '../skills/uxmate/scripts/lib/drivers/web.mjs';
 import { beginAudit, noBrowser, openBrowser, progress, serveLive, serving, takeOver } from '../skills/uxmate/scripts/lib/live.mjs';
 import { boardData } from '../skills/uxmate/scripts/lib/review.mjs';
-import { readState, writeState } from '../skills/uxmate/scripts/lib/state.mjs';
+import { readState, workflowHash, writeState } from '../skills/uxmate/scripts/lib/state.mjs';
 import { crawl } from '../skills/uxmate/scripts/lib/crawl.mjs';
 import { walk } from '../skills/uxmate/scripts/lib/walk.mjs';
 import { reporter, underway } from '../skills/uxmate/scripts/lib/underway.mjs';
 import { startSampleApp } from '../sample-app/server.mjs';
 import { collisions } from './collisions.mjs';
+import { assign } from '../skills/uxmate/scripts/lib/assign.mjs';
+import { finish } from '../skills/uxmate/scripts/lib/finish.mjs';
+import { testing } from '../skills/uxmate/scripts/lib/testing.mjs';
 import { flow, step, tempDir, tempProject, PNG } from './helpers.mjs';
 
 const CLI = new URL('../skills/uxmate/scripts/uxmate.mjs', import.meta.url).pathname;
@@ -301,15 +304,67 @@ test('undo in a second review never brings back an answer from the first', async
   await page.locator('#dock').getByText('0 of 1 reviewed').waitFor();
 });
 
-test('a finished audit offers the report', async t => {
-  const dir = await project(), { url } = await live(t, dir);
-  writeState(dir, 'workflows', { workflows: [recorded('a')] });
+/** Approves every workflow and hands out the tests. */
+function approved(dir, ...ids) {
+  const workflows = ids.map(recorded); writeState(dir, 'exploration', pages(2)); writeState(dir, 'workflows', { workflows });
+  writeState(dir, 'approval', { status: 'approved', hash: workflowHash(workflows), notes: '', decisions: Object.fromEntries(ids.map(id => [id, { verdict: 'right', comment: '', testCurrent: true }])) });
+  return assign(dir);
+}
+const result = (dir, assignmentId, outcome = 'passed') => writeState(dir, `results/${assignmentId}`, { assignmentId, by: 'tester-1', outcome, notes: 'Looked' });
+const finding = (dir, id, assignmentId, more = {}) => writeState(dir, `findings/${id}`, { id, assignmentId, kind: 'bug', title: `Problem ${id}`, severity: 'high', steps: ['Open it'], expected: 'It works', actual: 'It does not', evidence: ['Saw it'], foundBy: 'tester-1', ...more });
+const repeated = (by = 'tester-2', did = true) => ({ reproduction: { by, reproduced: did, notes: 'Tried it' } });
+
+test('a bug on the live page counts only when the report would count it', async () => {
+  const dir = await project(); approved(dir, 'a', 'b');
+  finding(dir, 'new', 'a--edge'); finding(dir, 'sure', 'a--edge', repeated()); finding(dir, 'alone', 'a--edge', repeated('tester-1')); finding(dir, 'gone', 'a--edge', repeated('tester-2', false)); finding(dir, 'hard', 'b--ux', { kind: 'ux' });
+  result(dir, 'a--edge', 'issues');
+  writeFileSync(join(dir, '.uxmate', 'findings', 'half.json'), '{"id": "ha');
+  const { a, b } = testing(dir), state = Object.fromEntries([...a.found, ...b.found].map(f => [f.id, f.state]));
+  assert.deepEqual(state, { new: 'checking', sure: 'confirmed', alone: 'unconfirmed', gone: 'unconfirmed', hard: 'ux' });
+  assert.deepEqual(a.checks.map(c => c.outcome), [null, null, 'issues', null, null]);
+  assert.equal(progress(dir).doing, 'Testing: 1 of 10 checks done');
+  assert.equal(progress(dir).note, 'So far: 1 confirmed bug, 1 possible bug to repeat, 1 UX finding.');
+});
+
+test('checks and findings land on their workflow, and the tab becomes the report', async t => {
+  const dir = await project(), { url } = await live(t, dir), jobs = approved(dir, 'a', 'b'), { page, errors } = await watch(t, url), tray = page.locator('.place', { hasText: 'Flow a' });
+  await tray.getByText('0 of 5 checks done').waitFor();
+  finding(dir, 'x', 'a--edge'); result(dir, 'a--edge', 'issues');
+  await tray.getByText('1 of 5 checks done').waitFor(); await tray.getByText('1 possible bug').waitFor();
+  finding(dir, 'x', 'a--edge', { title: '<img src=x onerror=alert(1)>', ...repeated() });
+  await tray.getByText('1 bug', { exact: true }).waitFor();
+  await page.getByRole('button', { name: 'Results' }).click();
+  await page.locator('#dialog').getByText('Confirmed bug, high severity').waitFor(); await page.locator('#dialog').getByText('<img src=x onerror=alert(1)>').waitFor();
+  await page.getByRole('button', { name: 'Close' }).click();
+  for (const j of jobs) if (j.id !== 'a--edge') result(dir, j.id);
+  await page.locator('#dock').getByText('Testing is done. Writing the report').waitFor();
+  finish(dir);
+  await page.waitForURL(/\/report\?.*#findings$/); await page.getByRole('heading', { name: '<img src=x onerror=alert(1)>' }).first().waitFor();
+  await page.getByRole('button', { name: 'Workflows' }).click(); await page.frameLocator('#board').getByText('Flow a').first().waitFor();
+  assert.deepEqual(errors, []);
+});
+
+test('an audit that ends while Results is open becomes the report once it is closed', async t => {
+  const dir = await project(), { url } = await live(t, dir); approved(dir, 'a');
   const { page } = await watch(t, url);
-  mkdirSync(join(dir, '.uxmate', 'runs', '1'), { recursive: true }); writeFileSync(join(dir, '.uxmate', 'runs', '1', 'report.html'), '<h1>The report</h1>');
-  writeState(dir, 'memory', { ...(existsSync(join(dir, '.uxmate', 'memory.json')) ? readState(dir, 'memory') : { verdicts: {}, issues: [], improvements: [] }), run: 2 });
-  await page.locator('#dock').getByText('The audit is finished').waitFor();
-  await page.getByRole('button', { name: 'Open the report' }).click();
-  await page.getByRole('heading', { name: 'The report' }).waitFor();
+  await page.getByRole('button', { name: 'Results' }).click(); await page.locator('#dialog').getByText('Testing so far').waitFor();
+  for (const lens of ['ux', 'happy', 'edge', 'accessibility', 'device']) result(dir, `a--${lens}`);
+  finish(dir);
+  await page.locator('#dock').getByText('The audit is finished').waitFor({ state: 'attached' }); await sleep(1500);
+  assert.doesNotMatch(page.url(), /report/);
+  await page.getByRole('button', { name: 'Close' }).click();
+  await page.waitForURL(/\/report\?.*#findings$/);
+});
+
+test('the end of the audit offers the report to someone who is looking at something else', async t => {
+  const dir = await project(), { url } = await live(t, dir); approved(dir, 'a');
+  const { page } = await watch(t, url);
+  await page.locator('.place').click(); await page.getByRole('button', { name: 'Follow' }).waitFor();
+  for (const lens of ['ux', 'happy', 'edge', 'accessibility', 'device']) result(dir, `a--${lens}`);
+  finish(dir);
+  const open = page.getByRole('button', { name: 'Open the report' }); await open.waitFor(); await sleep(1500);
+  assert.doesNotMatch(page.url(), /report/);
+  await open.click(); await page.waitForURL(/\/report\?/);
 });
 
 test('a quiet audit says so instead of looking busy, and a lost page explains itself', async t => {
@@ -347,14 +402,20 @@ test('the page closes itself when nobody needs it, or its project is gone', asyn
 test('nothing on the live page covers or cuts off anything else, at any size', async t => {
   const long = 'Compare two suppliers, agree on a price, and send the contract to everyone who has to sign it';
   const stages = [['reading', () => {}], ['exploring', dir => writeState(dir, 'inventory', inventory)], ['finding', dir => writeState(dir, 'exploration', star(17))],
-    ['recording', dir => writeState(dir, 'workflows', { workflows: [{ ...recorded('a'), title: long, goal: long }, recorded('b'), flow('c')] })], ['stuck', dir => quietFor(dir, 700)]];
+    ['recording', dir => writeState(dir, 'workflows', { workflows: [{ ...recorded('a'), title: long, goal: long }, recorded('b'), flow('c')] })],
+    ['testing', dir => {
+      const workflows = [{ ...recorded('a'), title: long, goal: long }, recorded('b'), recorded('c')]; writeState(dir, 'workflows', { workflows });
+      writeState(dir, 'approval', { status: 'approved', hash: workflowHash(workflows), notes: '', decisions: Object.fromEntries(workflows.map(w => [w.id, { verdict: 'right', comment: '', testCurrent: true }])) });
+      assign(dir); for (const lens of ['ux', 'happy']) result(dir, `a--${lens}`);
+      for (const n of [1, 2, 3]) { finding(dir, `x${n}`, 'a--edge', repeated()); finding(dir, `y${n}`, 'a--edge'); finding(dir, `z${n}`, 'a--ux', { kind: 'ux' }); }
+    }], ['stuck', dir => quietFor(dir, 700)]];
   const dir = await project(), { url } = await live(t, dir), found = [];
   const sizes = [[1920, 1080], [1280, 720], [1000, 640], [768, 1024], [390, 844], [320, 568]];
   const open = await Promise.all(sizes.map(async ([width, height]) => ({ at: `${width}x${height}`, ...await watch(t, url, { width, height }) })));
   for (const [name, change] of stages) {
     change(dir); await sleep(name === 'reading' ? 200 : 2500);
     // The view follows the workflow being recorded, so go back to the top, where nothing is halfway under a bar.
-    if (name === 'recording') { for (const { page } of open) { await page.mouse.move(160, 200); await page.mouse.wheel(0, -4000); } await sleep(800); }
+    if (name === 'recording' || name === 'testing') { for (const { page } of open) { await page.mouse.move(160, 200); await page.mouse.wheel(0, -4000); } await sleep(800); }
     for (const { page, at } of open) {
       const bad = await page.evaluate(collisions);
       const early = name === 'reading' || name === 'exploring';

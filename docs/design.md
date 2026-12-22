@@ -149,6 +149,11 @@ How it does that:
 - It never looks blank or falsely busy. The app's first screen shows while the code is read, light passes over
   the screens during stages with no pictures of their own, and after ten quiet minutes the motion
   stops and the page says the agent may have stopped.
+- While testing runs, each workflow shows its checks and what they found, and lights up when a result lands.
+  **Results** has the details. A bug counts there only when the report would count it: once a second tester
+  repeats it.
+- When the audit ends, the tab becomes the report, opened on the findings. Someone who is looking at something
+  else gets a button instead.
 - `uxmate review` takes over the same address, so the open tab becomes the review. Nothing can be judged
   before that.
 - It listens on this computer only and needs the token in its link, like the review. `live.json` holds that
