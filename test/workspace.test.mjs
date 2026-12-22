@@ -1,7 +1,7 @@
 // An audit has to stay in the workspace it was meant for, in a made-up app whose links can switch it.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
@@ -89,6 +89,17 @@ test('a crawl stops when a page that fails to open moves it', async () => {
   await assert.rejects(crawl(dir, { ...config, maxPages: 2 }, { seeds: ['/stuck?team=South'] }), /no longer shows after .*\/stuck/);
   const x = await crawl(dir, { ...config, offLimits: ['?team='] }, { seeds: ['/stuck'] });
   assert.ok(x.skipped.some(s => s.url.endsWith('/stuck')), 'a page that only fails is left out');
+});
+
+test('a crawl that stops leaves the last one and its pictures as they were', async () => {
+  const [dir, config] = project({ phone: true, phones: ['iphone-se'], offLimits: ['?team='] });
+  const shots = () => readState(dir, 'exploration').pages.flatMap(p => [p.screenshot, p.phone.screenshot]).map(f => readFileSync(join(dir, '.uxmate', f)));
+  await crawl(dir, config);
+  const before = readState(dir, 'exploration'), pictures = shots();
+  await assert.rejects(crawl(dir, config, { seeds: ['/South/people'] }), /no longer shows/);
+  assert.deepEqual([readState(dir, 'exploration'), shots()], [before, pictures]);
+  await crawl(dir, config);
+  assert.equal(readdirSync(join(dir, '.uxmate', 'shots', 'pages')).length, 1, 'older pictures are removed once a new crawl is saved');
 });
 
 test('a crawl stops when a page moves it only on a phone', async () => {
