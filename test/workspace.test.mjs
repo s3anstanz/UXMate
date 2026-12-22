@@ -1,0 +1,113 @@
+// An audit has to stay in the workspace it was meant for, in a made-up app whose links can switch it.
+import { test, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import { existsSync, readFileSync } from 'node:fs';
+import { createServer } from 'node:http';
+import { join } from 'node:path';
+import { setTimeout as sleep } from 'node:timers/promises';
+import { crawl } from '../skills/uxmate/scripts/lib/crawl.mjs';
+import { launchBrowser } from '../skills/uxmate/scripts/lib/drivers/web.mjs';
+import { hasLoginSteps, isOffLimits } from '../skills/uxmate/scripts/lib/safety.mjs';
+import { forgetSession, readSession, signInStatus } from '../skills/uxmate/scripts/lib/session.mjs';
+import { serveSignIn } from '../skills/uxmate/scripts/lib/signin.mjs';
+import { readState, writeState } from '../skills/uxmate/scripts/lib/state.mjs';
+import { walk, walkSteps } from '../skills/uxmate/scripts/lib/walk.mjs';
+import { flow, step, tempProject } from './helpers.mjs';
+
+const north = { role: 'button', name: 'North shop' }, BODY = {
+  '/': '<h1>Home</h1><a href="/plain">Plain</a><a href="/people">People</a><a href="/people?team=South">Ada</a><a href="/last">Last</a>',
+  '/people': `<h1>People</h1><button onclick="d.hidden=false">New</button><button onclick="document.cookie='team=South; Path=/';location='/plain'">Move</button>
+    <div id=d hidden role=dialog style="position:fixed;inset:0;background:#fff"><h2>New person</h2><button onclick="d.hidden=true">Close</button></div>`,
+  '/bill': '<h1>Bill</h1><a href="https://pay.example.com/invoice/SECRET?s=SECRET">Pay</a><a href="mailto:help@example.com">Help</a>',
+};
+let server, url, seen = [];
+before(async () => {
+  server = createServer((q, r) => {
+    const { pathname, searchParams } = new URL(q.url, 'http://x'), cookie = q.headers.cookie ?? '';
+    const team = searchParams.get('team') ?? /team=(\w+)/.exec(cookie)?.[1] ?? 'North';
+    if (pathname === '/favicon.ico') return r.end();
+    seen.push(`${pathname} in ${team}`);
+    r.setHeader('content-type', 'text/html');
+    if (pathname === '/login') return r.end('<h1>Sign in</h1><input type=password><a href="/in">Enter</a>');
+    if (pathname === '/in') { r.writeHead(303, { location: '/', 'set-cookie': 'in=1; Path=/' }); return r.end(); }
+    if (pathname === '/private' && !/in=1/.test(cookie)) { r.writeHead(302, { location: '/login' }); return r.end(); }
+    if (searchParams.has('team')) r.setHeader('set-cookie', `team=${team}; Path=/`);
+    // Like many apps: some pages leave the workspace out, and phones hide it.
+    r.end(`<!doctype html><meta name=viewport content="width=device-width"><title>Shop</title><style>@media (max-width: 600px) { #team { display: none } }</style>${pathname === '/plain' ? '' : `<button id=team>${team} shop</button>`}${BODY[pathname] ?? '<h1>Page</h1>'}`);
+  });
+  await new Promise(done => server.listen(0, '127.0.0.1', done));
+  url = `http://127.0.0.1:${server.address().port}`;
+});
+after(() => { server.closeAllConnections(); server.close(); });
+
+const click = name => ({ type: 'click', role: 'button', name }), open = to => ({ type: 'goto', url: to });
+const project = extra => { seen = []; const dir = tempProject(url, { phone: false, mustShow: north, ...extra }); return [dir, readState(dir, 'config')]; };
+const paths = x => x.pages.map(p => p.url.slice(url.length));
+
+test('a crawl stops at the start when the right workspace is not showing', async () => {
+  const [dir, config] = project({ mustShow: { role: 'button', name: 'South shop' } });
+  await assert.rejects(crawl(dir, config), /^Error: Stopped: "South shop" does not show in the app/);
+  assert.deepEqual([...new Set(seen)], ['/ in North']);
+});
+
+test('a crawl stops when a link moves it to another workspace, and says how to leave such links out', async () => {
+  const [dir, config] = project();
+  await assert.rejects(crawl(dir, config), /no longer shows after .*\/people\?team=South.* add "\?team=" to "offLimits"/);
+  assert.ok(seen.includes('/plain in North'), 'a page that never shows the workspace is fine');
+  assert.ok(!seen.some(s => s.startsWith('/last')), 'nothing after the link is opened');
+  const x = await crawl(dir, { ...config, offLimits: ['?team='] });
+  assert.deepEqual(paths(x), ['/', '/plain', '/people', '/last']);
+  assert.ok(x.skipped.some(s => s.reason === 'Off limits for this audit'));
+});
+
+test('a walk stops when a step moves it, and removes nothing there', async () => {
+  const [dir, config] = project({ allowCleanup: true }), notes = {};
+  const steps = [step('a', [['b', 'go']], { action: open('/people') }), step('b', [['c', 'go']], { action: click('Move') }), step('c', [], { action: open('/last') })];
+  await assert.rejects(walkSteps(dir, config, steps, 'shots/w', { notes, cleanup: [{ type: 'click', role: 'link', name: '{unique}' }] }), /no longer shows after "Step b"/);
+  assert.ok(!seen.some(s => s.startsWith('/last')));
+  assert.match(notes.cleanup[0].error, /moved to another account or workspace/);
+});
+
+test('a dialog over the workspace, or a phone that hides it, does not stop a walk', async () => {
+  const [dir] = project({ phone: true, phones: ['iphone-se'] });
+  writeState(dir, 'workflows', { workflows: [flow('add', { steps: [step('a', [['b', 'go']], { action: open('/people') }), step('b', [['c', 'go']], { action: click('New') }), step('c', [], { action: click('Close') })] })] });
+  const { steps, phone } = await walk(dir, 'add');
+  assert.deepEqual([...steps, ...phone].map(s => s.ok), Array(6).fill(true));
+});
+
+test('a sign-in that a link moved is kept as it was, so the next run starts in the right place', async t => {
+  const [dir, config] = project({ baseUrl: `${url}/private` });
+  const launch = async d => {
+    const browser = await launchBrowser(d), newContext = browser.newContext.bind(browser);
+    browser.newContext = async () => { const c = await newContext(); c.on('page', p => p.getByRole('link', { name: 'Enter' }).click().catch(() => {})); return c; };
+    return browser;
+  };
+  const ended = serveSignIn(dir, { launch });
+  t.after(async () => { await forgetSession(dir); await ended; });
+  for (const end = Date.now() + 20000; (await signInStatus(dir))?.state !== 'done'; await sleep(50)) assert.ok(Date.now() < end, 'signed in');
+  await assert.rejects(crawl(dir, config, { seeds: ['/people?team=South'] }), /no longer shows/);
+  assert.ok(!JSON.stringify((await readSession(dir, config)).state).includes('South'));
+});
+
+test('an address with a query that moves the person is refused, on one page or on any', () => {
+  const at = path => `${url}${path}`, off = (path, ...offLimits) => isOffLimits(at(path), { offLimits });
+  assert.deepEqual([off('/people?team=South', '?team='), off('/people?x=1&team=South', '/people?team=South'), off('/#/people?team=South', '?team='), off('/admin/x', '/admin')], [true, true, true, true]);
+  assert.deepEqual([off('/people?team=North', '/people?team=South'), off('/people', '?team='), off('/teams?x=1', '/people?team=')], [false, false, false]);
+  const [dir, config] = project();
+  for (const bad of ['?', '?=x', 'admin']) assert.throws(() => writeState(dir, 'config', { ...config, offLimits: [bad] }), /a path such as/);
+});
+
+test('steps that only wait do not count as a way to sign in', () => {
+  assert.equal(hasLoginSteps({ login: [{ type: 'wait', ...north }] }), false);
+  assert.equal(hasLoginSteps({ login: [{ type: 'goto', url: '/dev-login' }, { type: 'wait', ...north }] }), true);
+});
+
+test('a key anywhere in a link to another site is never saved', async () => {
+  const [dir, config] = project();
+  await crawl(dir, { ...config, offLimits: ['?team='] }, { seeds: ['/bill'] });
+  const file = join(dir, '.uxmate', 'exploration.json');
+  assert.ok(existsSync(file));
+  const saved = readFileSync(file, 'utf8');
+  assert.match(saved, /"https:\/\/pay\.example\.com"/);
+  assert.doesNotMatch(saved, /SECRET/);
+});

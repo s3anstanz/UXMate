@@ -121,6 +121,7 @@ const commands = {
     const { state, problem } = await signInStatus(dir) ?? {};
     if (state !== 'done') throw new Error(problem || 'Nobody signed in.');
     say('Signed in. It is kept in memory only, and wiped when this audit ends.');
+    if (!readState(dir, 'config').mustShow) say('If the app has several accounts or workspaces, look at .uxmate/live-first.png to see which one this is, and put what must show in "mustShow" in config.json.');
   },
   async live() {
     readState(dir, 'config');

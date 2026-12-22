@@ -118,7 +118,8 @@ export async function walkSteps(dir, config, steps, shotFolder, { open, approveA
     const pathTag = paths.length > 1 ? `${tag}${n + 1}` : tag;
     const tagged = a => withTag(a, pathTag);
     if (usesTag(path.flatMap(s => [s.action, ...(s.phoneFirst ?? [])].filter(Boolean)))) notes.tags.push(pathTag);
-    let current, made = false;
+    let current, made = false, moved;
+    const stayed = async by => { if (config.mustShow) await driver.stayed?.(by); };
     try {
       if (ios) await driver.start();
       const signIn = ios ? !skipLogin : !aboutSignIn && !driver.signedIn;
@@ -127,6 +128,8 @@ export async function walkSteps(dir, config, steps, shotFolder, { open, approveA
         for (const a of config.login) await driver.act(a);
       }
       if (!ios && !['goto', 'launch'].includes(path[0].action?.type)) await driver.start();
+      // Opening the first page changes nothing yet, so a path that starts by opening one is checked once it is there.
+      if (!['goto', 'launch'].includes(path[0].action?.type)) await stayed();
       for (current of path) {
         driver.logs();
         let ms = 0, box;
@@ -136,6 +139,12 @@ export async function walkSteps(dir, config, steps, shotFolder, { open, approveA
           checkSafe(current.action, config);
           ({ ms, box } = await driver.act(tagged(current.action)));
           made ||= usesTag([current.action]);
+          // A phone rarely shows where it is, and asking the first page every time is slow, so it is asked at the start and the end.
+          if (!phone || current === path[0] || current === path.at(-1)) {
+            const { type, url } = tagged(current.action);
+            // The first page opened moves nobody, unless its address asks to.
+            await stayed(current === path[0] && type === 'goto' && !url.includes('?') ? undefined : url ?? `"${current.label}"`);
+          }
         }
         const checked = [];
         let broken = false;
@@ -170,17 +179,21 @@ export async function walkSteps(dir, config, steps, shotFolder, { open, approveA
         }
       }
     } catch (e) {
+      if (e.moved) moved = e;
       const failed = current ?? path[0];
       if (!results.get(failed.id).ok) results.set(failed.id, { id: failed.id, ok: false, error: e.message.split('\n')[0], url: driver.location() });
       onStep?.(results.get(failed.id));
     }
     try {
-      if (cleanup.length && !made) notes.cleanup.push({ tag: pathTag, ok: false, error: `Skipped: this path typed nothing with ${UNIQUE}, so it made nothing to remove` });
+      // In another workspace, cleanup could remove something that is not ours.
+      if (moved && cleanup.length) notes.cleanup.push({ tag: pathTag, ok: false, error: 'Skipped: the app moved to another account or workspace' });
+      else if (cleanup.length && !made) notes.cleanup.push({ tag: pathTag, ok: false, error: `Skipped: this path typed nothing with ${UNIQUE}, so it made nothing to remove` });
       else if (cleanup.length) {
         try { await cleanUp(driver, cleanup, config, pathTag); notes.cleanup.push({ tag: pathTag, ok: true }); }
         catch (e) { notes.cleanup.push({ tag: pathTag, ok: false, error: e.message.split('\n')[0] }); }
       }
     } finally { await driver.close(); }
+    if (moved) throw moved;
   }
   return [...results.values()];
 }

@@ -23,8 +23,14 @@ export function normalise(url, base) {
   return u.href;
 }
 
-/** An address on another site can hold a key in its query, such as a payment link, so only its path is kept. */
-const shareable = (url, config) => { const u = new URL(url); if (isAllowed(url, config)) return url; u.search = u.hash = ''; return u.href; };
+/** An address on another site can hold a key anywhere in it, such as a payment link, so only the site is kept. */
+const shareable = (url, config) => {
+  const u = new URL(url);
+  if (isAllowed(url, config)) return url;
+  if (/^https?:$/.test(u.protocol)) return u.origin;
+  u.search = u.hash = '';
+  return u.href;
+};
 
 /** Pages without the parts the board never shows, because a report is written again for every screen. */
 export const brief = pages => pages.map(p => ({ ...p, controls: [] }));
@@ -72,7 +78,7 @@ async function exploreWeb(dir, config, { seeds = [] }, report) {
     if (!/^https?:/.test(url) || seen.has(url)) return;
     seen.add(url);
     if (!isAllowed(url, config)) return skip(url, `${new URL(url).host} is not an allowed host`);
-    if (isOffLimits(url, config)) return skip(url, 'Off limits: the person asked to leave it alone');
+    if (isOffLimits(url, config)) return skip(url, 'Off limits for this audit');
     if (isRiskyLink(url, text)) return skip(url, 'Risky link: it could sign out, delete, or buy something');
     const shape = shapeOf(url), n = perShape.get(shape) ?? 0;
     if (!forced && n >= config.maxPerRoute) { limitHit = true; return skip(url, `Limit: already opened ${n} pages like this one`); }
@@ -83,6 +89,7 @@ async function exploreWeb(dir, config, { seeds = [] }, report) {
   try {
     await driver.start();
     if (!driver.signedIn) for (const action of config.login ?? []) await driver.act(action);
+    await driver.stayed();
     rmSync(shots, { recursive: true, force: true });
     mkdirSync(shots, { recursive: true });
     offer(config.baseUrl, '', true);
@@ -93,6 +100,7 @@ async function exploreWeb(dir, config, { seeds = [] }, report) {
       if (pages.length >= config.maxPages) { limitHit = true; skip(url, `Limit: ${config.maxPages} pages already opened`); continue; }
       driver.logs();
       try { await driver.goto(url); } catch (e) { skip(url, e.message); continue; }
+      await driver.stayed(url);
       const landed = normalise(driver.location(), config.baseUrl);
       if (landed !== url) {
         if (pages.some(p => p.url === landed)) continue;

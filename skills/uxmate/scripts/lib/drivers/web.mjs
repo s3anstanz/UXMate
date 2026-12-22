@@ -124,7 +124,7 @@ export async function openWeb(dir, config, { phone = false, signedOut = false, v
   const session = signedOut ? null : await readSession(dir, config);
   // The app may pass through its sign-in site on the way in, as it did when the person signed in.
   const mayOpen = url => !isOffLimits(url, config) && (isAllowed(url, config) || Boolean(session?.through.includes(new URL(url).host)));
-  const offLimits = url => new Error(`${url} is off limits: the person asked to leave it alone`);
+  const offLimits = url => new Error(`${url} is off limits for this audit`);
   const browser = await launchBrowser(dir);
   const context = await browser.newContext({ viewport: { width: viewport.width, height: viewport.height }, serviceWorkers: 'block', ...(session ? { storageState: session.state } : {}), ...(phone ? { isMobile: true, hasTouch: true, deviceScaleFactor: 2 } : {}) });
   const refused = [];
@@ -296,6 +296,31 @@ export async function openWeb(dir, config, { phone = false, signedOut = false, v
     }
   };
 
+  /**
+   * Whether the account or workspace named by "mustShow" is still the one in use. Being behind a dialog is fine here.
+   * Some pages, and most phones, never show it. The app's first page then decides, in a desktop-size tab of its own.
+   */
+  let moved = false;
+  const inPlace = async () => {
+    const { role, name } = config.mustShow;
+    const shows = async at => {
+      const found = role && role !== 'text' ? at.getByRole(role, { name, exact: true, includeHidden: true }) : at.getByText(name, { exact: true });
+      for (const el of await found.all().catch(() => [])) if (await el.isVisible().catch(() => false)) return true;
+      return false;
+    };
+    if (await shows(page)) return true;
+    const seen = refused.length, kept = logs, tab = await context.newPage();
+    logs = { consoleErrors: [], failedRequests: [] };
+    try {
+      await tab.setViewportSize(DESKTOP);
+      await tab.goto(config.baseUrl, { waitUntil: 'load', timeout: 20000 }).catch(() => {});
+      for (const end = Date.now() + CHECK_MS; ; await tab.waitForTimeout(100)) {
+        if (await shows(tab)) return true;
+        if (Date.now() >= end) return false;
+      }
+    } finally { refused.length = seen; logs = kept; await tab.close().catch(() => {}); }
+  };
+
   // A page with no phone layout is laid out wider than the phone and shrunk to fit, so ask the page.
   const size = async () => phone ? page.evaluate(() => ({ width: document.documentElement.clientWidth, height: Math.round(document.documentElement.clientWidth * visualViewport.height / visualViewport.width) })) : viewport;
 
@@ -311,6 +336,15 @@ export async function openWeb(dir, config, { phone = false, signedOut = false, v
       catch (e) { walled ||= Boolean(e.walled) || refused.length > before && !isOffLimits(refused.at(-1), config); expired = Boolean(session) && walled; throw e; }
     },
     goto,
+    /** Stops the audit when it is not in the account or workspace that "mustShow" names. `by` is what may have moved it. */
+    async stayed(by) {
+      if (!config.mustShow || signedOut || await inPlace()) return;
+      moved = true;
+      const { name } = config.mustShow, query = by && URL.canParse(by) && [...new URL(by).searchParams.keys()][0];
+      throw Object.assign(new Error(by
+        ? `Stopped: "${name}" no longer shows after ${by}, so it may have moved to another account or workspace. ${query ? `If so, add "?${query}=" to` : 'If so, leave it out, or add its path to'} "offLimits" in config.json. Check that the app is back in the right place, then run this again.`
+        : `Stopped: "${name}" does not show in the app. This may be another account or workspace. Ask the person to switch to the right one, or correct "mustShow" in config.json.`), { moved: true });
+    },
     /** Performs one action. Returns how long the app took in ms, and where the control was (0 to 1). */
     async act(action) {
       const before = refused.length, asked = moves.asked, from = page.url();
@@ -390,6 +424,7 @@ export async function openWeb(dir, config, { phone = false, signedOut = false, v
     async close() {
       try {
         if (expired) await expireSession(dir, session);
+        else if (moved) { /* keep the sign-in as it was before the move */ }
         else if (session && isAllowed(page.url(), config) && !isSignInAddress(page.url(), config)) await renewSession(dir, session, await context.storageState({ indexedDB: true }).catch(() => context.storageState()));
       } catch { /* the page is gone, so keep the sign-in as it was */ }
       await browser.close();
