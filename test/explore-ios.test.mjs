@@ -326,6 +326,9 @@ test('a screen without a heading is named after its largest text near the top, w
   assert.equal(screenOf(work).title, 'Work');
   assert.equal(screenOf(work).url, screenOf(work.map(x => ({ ...x, frame: undefined }))).url);
   assert.equal(screenOf([c('image', 'Logo')]).title, 'Untitled screen');
+  const bar = c('heading', '', 'RNSScreen', { type: 'NavigationBar' });
+  assert.equal(screenOf([bar, ...work]).title, 'Work');
+  assert.equal(screenOf([bar]).title, 'RNSScreen');
 });
 
 test('scrolling a screen without a heading does not make it another screen', async () => {

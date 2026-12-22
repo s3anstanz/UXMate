@@ -10,6 +10,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 - Ask every setup question for an iPhone audit in one message, and choose the iPhone model with `uxmate init --ios --device`.
 - Sign in to an iPhone app once, by hand, on a simulator that UXMate opens from the live page. Every recording then starts signed in, with pictures, and the simulator is deleted when the audit ends.
+- Check what a text field of an iPhone app holds, and match a label by its start with `*`.
 
 ### Changed
 
@@ -24,6 +25,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - An iPhone screen without a heading is named after its largest text, not "Untitled screen".
 - Exploring an iPhone app scrolls a list that has a sideways row of filters or cards above or inside it.
 - Restarting the live page no longer ends the sign-in.
+- Checks and taps work in React Native apps, which draw every text twice.
 - A detail that loads late no longer stops the exploration of an iPhone app.
 - Exploring an iPhone app follows a custom tab bar once, switches tabs without starting the app again, and lists what it skipped by reason.
 - Workflows can pick an option from a dropdown.

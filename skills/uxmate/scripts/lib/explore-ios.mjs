@@ -4,7 +4,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { brief } from './crawl.mjs';
 import { resolveValue } from './safety.mjs';
 import { openIos } from './drivers/ios.mjs';
-import { headingOf, screenOf, scrollsOf, skipReason, matches } from './drivers/ios-screen.mjs';
+import { findAll, headingOf, screenOf, scrollsOf, skipReason } from './drivers/ios-screen.mjs';
 import { hasState, readState, stateDir, writeState } from './state.mjs';
 
 function proposal(page, root) {
@@ -58,7 +58,7 @@ function offers(tree, navigation, skip) {
     if (c.role === 'tab')
       locator.container = c.containers.includes('TabBar') ? 'TabBar' : 'SegmentedControl';
     else if (c.accessibilityIdentifier) locator.accessibilityIdentifier = c.accessibilityIdentifier;
-    if (tree.filter((x) => matches(x, locator)).length !== 1) {
+    if (findAll(tree, locator).length !== 1) {
       skip('Ambiguous control', c);
       continue;
     }
@@ -89,6 +89,8 @@ function offers(tree, navigation, skip) {
   return actions;
 }
 
+/** What a person typed is not needed to tell screens apart, so it is not saved. */
+const unfilled = (tree) => tree.map(({ value, ...c }) => c); // eslint-disable-line no-unused-vars
 class Limit extends Error {}
 export async function exploreIos(
   dir,
@@ -200,7 +202,7 @@ export async function exploreIos(
   async function inReach({ action, stays }) {
     if (!stays || !current) return false;
     const { tree } = await observe();
-    const found = tree.filter((c) => matches(c, action));
+    const found = findAll(tree, action);
     return found.length === 1 && !skipReason(found[0], navigation) && !tree.some((c) => c.role === 'dialog');
   }
   function enqueue(view, page, path) {
@@ -215,7 +217,7 @@ export async function exploreIos(
       if (offered.has(key)) continue;
       offered.add(key);
       // Many apps draw their own tab bar out of plain buttons. A control that stays put on every screen is followed once.
-      const c = !scroll && action.role !== 'tab' && view.tree.find((x) => matches(x, action));
+      const c = !scroll && action.role !== 'tab' && findAll(view.tree, action)[0];
       let stays = action.role === 'tab';
       if (c?.frame && !c.containers.some((k) => ['ScrollView', 'Table', 'CollectionView', 'Cell'].includes(k))) {
         const fixed = JSON.stringify([c.role, c.name, c.accessibilityIdentifier, c.frame]);
@@ -279,7 +281,7 @@ export async function exploreIos(
       alternatePaths: [],
       links: [],
       scrolls: [],
-      controls: tree,
+      controls: unfilled(tree),
       ...(captured === false ? { captureOmitted: 'Sensitive input' } : { screenshot }),
       consoleErrors: [],
       failedRequests: [],
@@ -326,7 +328,7 @@ export async function exploreIos(
           const captured = await driver.screenshot(join(stateDir(dir), file));
           from.scrolls.push({
             path,
-            controls: view.tree,
+            controls: unfilled(view.tree),
             viewport: view.viewport,
             ...(captured === false ? { captureOmitted: 'Sensitive input' } : { screenshot: file }),
           });

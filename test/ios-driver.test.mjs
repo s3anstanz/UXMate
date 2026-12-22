@@ -353,6 +353,8 @@ test('a web walk refuses a check for a switch, which it could not make', async (
   const dir = tempProject();
   writeState(dir, 'workflows', { workflows: [flow('w', { steps: [step('one', [], { expect: { name: 'Remind me', on: true } })] })] });
   await assert.rejects(walk(dir, 'w'), /iOS project/);
+  writeState(dir, 'workflows', { workflows: [flow('w', { steps: [step('one', [], { expect: { name: 'Title', value: 'Buy milk' } })] })] });
+  await assert.rejects(walk(dir, 'w'), /iOS project/);
 });
 
 /** An app that shows each of these screens for a number of looks, then stays on the last. */
@@ -400,4 +402,40 @@ test('a picture is taken again when the screen changes under it', async () => {
   assert.equal(await driver.screenshot(file), true);
   assert.equal(shots, 2);
   assert.equal((await driver.tree())[0].name, '3 forms');
+});
+
+/** A screen the way React Native draws it: every text inside an identical text, and cards that read as one long label. */
+function reactNative(field = 'Buy milk') {
+  const at = (type, y, label, more) => ({ type, label, rect: { x: 10, y, width: 200, height: 40 }, isVisible: '1', ...more });
+  return { type: 'Application', rect: { x: 0, y: 0, width: 393, height: 852 }, children: [
+    { type: 'NavigationBar', label: '', rawIdentifier: 'RNSScreen', rect: { x: 0, y: 40, width: 393, height: 50 }, isVisible: '1' },
+    at('StaticText', 100, 'Site visit', { rawIdentifier: 'heading', children: [at('StaticText', 100, 'Site visit')] }),
+    at('Button', 200, 'Fence check, 1 of 5 forms started'), at('Button', 250, 'Roof check, 0 of 2 forms started'),
+    at('TextField', 300, 'Title', { value: field }),
+  ] };
+}
+
+test('a text drawn inside an identical text counts once', () => {
+  const texts = controls(reactNative()).filter((c) => c.type === 'StaticText');
+  assert.deepEqual(texts.map((c) => [c.name, c.accessibilityIdentifier]), [['Site visit', 'heading']]);
+});
+
+test('checks can match the start of a label and what a text field holds', async () => {
+  const driver = iosDriver({ source: async () => reactNative(), mobile: async () => active, call: async () => [] }, config, { patience });
+  assert.equal((await driver.check({ name: 'Fence check*' })).passed, true);
+  assert.equal((await driver.check({ name: 'Site visit' })).passed, true);
+  assert.deepEqual(await driver.check({ name: '*' }), { passed: false, saw: 'It was not on the screen' });
+  assert.deepEqual(await driver.check({ role: 'textbox', name: 'Title', value: 'Buy milk' }), { passed: true });
+  assert.deepEqual(await driver.check({ role: 'textbox', name: 'Title', value: 'Buy oat milk' }), { passed: false, saw: 'It held "Buy milk"' });
+});
+
+test('a tap can name the start of a label', async () => {
+  const taps = [], api = { source: async () => reactNative(), mobile: async () => active, call: async (path, body) => {
+    if (path === '/elements') { assert.match(body.value, /Fence check, 1 of 5 forms started/); return [{ [key]: 'fence' }]; }
+    if (path.endsWith('/attribute/label')) return 'Fence check, 1 of 5 forms started';
+    if (path.endsWith('/enabled')) return true;
+    taps.push(path);
+  } };
+  await iosDriver(api, config, { approveActions: true, patience }).act({ type: 'click', name: 'Fence check*' });
+  assert.deepEqual(taps, ['/element/fence/click']);
 });

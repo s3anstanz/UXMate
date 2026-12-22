@@ -108,10 +108,10 @@ Use the existing workflows schema. A step can include an expected visible contro
 }
 ```
 
-- Prefer a stable accessibilityIdentifier. A name matches the spoken label. Both must agree when both are given. A role or ancestor container can constrain the match. An ambiguous live match stops the path.
+- Prefer a stable accessibilityIdentifier. A name matches the spoken label. Both must agree when both are given. A role or ancestor container can constrain the match. An ambiguous live match stops the path. End a name with `*` when only its start stays the same, as in `"Fence check*"` for a card that reads "Fence check, 1 of 5 forms started".
 - Use launch, click, fill, back, swipe up or down, and press Enter or Return. Back requires the system BackButton inside a navigation bar. Unsupported actions fail without a fallback tap.
 - Include an expectation for the starting screen and every navigation or submission. Without one the walker checks visual tree stability only. An expected control proves its presence, not business success.
-- A check with both an identifier and a `name` tests the exact words. Add `"absent": true` for something that must be gone, or `"on": true` or `false` for a switch. Each check has 15 seconds to come true. An `expect` can be a list.
+- A check with both an identifier and a `name` tests the exact words. Add `"absent": true` for something that must be gone, or `"on": true` or `false` for a switch. For what a text field holds, name the field and add its `value`, as in `{"role":"textbox", "name":"Title", "value":"Buy milk"}`. Each check has 15 seconds to come true. An `expect` can be a list.
 - To check that a change was saved, make the trip explicit: save, go back, open the same record again and expect the new words there. Add a `launch` step and open it once more to check that it survives a restart. The words shown right after saving prove nothing.
 - A failed check keeps the picture and what the screen said, then ends that path, because going on from the wrong screen could tap something nobody reviewed. A screen that could not be read is reported as a step that could not be performed, never as a failed or passed check.
 - `login` steps follow the initial launch, unless the person signed in by hand. Set skipLogin on a sign-in workflow. A later launch restarts the app without resetting the fixture or repeating login.

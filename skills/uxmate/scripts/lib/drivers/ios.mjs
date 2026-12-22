@@ -1,4 +1,4 @@
-import { screenOf, scrollsOf, skipReason, matches, isRiskyControl } from './ios-screen.mjs';
+import { findAll, screenOf, scrollsOf, skipReason, isRiskyControl } from './ios-screen.mjs';
 import { writeFileSync } from 'node:fs';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { resolveValue } from '../safety.mjs';
@@ -32,7 +32,7 @@ const yes = (v) => [true, 1, '1', 'true'].includes(v);
 
 export function controls(root) {
   const out = [];
-  function visit(n, ancestors) {
+  function visit(n, ancestors, identifier = n.rawIdentifier) {
     const type = n.type.replace(/^XCUIElementType/, '');
     if (type === 'Keyboard') return;
     const { x, y, width, height } = n.rect ?? {};
@@ -41,21 +41,24 @@ export function controls(root) {
     let role = roles[type];
     if (type === 'Button' && (inside('TabBar') || inside('SegmentedControl'))) role = 'tab';
     if (type === 'StaticText' && inside('NavigationBar')) role = 'heading';
-    if (visible && role && width > 0 && height > 0) {
+    // React Native draws each text inside an identical one. Only the inner one counts, with the identifier of either.
+    const twin = type === 'StaticText' && n.children?.find((k) => k.type.endsWith('StaticText') && k.label === n.label && JSON.stringify(k.rect) === JSON.stringify(n.rect));
+    if (visible && role && !twin && width > 0 && height > 0) {
       out.push({
         role,
         type,
         name: n.label ?? '',
 
-        accessibilityIdentifier: n.rawIdentifier ?? '',
+        accessibilityIdentifier: identifier ?? '',
         containers: ancestors.flatMap((a) => [a.type, a.id]).filter(Boolean),
         frame: [x, y, width, height],
         enabled: yes(n.isEnabled ?? n.enabled ?? true),
         selected: yes(n.isSelected ?? n.selected) || (role === 'tab' && n.value === '1'),
         ...(role === 'switch' ? { on: yes(n.value) } : {}),
+        ...(role === 'textbox' && type !== 'SecureTextField' ? { value: String(n.value ?? '') } : {}),
       });
     }
-    for (const child of n.children ?? []) visit(child, [...ancestors, { type, id: n.rawIdentifier }]);
+    for (const child of n.children ?? []) visit(child, [...ancestors, { type, id: n.rawIdentifier }], child === twin ? child.rawIdentifier || identifier : undefined);
   }
   visit(root, []);
   return out;
@@ -71,7 +74,7 @@ const isBare = (tree) => tree.every((c) => ['image', 'scroll'].includes(c.role))
 function select(tree, locator) {
   const { name, accessibilityIdentifier } = locator;
   if (!accessibilityIdentifier && !name) throw Error('A label or accessibility identifier is required');
-  const found = tree.filter((c) => matches(c, locator));
+  const found = findAll(tree, locator);
   if (found.length > 1) throw Error('Ambiguous iOS target. Specify an identifier or container');
   return found[0];
 }
@@ -123,13 +126,14 @@ export function iosDriver(api, config, { approveActions = false, patience = 1500
     waitedFor = snapshot.signature;
   }
   /** Why a check failed, from the screen it ended on. */
-  function said(tree, locator, absent) {
-    const found = tree.filter((c) => matches(c, locator));
+  function said(tree, locator, absent, value) {
+    const found = findAll(tree, locator);
     if (absent) return 'It was still on the screen';
     if (found.length > 1) return 'More than one control matched';
+    if (found.length && value !== undefined) return found[0].value === undefined ? 'It is not a text field that can be read' : sensitive ? 'It held something else' : `It held ${quote(found[0].value)}`;
     if (found.length) return found[0].on === undefined ? 'It is not a switch' : `It was ${found[0].on ? 'on' : 'off'}`;
     const { name, ...rest } = locator;
-    const same = locator.accessibilityIdentifier && name !== undefined ? tree.filter((c) => matches(c, rest)) : [];
+    const same = locator.accessibilityIdentifier && name !== undefined ? findAll(tree, rest) : [];
     if (same.length !== 1) return 'It was not on the screen';
     return sensitive ? 'It said something else' : `It said ${quote(same[0].name)}`;
   }
@@ -137,7 +141,7 @@ export function iosDriver(api, config, { approveActions = false, patience = 1500
    * Waits for an expected outcome, on a screen that has stopped changing. A screen that cannot be read
    * throws, so "it did not happen" is never confused with "it could not be checked".
    */
-  async function check({ absent = false, on, ...locator }) {
+  async function check({ absent = false, on, value, ...locator }) {
     const until = Date.now() + patience;
     let previous, current, still;
     do {
@@ -148,13 +152,13 @@ export function iosDriver(api, config, { approveActions = false, patience = 1500
       if (!still) continue;
       snapshot = current;
       if (!current.tree.length) continue;
-      const found = current.tree.filter((c) => matches(c, locator));
-      if (absent ? !found.length : found.length === 1 && (on === undefined || found[0].on === on))
+      const found = findAll(current.tree, locator);
+      if (absent ? !found.length : found.length === 1 && (on === undefined || found[0].on === on) && (value === undefined || found[0].value === value))
         return { passed: true };
     } while (Date.now() < until);
     if (!still) throw Error('iOS screen did not settle');
     if (!current.tree.length) throw Error('The iOS screen was empty, so it could not be checked');
-    return { passed: false, saw: said(current.tree, locator, absent) };
+    return { passed: false, saw: said(current.tree, locator, absent, value) };
   }
   async function launch(initial) {
     if (!initial) await mobile('terminateApp', { bundleId });
@@ -202,6 +206,7 @@ export function iosDriver(api, config, { approveActions = false, patience = 1500
     // The predicate cannot express a container, so keep the live element at the
     // snapshot frame that the container-scoped locator chose.
     if (found.length > 1) found = await atFrame(found, c.frame);
+    if (c.type === 'StaticText') found = found.slice(-1); // the inner one of a text drawn twice
     if (found.length !== 1 || !found[0][elementKey])
       throw Error('Missing or ambiguous live iOS target');
     const path = '/element/' + found[0][elementKey];

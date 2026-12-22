@@ -40,9 +40,10 @@ async function boxOf(driver, tree, at, { width, height }, phone) {
 export const expected = step => step.expect === undefined ? [] : [].concat(step.expect);
 
 /** An expected outcome in plain words, such as: "Task saved" shows. */
-export function expectation({ role, name, url, absent, on, accessibilityIdentifier }) {
+export function expectation({ role, name, url, absent, on, value, accessibilityIdentifier }) {
   if (url !== undefined) return `the address ${absent ? 'no longer starts' : 'starts'} with ${url}`;
   const label = name ?? accessibilityIdentifier, what = role && role !== 'text' ? `the ${role} "${label}"` : `"${label}"`;
+  if (value !== undefined) return `${what} holds "${value}"`;
   return `${what} ${absent ? 'is gone' : on === undefined ? 'shows' : on ? 'is on' : 'is off'}`;
 }
 
@@ -208,8 +209,8 @@ async function record(dir, workflowId, { screens = ['desktop', 'phone'], ...opti
     if (!options.approveActions && actions.some(a => a.type !== 'launch')) throw Error('Review the iOS workflow and login steps, then pass --approve-actions');
     options.skipLogin = workflow.skipLogin;
     out.platform = 'ios';
-  } else if (actions.some(a => a.type === 'back' || a.accessibilityIdentifier || a.container) || workflow.steps.some(s => expected(s).some(e => e.on !== undefined))) {
-    throw Error('Native locators, back and switch checks require an iOS project');
+  } else if (actions.some(a => a.type === 'back' || a.accessibilityIdentifier || a.container) || workflow.steps.some(s => expected(s).some(e => e.on !== undefined || e.value !== undefined))) {
+    throw Error('Native locators, back, and checks of a switch or of what a text field holds require an iOS project');
   }
   /** Puts each result in place as it comes, and tells the live page which step is next. */
   const follow = (on, keep) => {
