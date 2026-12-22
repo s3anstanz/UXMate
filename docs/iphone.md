@@ -6,4 +6,6 @@ Before it starts, it asks everything in one message: which build to test, where 
 
 For safety, iPhone exploration only taps controls you have reviewed as read-only, and every recorded action needs your approval first. Point it at a test build that cannot reach production data. The details are in [the iOS guide](../skills/uxmate/references/ios.md), and [Tidy](../sample-ios/README.md) is a small sample app to try it on.
 
+If your app needs signing in, press **Open the simulator** on the live page, sign in on the simulator named "UXMate sign-in", and press **I'm signed in**. UXMate records on copies of that simulator, never sees your password, and deletes it when the audit ends.
+
 Real devices, iPads and Android are not supported yet. iPhone support has been tested with the Tidy sample on iPhone 16 and iPhone 17.

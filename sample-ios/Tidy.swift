@@ -37,8 +37,15 @@ final class Tasks: ObservableObject {
 @main
 struct Tidy: App {
     @StateObject private var tasks = Tasks()
+    @AppStorage("locked") private var locked = ProcessInfo.processInfo.arguments.contains("--sign-in")
+    @AppStorage("signedIn") private var signedIn = false
+    init() {
+        // Remembered, because only the first launch gets the arguments.
+        if ProcessInfo.processInfo.arguments.contains("--sign-in") { UserDefaults.standard.set(true, forKey: "locked") }
+    }
     var body: some Scene {
         WindowGroup {
+            if locked && !signedIn { SignIn(signedIn: $signedIn) } else {
             TabView {
                 Inbox().tabItem { Label("Tasks", systemImage: "checklist") }
                 NavigationStack {
@@ -80,10 +87,23 @@ struct Tidy: App {
                     }.navigationTitle("Settings")
                 }.tabItem { Label("Settings", systemImage: "gear") }
             }.environmentObject(tasks).tint(.indigo)
+            }
         }
     }
     @State private var selected: Item?
     @State private var showAlert = false
+}
+
+/// Shown after a launch with --sign-in, until someone signs in. Any password works.
+struct SignIn: View {
+    @Binding var signedIn: Bool
+    @State private var password = ""
+    var body: some View {
+        Form {
+            SecureField("Password", text: $password).accessibilityIdentifier("signin.password")
+            Button("Sign in") { signedIn = true }.disabled(password.isEmpty)
+        }
+    }
 }
 
 struct Inbox: View {

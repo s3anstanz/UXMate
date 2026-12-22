@@ -2,6 +2,7 @@ import { spawn } from 'node:child_process';
 import { chmodSync, existsSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { SIGN_IN_PHONE } from './drivers/simulator.mjs';
 import { openWeb } from './drivers/web.mjs';
 import { loadMemory } from './memory.mjs';
 import { hasLoginSteps } from './safety.mjs';
@@ -184,7 +185,8 @@ export async function awaitSignIn(dir, say, ms = 90000) {
     const page = await serving(dir), live = page?.live, state = (await signInStatus(dir))?.state === 'open' ? 'open' : live?.signIn?.state;
     if (!['checking', 'needed', 'open'].includes(state)) return;
     if (state !== 'checking' && !said) { said = true; say('Waiting for the person to sign in...'); }
-    if (Date.now() > end) throw new Error(state === 'open' ? 'The person has not signed in yet. Remind them of the Chrome window that is open for it. Do other work meanwhile, then run this again.' : `The person has not signed in yet. Ask them to press "Sign in with Chrome" on the live page: ${address(page)}. Do other work meanwhile, then run this again.`);
+    const phone = readState(dir, 'config').platform === 'ios';
+    if (Date.now() > end) throw new Error(state === 'open' ? `The person has not signed in yet. Remind them of the ${phone ? `"${SIGN_IN_PHONE}" simulator` : 'Chrome window'} that is open for it. ${phone ? 'Once they say they are in, run "uxmate login --done".' : 'Do other work meanwhile, then run this again.'}` : `The person has not signed in yet. Ask them to press "${phone ? 'Open the simulator' : 'Sign in with Chrome'}" on the live page: ${address(page)}. Do other work meanwhile, then run this again.`);
   }
 }
 
@@ -198,10 +200,12 @@ export async function serveLive(dir, { idle = 30 * MINUTE, after = 10 * MINUTE }
   /** Whether the person should sign in, asked again on every beat because a window may be open. */
   const lookAtSignIn = async () => {
     const config = readState(dir, 'config'), { signInUrl, baseUrl } = config;
-    if (config.platform === 'ios') return;
+    // A build has to be confirmed before it is opened anywhere, also for signing in.
+    const ios = config.platform === 'ios' && config.ios;
+    if (ios && !ios.testBackendConfirmed) { signIn = null; return; }
     const held = await signInStatus(dir);
     const state = held && held.state !== 'idle' ? held.state : requested ? 'needed' : needs === undefined ? 'checking' : !needs && !held?.problem && !(signInUrl && !hasLoginSteps(config)) ? 'none' : skipped ? 'skipped' : 'needed';
-    signIn = { state, checking: held?.checking, problem: held?.problem ?? '', id: held?.id, url: signInUrl ?? baseUrl };
+    signIn = { state, checking: held?.checking, problem: held?.problem ?? '', id: held?.id, ...(ios ? { phone: SIGN_IN_PHONE } : { url: signInUrl ?? baseUrl }) };
   };
   const ended = new Promise(r => { close = r; });
   const now = () => {
@@ -220,7 +224,7 @@ export async function serveLive(dir, { idle = 30 * MINUTE, after = 10 * MINUTE }
       'POST /signin': async (req, send) => {
         let raw = '';
         for await (const chunk of req) { raw += chunk; if (raw.length > 5000) return send(413, 'Too much data'); }
-        try { if (raw) setSignInUrl(dir, JSON.parse(raw).url); } catch (e) { return send(400, e.message); }
+        try { if (raw && readState(dir, 'config').platform !== 'ios') setSignInUrl(dir, JSON.parse(raw).url); } catch (e) { return send(400, e.message); }
         skip(false); await startSignIn(dir); return {};
       },
       // The agent needs the person signed in, even if the first page is public or they skipped it before.
@@ -242,7 +246,9 @@ export async function serveLive(dir, { idle = 30 * MINUTE, after = 10 * MINUTE }
       const live = readState(dir, 'live'), of = [live.since, signIn?.id].join();
       if (signIn && of !== pictured) { pictured = of; if (signIn.id || live.since !== since) requested = false; since = live.since; needs = signIn.id ? false : undefined; skipped = live.skipSignIn ?? false;
         // Signing in took its own picture. Another browser here could use up a token the crawl is about to need.
-        if (!signIn.id) photographFirst(dir).then(n => { needs = n; }, () => { needs = false; });
+        // Nobody can tell from outside whether an iPhone app needs it, so the agent asks.
+        if (signIn.phone) needs = false;
+        else if (!signIn.id) photographFirst(dir).then(n => { needs = n; }, () => { needs = false; });
       }
     } catch { return; }
     if (state.report) forgetSession(dir);
