@@ -98,6 +98,15 @@ async function cleanUp(driver, cleanup, config, tag) {
   }
 }
 
+/** Keeps what was on screen when a step failed, so whoever fixes the step can see why. Nothing if it cannot be taken. */
+async function pictureOf(dir, driver, file) {
+  try {
+    mkdirSync(dirname(join(stateDir(dir), file)), { recursive: true });
+    await driver.screenshot(join(stateDir(dir), file));
+    return file;
+  } catch { return undefined; }
+}
+
 /**
  * Performs steps in the app. Each path starts in a clean session.
  * `options.open` supplies the driver; `options.viewport` sets the window size; `options.phone` uses a phone-size one.
@@ -147,11 +156,12 @@ export async function walkSteps(dir, config, steps, shotFolder, { open, approveA
           broken = checked.some(c => !c.passed);
           if (!broken && current.expectedScreen && current.expectedScreen !== driver.location()) throw Error('Unexpected native screen during replay');
         }
-        // A step shared by several paths keeps its first result, unless its check fails on a later one.
-        if (results.get(current.id).ok && !broken) continue;
+        // A step already recorded on an earlier path is still checked here, because the next step needs it to be ready.
         if (!ios) for (const e of expected(current)) {
           checked.push(driver.check ? await driver.check(tagged(e)) : { passed: false, saw: 'This kind of app cannot be checked yet' });
         }
+        // A step shared by several paths keeps its first result, unless its check fails on a later one.
+        if (results.get(current.id).ok && !broken) continue;
         const screenshot = `${shotFolder}/${current.id}.png`;
         mkdirSync(dirname(join(stateDir(dir), screenshot)), { recursive: true });
         const captured = await driver.screenshot(join(stateDir(dir), screenshot));
@@ -171,7 +181,10 @@ export async function walkSteps(dir, config, steps, shotFolder, { open, approveA
       }
     } catch (e) {
       const failed = current ?? path[0];
-      if (!results.get(failed.id).ok) results.set(failed.id, { id: failed.id, ok: false, error: e.message.split('\n')[0], url: driver.location() });
+      if (!results.get(failed.id).ok) {
+        const failure = ios ? undefined : await pictureOf(dir, driver, `${shotFolder}/${failed.id}.failed.png`);
+        results.set(failed.id, { id: failed.id, ok: false, error: e.message.split('\n')[0], url: driver.location(), ...(failure ? { failure } : {}) });
+      }
       onStep?.(results.get(failed.id));
     }
     try {

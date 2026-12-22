@@ -206,7 +206,7 @@ const commands = {
         for (const f of o.failed) { failed++; say(`  ${f.step} expected ${f.expect}. ${f.saw}`); }
         for (const s of steps) {
           if (s.captureOmitted) say(`  ${s.id} screenshot omitted: ${s.captureOmitted}`);
-          if (!s.ok) { failed++; say(`  ${s.id} failed: ${s.error}`); }
+          if (!s.ok) { failed++; say(`  ${s.id} failed: ${s.error}${s.failure ? ` What was on screen: .uxmate/${s.failure}` : ''}`); }
           if (s.wide) say(`  ${s.id} is too wide on ${screen}: the page is ${s.wide} px and the phone shows ${device.width}`);
           for (const e of [...(s.consoleErrors ?? []), ...(s.failedRequests ?? [])]) say(`  ${s.id} problem: ${e}`);
         }
