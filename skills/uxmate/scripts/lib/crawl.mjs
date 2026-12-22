@@ -44,14 +44,21 @@ async function photographOnPhone(dir, config, pages, device, main, onPage) {
   try {
     await driver.start();
     if (!driver.signedIn) for (const action of config.login ?? []) await driver.act(action);
+    await driver.stayed();
     for (const [n, p] of pages.entries()) {
       onPage(n);
       const file = p.screenshot.split('/').at(-1);
-      try { await driver.goto(p.url); } catch (e) { keep(p, { device: device.id, missed: e.message }); continue; }
+      try { await driver.goto(p.url); } catch (e) {
+        if (!e.walled) await driver.stayed(p.url);
+        keep(p, { device: device.id, missed: e.message });
+        continue;
+      }
       await driver.screenshot(join(folder, file));
       const wide = await driver.wide();
       keep(p, { device: device.id, screenshot: `${at}/${file}`, ...(wide ? { wide } : {}) });
     }
+    // Phones often hide the workspace, and asking the first page after every screen is slow, so it is asked once at the end.
+    await driver.stayed(`opening the pages on ${device.name}`);
   } finally { await driver.close(); }
 }
 

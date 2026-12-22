@@ -18,6 +18,7 @@ const north = { role: 'button', name: 'North shop' }, BODY = {
   '/': '<h1>Home</h1><a href="/plain">Plain</a><a href="/people">People</a><a href="/people?team=South">Ada</a><a href="/last">Last</a>',
   '/people': `<h1>People</h1><button onclick="d.hidden=false">New</button><button onclick="document.cookie='team=South; Path=/';location='/plain'">Move</button>
     <div id=d hidden role=dialog style="position:fixed;inset:0;background:#fff"><h2>New person</h2><button onclick="d.hidden=true">Close</button></div>`,
+  '/narrow': "<script>if (innerWidth < 600) document.cookie = 'team=South; Path=/'</script>",
   '/bill': '<h1>Bill</h1><a href="https://pay.example.com/invoice/SECRET?s=SECRET">Pay</a><a href="mailto:help@example.com">Help</a>',
 };
 let server, url, seen = [];
@@ -88,6 +89,11 @@ test('a crawl stops when a page that fails to open moves it', async () => {
   await assert.rejects(crawl(dir, { ...config, maxPages: 2 }, { seeds: ['/stuck?team=South'] }), /no longer shows after .*\/stuck/);
   const x = await crawl(dir, { ...config, offLimits: ['?team='] }, { seeds: ['/stuck'] });
   assert.ok(x.skipped.some(s => s.url.endsWith('/stuck')), 'a page that only fails is left out');
+});
+
+test('a crawl stops when a page moves it only on a phone', async () => {
+  const [dir, config] = project({ phone: true, phones: ['iphone-se'], offLimits: ['?team='] });
+  await assert.rejects(crawl(dir, config, { seeds: ['/narrow'] }), /no longer shows after opening the pages on iPhone SE/);
 });
 
 test('a phone walk that ends by only looking is still checked', async () => {
