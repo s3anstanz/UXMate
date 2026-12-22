@@ -283,6 +283,21 @@ test('new screenshots do not void an approval, but changed steps do', () => {
   assert.notEqual(workflowHash([w]), workflowHash([{ ...w, steps: w.steps.slice(0, 1) }]));
 });
 
+test('changing where a step goes or what address it checks voids an approval', () => {
+  const opens = (action, expect) => [flow('a', { steps: [step('one', [], { action, expect })] })];
+  const approved = opens({ type: 'goto', url: '/tasks' }, { url: '/tasks' });
+  assert.notEqual(workflowHash(opens({ type: 'goto', url: '/admin' }, { url: '/tasks' })), workflowHash(approved));
+  assert.notEqual(workflowHash(opens({ type: 'goto', url: '/tasks' }, { url: '/admin' })), workflowHash(approved));
+  assert.notEqual(workflowHash(opens({ type: 'goto', url: '/tasks' }, [{ url: '/tasks' }, { url: '/admin' }])), workflowHash(opens({ type: 'goto', url: '/tasks' }, [{ url: '/tasks' }, { url: '/done' }])));
+});
+
+test('changing an address in a phone-only step or a cleanup voids an approval', () => {
+  const goto = url => [{ type: 'goto', url }];
+  const phoneFirst = url => [flow('a', { steps: [step('one', [], { phoneFirst: goto(url) })] })], cleanup = url => [flow('a', { cleanup: goto(url) })];
+  assert.notEqual(workflowHash(phoneFirst('/menu')), workflowHash(phoneFirst('/admin')));
+  assert.notEqual(workflowHash(cleanup('/tasks')), workflowHash(cleanup('/admin')));
+});
+
 test('earlier verdicts come back only for workflows that did not change', async () => {
   const dir = projectWith([flow('a'), flow('b')]);
   submit(dir, { action: 'feedback', decisions: { a: right, b: right } });

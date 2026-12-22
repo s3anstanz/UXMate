@@ -213,6 +213,8 @@ export function initProject(dir, settings = {}) {
 
 // Captured by a walk, so not part of what a person approved.
 const CAPTURED = new Set(['screenshot', 'url', 'ms', 'fields', 'required', 'box', 'missed', 'captureOmitted', 'phone', 'otherPhones', 'phoneBox', 'checked']);
-const canonical = v => Array.isArray(v) ? v.map(canonical)
-  : isObj(v) ? Object.fromEntries(Object.keys(v).filter(k => !CAPTURED.has(k)).sort().map(k => [k, canonical(v[k])])) : v;
+// A step's own "url" is where the walk ended up. In these, it is an address the person approved.
+const APPROVED_URL = new Set(['action', 'expect', 'phoneFirst', 'cleanup']);
+const canonical = (v, within) => Array.isArray(v) ? v.map(x => canonical(x, within))
+  : isObj(v) ? Object.fromEntries(Object.keys(v).filter(k => !CAPTURED.has(k) || (k === 'url' && APPROVED_URL.has(within))).sort().map(k => [k, canonical(v[k], k)])) : v;
 export const workflowHash = workflows => createHash('sha256').update(JSON.stringify(canonical(workflows))).digest('hex');
