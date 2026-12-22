@@ -124,7 +124,7 @@ UXMate is released in numbered versions. The install command above always gets t
 To stay on one version until you choose to move, add it to the install command:
 
 ```bash
-npx skills add s3anstanz/UXMate@v0.1.0
+npx skills add s3anstanz/UXMate#v0.1.0
 ```
 
 To try changes that are not released yet, install from the `dev` branch. It is tested, but it can change at any time:

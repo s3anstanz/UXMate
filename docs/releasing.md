@@ -8,7 +8,7 @@ UXMate is released in numbered versions. Day-to-day work merges into `dev`. A re
 |---|---|---|
 | `main` (the default branch) | The latest release only | Everyone: `npx skills add s3anstanz/UXMate` |
 | `dev` | Every merged pull request | Maintainers and testers: `npx skills add s3anstanz/UXMate#dev` |
-| `vX.Y.Z` tags | One release each, never moved or deleted | Anyone pinning a version: `npx skills add s3anstanz/UXMate@vX.Y.Z` |
+| `vX.Y.Z` tags | One release each, never moved or deleted | Anyone pinning a version: `npx skills add s3anstanz/UXMate#vX.Y.Z` |
 
 ## Version numbers
 
@@ -37,7 +37,7 @@ If the version on `main` already has a release, the action does nothing, so merg
 
 ## Pre-releases
 
-To have people try a bigger change before everyone gets it, give `dev` a version with a suffix, such as `0.3.0-rc.1`, through a version pull request as in step 1. When the tests pass on `dev`, the action publishes it as a pre-release. Testers install it with `npx skills add s3anstanz/UXMate@v0.3.0-rc.1`, and `main` does not move.
+To have people try a bigger change before everyone gets it, give `dev` a version with a suffix, such as `0.3.0-rc.1`, through a version pull request as in step 1. When the tests pass on `dev`, the action publishes it as a pre-release. Testers install it with `npx skills add s3anstanz/UXMate#v0.3.0-rc.1`, and `main` does not move.
 
 ## Urgent fixes
 

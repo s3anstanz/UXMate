@@ -72,8 +72,10 @@ Rules:
    merging squashes them into one.
 9. Split a pull request that a reviewer could not read in one sitting.
 
-Squash is the only way to merge, so the PR title becomes the final commit
-subject. Write the PR title with the same subject-line rules.
+Pull requests are squash-merged, so the PR title becomes the final commit
+subject. Write the PR title with the same subject-line rules. The one
+exception is a release pull request from `dev` into `main`, which is merged
+with a merge commit so the two branches keep the same history.
 
 ## Branches and releases
 
