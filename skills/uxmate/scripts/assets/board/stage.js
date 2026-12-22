@@ -141,7 +141,10 @@ function arrangeMap(is) {
 }
 /** Sends every screen to its place: in its tray, or in the open scene. */
 function moveCards(is, ms) {
-  const open = scene() === is, t0 = performance.now(); is.until = t0 + ms; is.show = ms ? Math.min(is.show, .4) : is.show;
+  const open = scene() === is, t0 = performance.now();
+  // The tray travels with its screens. `seen` is where it is drawn, and `tray` is where it belongs.
+  if (is.tray) { const { x, y, w, h } = is.tray; is.slide = ms && is.seen && trayLight() > .3 ? { from: is.seen, t0, ms } : null; if (!is.slide) is.seen = { x, y, w, h }; }
+  is.until = t0 + ms; is.show = ms ? Math.min(is.show, .4) : is.show;
   for (const c of is.cards) {
     const to = open ? c.live && [c.rx, c.ry] : c.kind === 'now' && [c.hx, c.hy]; if (!to) continue;
     if (!ms || c.x === undefined || c.a < .03) { [c.x, c.y] = to; c.move = null; }
@@ -241,7 +244,7 @@ function addTray(is, add) {
     el.setAttribute('aria-label', `${w.title}. ${v ? said : 'Needs your call'}. ${size}. ${phones ? plural(phones, 'phone issue') : ''}`); forget(is.head);
   };
   is.fill();
-  add(el, () => { const o = trayLight() * (1 - is.on); if (o < .02 || !is.tray) return null; el.tabIndex = at.mode === 'home' ? 0 : -1; return { x: sx(is.tray.x), y: sy(is.tray.y), k: cam.s / home.s, w: is.tray.px.w, h: is.tray.px.h, o }; });
+  add(el, () => { const o = trayLight() * (1 - is.on); if (o < .02 || !is.tray) return null; el.tabIndex = at.mode === 'home' ? 0 : -1; return { x: sx(is.seen.x), y: sy(is.seen.y), k: is.seen.w * cam.s / is.tray.px.w, w: is.tray.px.w, h: is.seen.h * is.tray.px.w / is.seen.w, o }; });
 }
 function addHead(is, g, add) {
   const p = is.w?.proposal, fewer = is.main - is.propMain;
@@ -441,8 +444,8 @@ function sweep(c) {
   ctx.fillStyle = g; ctx.fill();
 }
 function drawTray(is, a) {
-  if (a < .01 || !is.tray || !inView(is.tray)) return;
-  path(is.tray, 24 / home.s); ctx.globalAlpha = a * (1 - is.ghost); ctx.fillStyle = C.tray; ctx.fill();
+  if (a < .01 || !is.seen || !inView(is.seen)) return;
+  path(is.seen, 24 / home.s); ctx.globalAlpha = a * (1 - is.ghost); ctx.fillStyle = C.tray; ctx.fill();
   ctx.globalAlpha = a; ctx.strokeStyle = is.ghost > .5 ? C.wire : C.edge; ctx.lineWidth = 1 / cam.s; if (is.ghost > .5) ctx.setLineDash([5 / cam.s, 5 / cam.s]); ctx.stroke(); ctx.setLineDash([]); ctx.globalAlpha = 1;
 }
 // The rest of the screen dims, and a clean outline draws itself around the control the open comment is about.
@@ -490,6 +493,7 @@ function tick(t) {
     const here = is === open;
     near(is, 'on', here ? 1 : 0); near(is, 'ghost', D[is.id]?.verdict === 'not_real' ? 1 : 0); near(is, 'near', here && close ? 1 : 0);
     if (t >= is.until - 140 || calm()) near(is, 'show', here ? 1 : 0);
+    if (is.slide) { const { from, t0, ms } = is.slide, u = clamp((t - t0) / ms, 0, 1), e = smooth(u); is.seen = Object.fromEntries(['x', 'y', 'w', 'h'].map(k => [k, lerp(from[k], is.tray[k], e)])); if (u >= 1) is.slide = null; dirty = true; }
     for (const c of is.cards) {
       if (c.move) { const u = clamp((t - c.move.t0) / c.move.ms, 0, 1), e = smooth(u); c.x = lerp(c.move.from[0], c.move.to[0], e); c.y = lerp(c.move.from[1], c.move.to[1], e); if (u >= 1) c.move = null; dirty = true; }
       if (c.tie < 1 && here && !c.move) { c.tie = calm() ? 1 : Math.min(1, c.tie + dt / 600); dirty = true; }

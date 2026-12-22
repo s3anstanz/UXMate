@@ -231,6 +231,20 @@ test('a new screen’s arrow draws itself in, and is there at once with reduced 
   }
 });
 
+test('trays and their screens move together when the board makes room', async t => {
+  const dir = await project(), { url } = await live(t, dir), some = n => ({ workflows: 'abcdefg'.slice(0, n).split('').map(recorded) });
+  writeState(dir, 'exploration', pages(1)); writeState(dir, 'workflows', some(2));
+  const { page } = await watch(t, url, { motion: true });
+  await until(async () => await page.locator('.place:visible').count() === 2); await sleep(1500);
+  await page.evaluate(() => { window.out = 0; window.seen = new Set(); const look = () => {
+    const shown = q => [...document.querySelectorAll(q)].filter(e => e.style.display !== 'none').map(e => e.getBoundingClientRect()), trays = shown('.place');
+    const loose = shown('.hit').filter(r => r.width > 4 && !trays.some(p => r.left >= p.left - 2 && r.right <= p.right + 2 && r.top >= p.top - 2 && r.bottom <= p.bottom + 2));
+    out = Math.max(out, loose.length); seen.add(Math.round(trays[0]?.width)); requestAnimationFrame(look); }; look(); });
+  writeState(dir, 'workflows', some(7)); await until(async () => await page.locator('.place:visible').count() === 7); await sleep(1200);
+  const { out, sizes } = await page.evaluate(() => ({ out, sizes: seen.size }));
+  assert.ok(sizes > 3, 'the trays were seen moving'); assert.equal(out, 0);
+});
+
 test('a file caught halfway through being written changes nothing on the page', async t => {
   const dir = await project(), { url } = await live(t, dir);
   writeState(dir, 'exploration', pages(3));

@@ -53,7 +53,7 @@ async function take(data) {
   if (at.mode === 'map' && !pages.length) at.mode = 'home';
   build();
   if (at.key && !cards.has(at.key)) { at.key = null; if (at.mode === 'step') at.mode = 'route'; }
-  for (const is of islands) { const was = scenes.get(is.id); if (was) Object.assign(is, { on: was.on, show: was.show, near: was.near, ghost: was.ghost }); }
+  for (const is of islands) { const was = scenes.get(is.id); if (was) Object.assign(is, { on: was.on, show: was.show, near: was.near, ghost: was.ghost, seen: was.seen }); }
   for (const [k, c] of cards) { const was = place.get(k); if (was?.x !== undefined) Object.assign(c, { x: was.x, y: was.y, a: was.a, dim: was.dim }); }
   const shot = c => c.node ? pageShot(c.node) : c.step?.screenshot, isNew = c => c.kind === 'page' ? !place.has(c.key) : c.kind === 'now' && shot(c) && (!place.has(c.key) || !shot(place.get(c.key)));
   // The order screens were reached in, not the order they are laid out in.
