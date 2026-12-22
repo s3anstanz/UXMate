@@ -58,14 +58,25 @@ export const DESKTOP = { width: 1280, height: 800 };
 
 /**
  * What a click at the middle of a control would land on: the control itself ("clear"), its own styled label
- * ("label"), something else such as an open dialog ("covered"), or nothing yet because it needs scrolling ("away").
+ * ("label"), or something else, such as an open dialog ("covered"). A control that only needs scrolling is tried
+ * where scrolling would put it, and then everything is put back, so looking never moves the page.
  */
 const REACH = el => {
-  const r = el.getBoundingClientRect(), x = r.x + r.width / 2, y = r.y + r.height / 2;
-  if (x < 0 || y < 0 || x >= innerWidth || y >= innerHeight) return 'away';
-  const top = el.getRootNode().elementFromPoint(x, y);
-  if (!top || el.contains(top)) return 'clear';
-  return [...(el.labels ?? [])].some(l => l.contains(top)) ? 'label' : 'covered';
+  const land = () => {
+    const r = el.getBoundingClientRect(), x = r.x + r.width / 2, y = r.y + r.height / 2;
+    if (x < 0 || y < 0 || x >= innerWidth || y >= innerHeight) return 'covered';
+    const top = el.getRootNode().elementFromPoint(x, y);
+    if (!top || el.contains(top)) return 'clear';
+    return [...(el.labels ?? [])].some(l => l.contains(top)) ? 'label' : 'covered';
+  };
+  const here = land();
+  if (here !== 'covered') return here;
+  const held = [];
+  for (let p = el; p; p = p.parentElement ?? p.getRootNode().host) held.push([p, p.scrollTop, p.scrollLeft]);
+  el.scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' });
+  const there = land();
+  for (const [p, top, left] of held) p.scrollTo({ top, left, behavior: 'instant' });
+  return there;
 };
 const TOGGLES = ['checkbox', 'radio', 'switch'], CONTROLS = ['button', 'link', 'textbox', 'combobox', 'tab', 'menuitem', ...TOGGLES];
 const described = ({ role, name, url, absent }) => {
@@ -181,14 +192,13 @@ export async function openWeb(dir, config, { phone = false, viewport = phone ? P
     const began = Date.now(), end = began + 5000;
     do {
       // A page behind a dialog keeps its controls, often with the same names, so prefer one a click would reach.
-      let away, covered;
+      // Exact names still come before loose ones, on screen or not.
+      let covered;
       for (const o of options) for (const el of await o.all()) {
         if (!await el.isVisible()) continue;
-        const reach = await el.evaluate(REACH).catch(() => 'covered');
-        if (reach === 'clear' || reach === 'label') return el;
-        if (reach === 'away') away ??= el; else covered ??= el;
+        if (await el.evaluate(REACH).catch(() => 'covered') !== 'covered') return el;
+        covered ??= el;
       }
-      if (away) return away;
       if (covered && Date.now() - began >= COVERED_MS) return covered;
       await page.waitForTimeout(100);
     } while (Date.now() < end);

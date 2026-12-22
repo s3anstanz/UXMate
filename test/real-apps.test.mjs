@@ -21,6 +21,9 @@ const PAGES = {
   '/dialog': `<h1>People</h1><label>Patient <input id=behind></label><button onclick="d.hidden=false">Create patient</button><p id=msg></p>
     <div id=d hidden><div class=over></div><div class=panel role=dialog aria-label="New patient"><h2>New patient</h2><label>Patient * <input id=front></label>
     <button onclick="d.hidden=true;msg.textContent='Patient created'">Create patient</button></div></div>`,
+  '/long': `<h1>Form</h1><label>Billing address <input id=loose></label><div style="height:3000px"></div><label>Address <input id=exact></label>`,
+  '/footer': `<h1>Form</h1><div style="position:fixed;inset:0;overflow:auto"><label>Billing city <input id=loose></label><div style="height:680px"></div><label>City <input id=exact></label><div style="height:400px"></div></div>
+    <div style="position:fixed;left:0;right:0;bottom:0;height:160px;background:#eee"><button>Save</button></div>`,
   '/checkbox': `<h1>Roles</h1><label class=card><input type=checkbox onchange="msg.textContent=this.checked?'Clinician on':'off'"><b>Clinician</b><span></span></label><p id=msg></p>`,
   '/slide': `<h1>List</h1><button onclick="open_()">Open</button><div id=d hidden class=panel role=dialog><h2>Drawer</h2></div>
     <script>function open_(){d.hidden=false;const a=performance.now();(function f(n){const u=Math.min(1,(n-a)/600);d.style.transform='translateX('+420*(1-u)+'px)';u<1&&requestAnimationFrame(f)})(a)}</script>`,
@@ -54,6 +57,19 @@ test('with a dialog open, typing fills the dialog even when the page behind has 
     await driver.goto('/dialog'); await driver.act(click('Create patient'));
     await driver.act({ type: 'fill', role: 'textbox', name: 'Patient', value: 'Ada' });
     assert.deepEqual(await driver.page.evaluate(() => [front.value, behind.value]), ['Ada', '']);
+  } finally { await driver.close(); }
+});
+
+test('an exact name wins over a loose one, even when it has to be scrolled to', async () => {
+  const dir = tempProject(url, { phone: false }), driver = await openWeb(dir, readState(dir, 'config'));
+  try {
+    for (const [page, name] of [['/long', 'Address'], ['/footer', 'City']]) {
+      await driver.goto(page);
+      assert.equal(await driver.check({ role: 'textbox', name }).then(r => r.passed), true, `${name} shows`);
+      assert.equal(await driver.page.evaluate(() => scrollY + [...document.querySelectorAll('div')].reduce((n, d) => n + d.scrollTop, 0)), 0, 'checking does not scroll');
+      await driver.act({ type: 'fill', role: 'textbox', name, value: 'here' });
+      assert.deepEqual(await driver.page.evaluate(() => [exact.value, loose.value]), ['here', ''], page);
+    }
   } finally { await driver.close(); }
 });
 
@@ -97,6 +113,13 @@ test('init leaves .gitignore alone when git already ignores .uxmate', () => {
   git('init', '-q'); writeFileSync(join(dir, '.git', 'info', 'exclude'), '.uxmate/\n');
   assert.deepEqual(initProject(dir, { baseUrl: url }), { gitignore: false });
   assert.equal(git('status', '--short'), '');
+});
+
+test('init still protects the folder when git ignores only some of its files', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'uxmate-')), git = (...a) => execFileSync('git', a, { cwd: dir, encoding: 'utf8' });
+  git('init', '-q'); writeFileSync(join(dir, '.git', 'info', 'exclude'), '.uxmate/config.json\n');
+  assert.deepEqual(initProject(dir, { baseUrl: url }), { gitignore: true });
+  assert.match(readFileSync(join(dir, '.gitignore'), 'utf8'), /^\.uxmate\/\*$/m);
 });
 
 test('the workflow list does not cover the race', async t => {
