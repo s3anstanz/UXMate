@@ -254,18 +254,19 @@ export async function exploreIos(
     }
     queue.unshift(...local);
   }
-  async function capture(view, path) {
-    const screenshot = folder + '/' + String(pages.length + 1).padStart(3, '0') + '.png';
-    const captured = await driver.screenshot(join(stateDir(dir), screenshot), { settling: true });
-    // The picture may show details that came in after the first look.
+  /** Takes the picture of a screen, and returns the screen as it was then: details may have come in after the first look. */
+  async function photograph(view, path, file) {
+    const captured = await driver.screenshot(join(stateDir(dir), file), { settling: true });
     const after = await observe();
-    if (after.viewport !== view.viewport) {
-      if (path.length && after.url !== view.url) throw Error('Screen changed during capture');
-      view = after;
-      current = after.viewport;
-      if (path.length) path.at(-1).viewport = after.viewport;
-      else root = after;
-    }
+    if (path.length && after.url !== view.url) throw Error('Screen changed during capture');
+    current = after.viewport;
+    if (path.length) path.at(-1).viewport = after.viewport;
+    else root = after;
+    return { view: after, picture: captured === false ? { captureOmitted: 'Sensitive input' } : { screenshot: file } };
+  }
+  async function capture(before, path) {
+    const screenshot = folder + '/' + String(pages.length + 1).padStart(3, '0') + '.png';
+    const { view, picture } = await photograph(before, path, screenshot);
     const { tree, viewport, ...info } = view;
     const exact = inventory.filter((item) => item.path === view.url);
     const candidates = exact.length ? exact : inventory.filter((item) => item.name === view.title);
@@ -289,7 +290,7 @@ export async function exploreIos(
       links: [],
       scrolls: [],
       controls: unfilled(tree),
-      ...(captured === false ? { captureOmitted: 'Sensitive input' } : { screenshot }),
+      ...picture,
       consoleErrors: [],
       failedRequests: [],
       networkAvailable: false,
@@ -314,7 +315,7 @@ export async function exploreIos(
       const from = parent.page;
       try {
         if (!(await inReach(job))) await restore(parent);
-        const view = await advance(action);
+        let view = await advance(action);
         const hop = { action, url: view.url, viewport: view.viewport, title: view.title };
         const path = [...parent.path, hop];
         if (action.type === 'swipe') {
@@ -332,12 +333,14 @@ export async function exploreIos(
           }
           views.add(key);
           const file = folder + '/scroll-' + views.size + '.png';
-          const captured = await driver.screenshot(join(stateDir(dir), file));
+          let picture;
+          ({ view, picture } = await photograph(view, path, file));
+          views.add(from.url + ':' + view.viewport);
           from.scrolls.push({
             path,
             controls: unfilled(view.tree),
             viewport: view.viewport,
-            ...(captured === false ? { captureOmitted: 'Sensitive input' } : { screenshot: file }),
+            ...picture,
           });
           enqueue(view, from, path);
           continue;

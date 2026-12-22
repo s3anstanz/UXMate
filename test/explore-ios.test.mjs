@@ -378,3 +378,16 @@ test('a button that shares its words and place with one on another screen is not
   assert.deepEqual(page('Beta of Home').path.map((h) => h.action.name), ['Beta']);
   assert.deepEqual(page('Beta of Alpha').path.map((h) => h.action.name), ['Alpha', 'Beta']);
 });
+
+test('a row that finishes loading while a scrolled list is photographed is followed by its final name', async () => {
+  const x = setup({ navigation: [{ name: 'Ready row' }] });
+  let on = 'top', loaded = false;
+  const reset = async () => { on = 'top'; };
+  Object.assign(x.driver, { start: reset, restart: reset, explore: async (a) => { on = a.type === 'swipe' ? 'bottom' : a.name; },
+    screenshot: async (file) => { if (on === 'bottom') loaded = true; writeFileSync(file, PNG); },
+    tree: async () => on === 'Ready row' ? [title('Row')] : [title('List'), scroll, on === 'top' ? c('text', 'Intro') : item(loaded ? 'Ready row' : 'Loading row', '')] });
+  const { pages, failedPaths } = await x.run();
+  assert.equal(failedPaths, 0);
+  assert.ok(pages[0].scrolls[0].controls.some((k) => k.name === 'Ready row'));
+  assert.ok(pages.some((p) => p.title === 'Row'));
+});
