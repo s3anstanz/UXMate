@@ -69,3 +69,31 @@ test('the first way onward is the main path, and every other way is a side path'
   assert.deepEqual(lanes.map(l => [l.from, l.items.map(i => i.id)]), [[null, ['a', 'b', 'c']], ['a', ['x', 'y']]]);
   assert.ok(edges.some(e => e.from === 'c' && e.to === 'a' && !e.main), 'a loop back is kept');
 });
+
+const mapping = { ...options, lead: 1.8, gap: 32, gutter: 72, far: 190, row: 22, most: 560, least: 100, cozy: 124 };
+
+test('the map puts each screen in the column after the one that led to it, and nothing touches', () => {
+  const roll = dice(23);
+  for (let run = 0; run < 800; run++) {
+    const nodes = Array.from({ length: roll(0, 40) }, (_, i) => ({ parent: !i || !roll(0, 12) ? null : roll(0, i - 1), foot: wraps(roll(4, 60)) }));
+    const loose = Array.from({ length: roll(nodes.length ? 0 : 1, 2) }, () => ({ n: roll(1, 9), wide: true, head: wraps(20), foot: () => 40 }));
+    const room = { w: roll(300, 2400), h: roll(240, 1200) }, o = { ...mapping, aspect: run % 3 ? 1024 / 700 : 390 / 844, lead: run % 2 ? 1.8 : 1 }, p = Layout.web(nodes, loose, room, o);
+    const boxes = [...[...p.tree, ...p.frames.flat().map(f => ({ ...f, w: p.k }))].map(f => ({ x: f.x, y: f.y, w: f.w, h: f.h + f.foot })), ...p.heads];
+    boxes.forEach((a, i) => boxes.slice(i + 1).forEach(b => assert.ok(apart(a, b), `run ${run}: ${JSON.stringify([a, b, room])}`)));
+    assert.ok(boxes.every(b => b.x >= -.01 && b.y >= -.01 && b.x + b.w <= p.w + .01 && b.y + b.h <= p.h + .01), `run ${run}: inside the map`);
+    assert.ok(p.w <= room.w + .01 || p.k === o.least, `run ${run}: wider than the window only when screens cannot shrink further`);
+    nodes.forEach((n, i) => {
+      if (n.parent === null) return;
+      const a = p.tree[n.parent], b = p.tree[i], from = a.x + a.w, x = b.x;
+      assert.ok(x - from >= o.gutter - .01, `run ${run}: space for the arrow`);
+      assert.ok(boxes.every(c => c.x + c.w <= from + .01 || c.x >= x - .01 || c.y >= Math.max(a.y + a.h, b.y + b.h) || c.y + c.h <= Math.min(a.y, b.y)), `run ${run}: nothing stands between a screen and the one it led to`);
+    });
+  }
+});
+
+test('a small map centres the first screen beside the rest, and a long one opens on it', () => {
+  const star = n => [{ parent: null, foot: () => 24 }, ...Array.from({ length: n }, () => ({ parent: 0, foot: () => 24 }))], mid = f => f.y + f.h / 2, room = { w: 1200, h: 650 };
+  const small = Layout.web(star(3), [], room, mapping), long = Layout.web(star(30), [], room, mapping);
+  assert.ok(small.fits && Math.abs(mid(small.tree[0]) - mid(small.tree[2])) < 1);
+  assert.ok(!long.fits && Math.abs(mid(long.tree[0]) - mid(long.tree[1])) < 1 && long.tree[0].y < 1);
+});

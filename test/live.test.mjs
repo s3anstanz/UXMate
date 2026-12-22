@@ -190,6 +190,62 @@ test('new screens wait while the person is moving the board', async t => {
   await until(async () => await page.locator('.hit').count() === 5);
 });
 
+/** A first screen that links to all the others. */
+const star = n => { const { pages: all, ...rest } = pages(n); all[0].links = all.slice(1).map(p => ({ name: p.title, url: p.url })); return { pages: all, ...rest }; };
+
+test('the view stays on the newest screen until the person scrolls away, and Follow brings it back', async t => {
+  const dir = await project(), { url } = await live(t, dir), { page, errors } = await watch(t, url), crawling = reporter(dir, 'crawl');
+  const box = i => page.locator(`.hit[aria-label^="Screen: Screen ${i}."]`).boundingBox(), dock = async () => (await page.locator('#dock').boundingBox()).y;
+  const inView = async i => { const b = await box(i); return !!b && b.y >= 60 && b.y + b.height <= await dock(); }, follow = page.getByRole('button', { name: 'Follow' });
+  // New buttons are put in their places on the next frame, so a check straight after they appear would be too early.
+  const reach = async n => { crawling.save({ pages: star(n).pages }); await until(async () => await page.locator('.hit').count() === n); await page.evaluate(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(r))))); };
+  await reach(3); assert.ok(await inView(0) && await inView(2)); assert.equal(await follow.count(), 0);
+  await reach(12); await until(() => inView(11)); assert.equal(await inView(0), false);
+  await page.mouse.move(600, 300); await page.mouse.wheel(0, -3000);
+  await follow.waitFor(); await until(() => inView(0));
+  await reach(14); assert.ok(await inView(0), 'the view stays where the person left it'); assert.equal(await inView(13), false);
+  await follow.click(); await until(() => inView(13)); assert.equal(await follow.count(), 0);
+  await page.getByRole('button', { name: 'Screen: Screen 13.' }).click(); await follow.waitFor();
+  await reach(15); assert.equal(await inView(14), false, 'a screen being read stays open');
+  await follow.click(); await until(() => inView(14));
+  crawling.end(); assert.deepEqual(errors, []);
+});
+
+test('a person who moved away is not sent to the workflows when they appear', async t => {
+  const dir = await project(), { url } = await live(t, dir); writeState(dir, 'exploration', star(12));
+  const { page } = await watch(t, url), follow = page.getByRole('button', { name: 'Follow' });
+  await page.getByRole('button', { name: 'Screen: Screen 1.' }).click(); await follow.waitFor();
+  writeState(dir, 'workflows', { workflows: [recorded('a')] });
+  await page.locator('#dock').getByText(/Record|record/).first().waitFor(); await sleep(2500);
+  assert.equal(await page.locator('.place:visible').count(), 0);
+  await follow.click(); await page.locator('.place:visible').waitFor(); assert.equal(await follow.count(), 0);
+});
+
+test('a new screen’s arrow draws itself in, and is there at once with reduced motion', async t => {
+  for (const motion of [true, false]) {
+    const dir = await project(), { url } = await live(t, dir), { page } = await watch(t, url, { motion }), crawling = reporter(dir, 'crawl');
+    crawling.save({ pages: star(2).pages }); await until(async () => await page.locator('.hit').count() === 2);
+    // A line that is part of the way there is drawn as one long dash.
+    await page.evaluate(() => { window.partly = 0; const was = CanvasRenderingContext2D.prototype.setLineDash; CanvasRenderingContext2D.prototype.setLineDash = function (d) { window.partly += d.length > 0; return was.call(this, d); }; });
+    crawling.save({ pages: star(3).pages }); await until(async () => await page.locator('.hit').count() === 3); await sleep(1800); crawling.end();
+    assert.equal(await page.evaluate(() => window.partly > 0), motion);
+  }
+});
+
+test('trays and their screens move together when the board makes room', async t => {
+  const dir = await project(), { url } = await live(t, dir), some = n => ({ workflows: 'abcdefg'.slice(0, n).split('').map(recorded) });
+  writeState(dir, 'exploration', pages(1)); writeState(dir, 'workflows', some(2));
+  const { page } = await watch(t, url, { motion: true });
+  await until(async () => await page.locator('.place:visible').count() === 2); await sleep(1500);
+  await page.evaluate(() => { window.out = 0; window.seen = new Set(); const look = () => {
+    const shown = q => [...document.querySelectorAll(q)].filter(e => e.style.display !== 'none').map(e => e.getBoundingClientRect()), trays = shown('.place');
+    const loose = shown('.hit').filter(r => r.width > 4 && !trays.some(p => r.left >= p.left - 2 && r.right <= p.right + 2 && r.top >= p.top - 2 && r.bottom <= p.bottom + 2));
+    window.out = Math.max(window.out, loose.length); window.seen.add(Math.round(trays[0]?.width)); requestAnimationFrame(look); }; look(); });
+  writeState(dir, 'workflows', some(7)); await until(async () => await page.locator('.place:visible').count() === 7); await sleep(1200);
+  const { out, sizes } = await page.evaluate(() => ({ out: window.out, sizes: window.seen.size }));
+  assert.ok(sizes > 3, 'the trays were seen moving'); assert.equal(out, 0);
+});
+
 test('a file caught halfway through being written changes nothing on the page', async t => {
   const dir = await project(), { url } = await live(t, dir);
   writeState(dir, 'exploration', pages(3));
@@ -290,13 +346,15 @@ test('the page closes itself when nobody needs it, or its project is gone', asyn
 
 test('nothing on the live page covers or cuts off anything else, at any size', async t => {
   const long = 'Compare two suppliers, agree on a price, and send the contract to everyone who has to sign it';
-  const stages = [['reading', () => {}], ['exploring', dir => writeState(dir, 'inventory', inventory)], ['finding', dir => writeState(dir, 'exploration', pages(17))],
+  const stages = [['reading', () => {}], ['exploring', dir => writeState(dir, 'inventory', inventory)], ['finding', dir => writeState(dir, 'exploration', star(17))],
     ['recording', dir => writeState(dir, 'workflows', { workflows: [{ ...recorded('a'), title: long, goal: long }, recorded('b'), flow('c')] })], ['stuck', dir => quietFor(dir, 700)]];
   const dir = await project(), { url } = await live(t, dir), found = [];
   const sizes = [[1920, 1080], [1280, 720], [1000, 640], [768, 1024], [390, 844], [320, 568]];
   const open = await Promise.all(sizes.map(async ([width, height]) => ({ at: `${width}x${height}`, ...await watch(t, url, { width, height }) })));
   for (const [name, change] of stages) {
     change(dir); await sleep(name === 'reading' ? 200 : 2500);
+    // The view follows the workflow being recorded, so go back to the top, where nothing is halfway under a bar.
+    if (name === 'recording') { for (const { page } of open) { await page.mouse.move(160, 200); await page.mouse.wheel(0, -4000); } await sleep(800); }
     for (const { page, at } of open) {
       const bad = await page.evaluate(collisions);
       const early = name === 'reading' || name === 'exploring';

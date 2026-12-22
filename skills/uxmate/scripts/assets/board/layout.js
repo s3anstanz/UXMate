@@ -119,5 +119,49 @@ const Layout = (() => {
     return { ...pick, fits: pick.h <= room.h };
   }
 
-  return { lanesOf, worst, place, story, shelf };
+  /**
+   * Screens in columns, each one link further from the first, which is `lead` times as wide.
+   * A node: `parent` (an earlier index, or none), and foot(width) for its text height. `loose` groups go
+   * in rows underneath. If it cannot all fit, screens stay `cozy` and the first sits at the top, where the view opens.
+   */
+  function web(nodes, loose, room, o) {
+    const kids = nodes.map(() => []), col = [];
+    nodes.forEach((n, i) => { col[i] = n.parent == null ? i ? 1 : 0 : col[n.parent] + 1; if (n.parent != null) kids[n.parent].push(i); });
+    const deep = Math.max(0, ...col.map(c => c + 1)), size = c => c ? 1 : o.lead, span = deep ? o.lead + deep - 1 : 1, gutters = Math.max(0, deep - 1);
+    const lay = (k, top) => {
+      const gap = gutters ? Math.max(o.gutter, Math.min(o.far, (room.w - span * k) / gutters)) : 0, xs = Array.from({ length: deep }, (_, c) => c ? o.lead * k + gap + (c - 1) * (k + gap) : 0);
+      const half = c => size(c) * k / o.aspect / 2, foot = nodes.map((n, i) => n.foot(size(col[i]) * k)), tall = i => half(col[i]) * 2 + foot[i] + o.row, mid = [], free = [];
+      // Children first, then their parent beside the middle of them. Nothing goes above what its column already holds.
+      const put = i => {
+        const c = col[i], want = (free[c] ?? 0) + half(c), own = kids[i];
+        mid[i] = want;
+        if (own.length) {
+          const start = want - (top ? half(c + 1) : (own.reduce((n, j) => n + tall(j), 0) - foot[own.at(-1)] - o.row) / 2);
+          free[c + 1] = Math.max(free[c + 1] ?? start, start); own.forEach(put);
+          mid[i] = Math.max(want, top ? mid[own[0]] : (mid[own[0]] + mid[own.at(-1)]) / 2);
+        }
+        free[c] = mid[i] - half(c) + tall(i);
+      };
+      nodes.forEach((n, i) => { if (n.parent == null) put(i); });
+      const up = Math.min(0, ...nodes.map((_, i) => mid[i] - half(col[i])));
+      const tree = nodes.map((_, i) => ({ x: xs[col[i]], y: mid[i] - half(col[i]) - up, w: size(col[i]) * k, h: half(col[i]) * 2, foot: foot[i] }));
+      const wide = Math.max(0, ...tree.map(f => f.x + f.w)), end = Math.max(0, ...tree.map(f => f.y + f.h + f.foot)), some = loose.some(g => g.n);
+      const rows = some ? place(loose, Math.max(1, Math.floor((room.w + o.gap) / (k + o.gap))), k, o) : { frames: loose.map(() => []), heads: [], w: 0, h: 0 };
+      const w = Math.max(wide, rows.w), y = some && nodes.length ? end + o.row * 1.5 : end, inset = (w - wide) / 2, indent = (w - rows.w) / 2;
+      tree.forEach(f => { f.x += inset; });
+      for (const f of [...rows.frames.flat(), ...rows.heads]) { f.x += indent; f.y += y; }
+      return { k, w, h: y + rows.h, tree, frames: rows.frames, heads: rows.heads };
+    };
+    const most = Math.max(o.least, Math.floor(Math.min(o.most / o.lead, room.h * .8 * o.aspect / o.lead, (room.w - gutters * o.gutter) / span)));
+    const cozy = Math.min(most, Math.max(o.least, Math.floor(Math.min(o.cozy, room.h * .3 * o.aspect))));
+    let p = lay(most);
+    if (p.h > room.h) {
+      p = lay(cozy);
+      if (p.h > room.h) p = lay(cozy, true);
+      else { let lo = cozy, hi = most; while (hi - lo > 2) { const m = (lo + hi) >> 1, q = lay(m); if (q.h > room.h) hi = m; else { lo = m; p = q; } } }
+    }
+    return { ...p, fits: p.h <= room.h && p.w <= room.w };
+  }
+
+  return { lanesOf, worst, place, story, shelf, web };
 })();
