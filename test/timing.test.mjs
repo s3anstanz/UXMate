@@ -65,6 +65,17 @@ test('a side path waits for the steps it shares with the main one', async () => 
   assert.deepEqual(r.map(x => x.checked?.[0].passed), [undefined, true, true, true]);
 });
 
+test('a shared step whose check fails only on a side path is reported as failing', async () => {
+  const dir = tempProject(url, { phone: false });
+  let paths = 0;
+  const open = async () => {
+    const passed = ++paths === 1;
+    return { act: async () => ({ ms: 1 }), check: async () => passed ? { passed } : { passed, saw: 'Nothing' }, screenshot: async () => {}, tree: async () => [], size: async () => ({}), location: () => url, logs: () => ({}), close: async () => {} };
+  };
+  const r = await walkSteps(dir, readState(dir, 'config'), [step('list', [['main', 'go'], ['side', 'or']], { action: { type: 'goto', url: '/' }, expect: { name: 'Ready' } }), step('main'), step('side')], 'shots/w', { open });
+  assert.deepEqual(r.map(x => [x.ok, x.checked?.[0].passed]), [[true, false], [true, undefined], [true, undefined]]);
+});
+
 test('words behind an open dialog do not count as showing, but a notice above it does', () => using('/behind', async driver => {
   const shows = async name => (await driver.check({ name })).passed;
   assert.deepEqual([await shows('Harbour Street'), await shows('Loading'), await shows('Shop saved')], [false, true, true]);

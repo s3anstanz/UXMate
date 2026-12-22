@@ -161,7 +161,7 @@ export async function walkSteps(dir, config, steps, shotFolder, { open, approveA
           checked.push(driver.check ? await driver.check(tagged(e)) : { passed: false, saw: 'This kind of app cannot be checked yet' });
         }
         // A step shared by several paths keeps its first result, unless its check fails on a later one.
-        if (results.get(current.id).ok && !broken) continue;
+        if (results.get(current.id).ok && checked.every(c => c.passed)) continue;
         const screenshot = `${shotFolder}/${current.id}.png`;
         mkdirSync(dirname(join(stateDir(dir), screenshot)), { recursive: true });
         const captured = await driver.screenshot(join(stateDir(dir), screenshot));
