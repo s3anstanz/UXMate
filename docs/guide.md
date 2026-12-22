@@ -57,8 +57,6 @@ Start with **Overview** or **All screens**. Open a workflow to confirm its steps
 - **Copy for chat** copies the same summary for you to paste into another chat. Check for private data before sharing. Copying leaves the board open.
 - **Approve and run** authorizes the displayed checks. If every decision is settled and the count is zero, choose **Finalize without testing** to complete the review. Saving, copying and sending feedback never start tests. Accepted proposals go to `.uxmate/ux-backlog.md`. Ask your coding agent separately to implement any changes.
 
-![A settings screen at phone size, where the table runs off the screen, with the explanation beside it](images/phone.png)
-
 ## Read your results
 
 Open `.uxmate/report.html` after running `uxmate report`. It always opens on **Workflows**, the whole board: every journey, screen and rough spot, on desktop and phones. **Findings** holds the test results, and you can switch back at any time. In Findings, start with incomplete checks, then filter findings by type or device. Select a finding to inspect the steps, expected and observed behavior, and screenshot evidence. Keyboard users can tab through the findings and dismiss dialogs with Escape.

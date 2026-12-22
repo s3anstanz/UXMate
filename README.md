@@ -39,6 +39,8 @@ A page opens in your browser at the start and fills in as the audit runs.
 4. **You decide.** Mark each workflow **Seems right**, **Bad UX** or **Not a real workflow**. Choose Bad UX and you get a better flow to compare with the current one.
 5. **Test.** Simulated users and QA testers work through what you approved. A bug only counts once a second tester has reproduced it.
 
+![A settings screen at phone size, where the table runs off the screen, with the explanation beside it](docs/images/phone.png)
+
 You get a report that works offline, with the evidence for each finding and a fix request you can hand to your assistant. Run UXMate again after a release and it remembers your decisions and shows before and after.
 
 The [guide](docs/guide.md) covers the board, the report, signing in and rechecking a single bug.
