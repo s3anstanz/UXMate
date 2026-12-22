@@ -89,8 +89,9 @@ function offers(tree, navigation, skip) {
   return actions;
 }
 
-/** Whether a control sits in a row of three or more like it at the bottom of the screen, outside anything that scrolls. */
+/** Whether a control leads to the same place from every screen: a real tab, or one in a row of three or more like it at the bottom of the screen, outside anything that scrolls. */
 function inTabBar(c, tree) {
+  if (c.containers.includes('TabBar')) return true;
   if (!c.frame || c.containers.some((k) => ['ScrollView', 'Table', 'CollectionView', 'Cell'].includes(k))) return false;
   const bottom = Math.max(...tree.map((x) => (x.frame ? x.frame[1] + x.frame[3] : 0)));
   const row = tree.filter((x) => x.role === c.role && x.frame?.[1] === c.frame[1] && x.frame[3] === c.frame[3]);
@@ -176,15 +177,26 @@ export async function exploreIos(
     }
     return screen;
   }
-  async function reset() {
+  const same = (a, b) => a.url === b.url && a.viewport === b.viewport;
+  async function relaunch(known) {
     await perform(() => (root ? driver.restart() : driver.start()));
     if (!driver.signedIn && config.login?.length) {
       for (const a of config.login) await perform(() => driver.act(a));
       await driver.settle();
     }
-    const home = await arrive(root);
-    if (root && (home.url !== root.url || home.viewport !== root.viewport))
-      throw Error('Starting screen or fixture changed');
+    return arrive(known);
+  }
+  async function reset() {
+    let home = await relaunch(root);
+    if (root && !same(home, root)) {
+      // The first launch may have been caught before everything loaded. What two launches in a row agree on is the real start.
+      const again = home.title === root.title && (await relaunch(home));
+      if (!again || !same(again, home)) throw Error('Starting screen or fixture changed');
+      root = home = again;
+      seen.set(home.url, pages[0]);
+      views.add(home.url + ':' + home.viewport);
+      enqueue(home, pages[0], []);
+    }
     current = home.viewport;
     return home;
   }
@@ -210,36 +222,28 @@ export async function exploreIos(
     if (!stays || !current) return false;
     const { tree } = await observe();
     const found = findAll(tree, action);
-    return found.length === 1 && (found[0].role === 'tab' || inTabBar(found[0], tree)) && !skipReason(found[0], navigation) && !tree.some((c) => c.role === 'dialog');
+    return found.length === 1 && inTabBar(found[0], tree) && !skipReason(found[0], navigation) && !tree.some((c) => c.role === 'dialog');
   }
   function enqueue(view, page, path) {
     const local = [];
     for (const action of offers(view.tree, navigation, (reason, c) => skip(page.url, reason, c))) {
       const scroll = action.type === 'swipe';
-      const key = JSON.stringify([
-        action.role === 'tab' ? 'tabs' : page.url,
-        scroll ? view.viewport : null,
-        action,
-      ]);
+      const c = !scroll && findAll(view.tree, action)[0];
+      // A tab leads to the same place from every screen, so each is followed once. The segments of one screen are not tabs.
+      const stays = Boolean(c && inTabBar(c, view.tree)), tab = stays && action.role === 'tab';
+      const key = JSON.stringify([tab ? 'tabs' : page.url, scroll ? view.viewport : null, action]);
       if (offered.has(key)) continue;
       offered.add(key);
-      // Many apps draw their own tab bar out of plain buttons. It leads to the same places from every screen, so each is followed once.
-      const c = !scroll && action.role !== 'tab' && findAll(view.tree, action)[0];
-      let stays = action.role === 'tab';
-      if (c && inTabBar(c, view.tree)) {
+      // Many apps draw their own tab bar out of plain buttons.
+      if (stays && !tab) {
         const fixed = JSON.stringify([c.role, c.name, c.accessibilityIdentifier, c.frame]);
         if (offered.has(fixed)) {
           skip(page.url, 'Followed from another screen', c);
           continue;
         }
         offered.add(fixed);
-        stays = true;
       }
-      if (
-        action.role === 'tab' &&
-        (page.title === action.name || pages.some((p) => p.title === action.name))
-      )
-        continue;
+      if (tab && (page.title === action.name || pages.some((p) => p.title === action.name))) continue;
       if (path.length >= maxDepth) {
         limits.add('maxDepth');
         remaining++;

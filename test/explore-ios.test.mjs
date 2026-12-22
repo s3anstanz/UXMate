@@ -391,3 +391,26 @@ test('a row that finishes loading while a scrolled list is photographed is follo
   assert.ok(pages[0].scrolls[0].controls.some((k) => k.name === 'Ready row'));
   assert.ok(pages.some((p) => p.title === 'Row'));
 });
+
+test('segments of a screen are not taken for the tabs of the app', async () => {
+  const segment = (name) => c('tab', name, '', { containers: ['SegmentedControl'] });
+  const x = setup({ navigation: ['Alpha', 'Beta'].map((name) => ({ name })) });
+  let on = 'Home';
+  const reset = async () => { on = 'Home'; };
+  Object.assign(x.driver, { start: reset, restart: reset, explore: async (a) => { on = a.name === 'Alpha' ? 'Alpha' : `Beta of ${on}`; },
+    tree: async () => [title(on), ...(on === 'Home' ? [segment('Alpha'), segment('Beta')] : on === 'Alpha' ? [segment('Beta')] : [])] });
+  const { pages } = await x.run(), pathTo = (name) => pages.find((p) => p.title === name)?.path.map((h) => h.action.name);
+  assert.deepEqual(pathTo('Beta of Home'), ['Beta']);
+  assert.deepEqual(pathTo('Beta of Alpha'), ['Alpha', 'Beta']);
+});
+
+test('a starting screen that had not finished loading at first is replaced by the one later launches agree on', async () => {
+  const x = setup({ navigation: ['Site A', 'Site B'].map((name) => ({ name })) });
+  let on = 'Work', launches = 0;
+  const reset = async () => { on = 'Work'; launches++; };
+  Object.assign(x.driver, { start: reset, restart: reset, explore: async (a) => { on = a.name; },
+    tree: async () => on === 'Work' ? [title('Work'), c('text', launches > 1 ? '3 forms' : 'Overdue', launches > 1 ? 'count' : 'late'), item('Site A', ''), item('Site B', '')] : [title(on)] });
+  const { pages, failedPaths } = await x.run();
+  assert.equal(failedPaths, 0);
+  assert.deepEqual(pages.map((p) => p.title).sort(), ['Site A', 'Site B', 'Work']);
+});
