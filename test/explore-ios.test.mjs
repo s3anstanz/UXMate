@@ -337,3 +337,29 @@ test('scrolling a screen without a heading does not make it another screen', asy
   assert.deepEqual(result.skipped.filter(s => /changed the destination/.test(s.reason)), []);
   assert.equal(result.pages[0].scrolls.length, 1);
 });
+
+test('details that load late are not taken for another screen', async () => {
+  const x = setup({ navigation: [{ accessibilityIdentifier: 'task.1' }] }), first = x.driver.tree;
+  // The count comes in while the first picture is taken, and again a moment after every restart.
+  let looks = 0, taken = false;
+  const restart = x.driver.restart; x.driver.restart = async () => { looks = 0; await restart(); };
+  x.driver.settle = async () => { looks++; };
+  x.driver.screenshot = async (file) => { taken = true; writeFileSync(file, PNG); return true; };
+  x.driver.tree = async () => { const tree = await first(); return tree === home ? [...home, c('text', taken && looks !== 0 || taken && !x.events.includes('reset') ? '3 forms' : '0 forms', 'count')] : tree; };
+  const result = await x.run();
+  assert.ok(result.pages[0].controls.some((c) => c.name === '3 forms'));
+  assert.equal(result.failedPaths, 0);
+  assert.ok(result.pages.some((p) => p.title === 'Task'));
+});
+
+test('a custom tab bar is followed once, not again from every screen', async () => {
+  const at = (name, y, containers = []) => ({ ...button(name, ''), containers, frame: [10, y, 80, 40] }), bar = [at('Work', 800), at('Map', 800), at('Me', 800)];
+  const x = setup({ navigation: ['Work', 'Map', 'Me', 'Open'].map((name) => ({ name })) });
+  let on = 'Work'; const tapped = [];
+  Object.assign(x.driver, { start: async () => { on = 'Work'; }, restart: async () => { on = 'Work'; }, explore: async (a) => { tapped.push(a.name); on = a.name === 'Open' ? `${on} detail` : a.name; },
+    tree: async () => [title(on), ...(/detail/.test(on) ? [] : [at('Open', 200, ['ScrollView'])]), ...bar] });
+  const result = await x.run();
+  assert.deepEqual(result.pages.map((p) => p.title).sort(), ['Map', 'Map detail', 'Me', 'Me detail', 'Work', 'Work detail']);
+  assert.ok(result.actions < 20, `${result.actions} actions`);
+  assert.ok(result.skipped.some((s) => /Followed from another screen/.test(s.reason)));
+});

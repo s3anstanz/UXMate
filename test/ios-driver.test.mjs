@@ -388,3 +388,16 @@ test('a spinner that never ends is waited for once, not at every look', async ()
 test('an app that never gets past its launch screen says so', async () => {
   await assert.rejects(iosDriver(opensSlowly([['logo'], 1]), config, { patience }).start(), /launch screen/);
 });
+
+test('a picture is taken again when the screen changes under it', async () => {
+  let shots = 0;
+  const label = (text) => ({ type: 'StaticText', label: text, rect: { x: 10, y: 100, width: 200, height: 40 }, isVisible: '1' });
+  const api = { ...losesEdits(), source: async () => ({ type: 'Application', rect: { x: 0, y: 0, width: 393, height: 852 }, children: [label(shots ? '3 forms' : '0 forms')] }),
+    call: async (path) => path === '/screenshot' ? (shots++, PNG.toString('base64')) : [] };
+  const driver = iosDriver(api, config, { patience });
+  await driver.start();
+  const file = join(tempDir(), 'shot.png');
+  assert.equal(await driver.screenshot(file), true);
+  assert.equal(shots, 2);
+  assert.equal((await driver.tree())[0].name, '3 forms');
+});

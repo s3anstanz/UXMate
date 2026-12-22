@@ -297,12 +297,18 @@ export function iosDriver(api, config, { approveActions = false, patience = 1500
     return { ms, box };
   }
   async function screenshot(file) {
-    if (!snapshot) await settle();
-    await foreground();
-    const hidden = sensitive || snapshot.tree.some((c) => c.type === 'SecureTextField');
-    const png = hidden ? null : await call('/screenshot');
-    await foreground();
-    if ((await observe()).signature !== snapshot.signature) throw Error('Screen changed during capture');
+    // A detail that loads late can change the screen under the picture, so it gets a few tries.
+    let hidden, png;
+    for (let tries = 1; ; tries++) {
+      if (!snapshot) await settle();
+      await foreground();
+      hidden = sensitive || snapshot.tree.some((c) => c.type === 'SecureTextField');
+      png = hidden ? null : await call('/screenshot');
+      await foreground();
+      if ((await observe()).signature === snapshot.signature) break;
+      if (tries === 4) throw Error('Screen changed during capture');
+      snapshot = undefined;
+    }
     if (png) writeFileSync(file, Buffer.from(png, 'base64'), { mode: 0o600 });
     const entries = await call('/se/log', { type: 'syslog' }).catch(() => null);
     const faults = entries?.filter(

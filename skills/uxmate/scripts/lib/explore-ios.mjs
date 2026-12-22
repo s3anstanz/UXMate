@@ -1,5 +1,6 @@
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { brief } from './crawl.mjs';
 import { resolveValue } from './safety.mjs';
 import { openIos } from './drivers/ios.mjs';
@@ -156,23 +157,33 @@ export async function exploreIos(
     const screen = screenOf(tree);
     return { ...screen, tree };
   }
+  /** Looks again for a moment when a known screen seems different, because details can load late. */
+  async function arrive(known) {
+    let screen = await observe();
+    for (let i = 0; known && i < 4 && (screen.viewport !== known.viewport || screen.url !== known.url); i++) {
+      await sleep(500);
+      await driver.settle();
+      screen = await observe();
+    }
+    return screen;
+  }
   async function reset() {
     await perform(() => (root ? driver.restart() : driver.start()));
     if (!driver.signedIn && config.login?.length) {
       for (const a of config.login) await perform(() => driver.act(a));
       await driver.settle();
     }
-    const home = await observe();
+    const home = await arrive(root);
     if (root && (home.url !== root.url || home.viewport !== root.viewport))
       throw Error('Starting screen or fixture changed');
     current = home.viewport;
     return home;
   }
-  async function advance(action) {
+  async function advance(action, known) {
     current = undefined;
     await perform(() => driver.explore(action));
     await driver.settle();
-    const screen = await observe();
+    const screen = await arrive(known);
     current = screen.viewport;
     return screen;
   }
@@ -180,7 +191,7 @@ export async function exploreIos(
     if (current === parent.viewport) return;
     await reset();
     for (const hop of parent.path) {
-      const next = await advance(hop.action);
+      const next = await advance(hop.action, hop);
       if (next.viewport !== hop.viewport || next.url !== hop.url)
         throw Error('Replay reached a different destination');
     }
@@ -196,6 +207,16 @@ export async function exploreIos(
       ]);
       if (offered.has(key)) continue;
       offered.add(key);
+      // Many apps draw their own tab bar out of plain buttons. A control that stays put on every screen is followed once.
+      const c = !scroll && action.role !== 'tab' && view.tree.find((x) => matches(x, action));
+      if (c?.frame && !c.containers.some((k) => ['ScrollView', 'Table', 'CollectionView', 'Cell'].includes(k))) {
+        const fixed = JSON.stringify([c.role, c.name, c.accessibilityIdentifier, c.frame]);
+        if (offered.has(fixed)) {
+          skip(page.url, 'Followed from another screen', c);
+          continue;
+        }
+        offered.add(fixed);
+      }
       if (
         action.role === 'tab' &&
         (page.title === action.name || pages.some((p) => p.title === action.name))
@@ -218,6 +239,15 @@ export async function exploreIos(
   async function capture(view, path) {
     const screenshot = folder + '/' + String(pages.length + 1).padStart(3, '0') + '.png';
     const captured = await driver.screenshot(join(stateDir(dir), screenshot));
+    // The picture may show details that came in after the first look.
+    const after = await observe();
+    if (after.viewport !== view.viewport) {
+      if (path.length && after.url !== view.url) throw Error('Screen changed during capture');
+      view = after;
+      current = after.viewport;
+      if (path.length) path.at(-1).viewport = after.viewport;
+      else root = after;
+    }
     const { tree, viewport, ...info } = view;
     const exact = inventory.filter((item) => item.path === view.url);
     const candidates = exact.length ? exact : inventory.filter((item) => item.name === view.title);
