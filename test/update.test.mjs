@@ -25,8 +25,8 @@ console.log(JSON.stringify(result));
 process.exit(result[0]?.status === 'failed' ? 1 : 0);
 `;
 
-const install = ({ lock, at = '.agents/skills/uxmate' } = {}) => {
-  const root = realpathSync(tempDir()), home = tempDir(), bin = tempDir(), skill = join(root, at), log = join(bin, 'log');
+const install = ({ lock, at = '.agents/skills/uxmate', global = false } = {}) => {
+  const root = realpathSync(tempDir()), home = global ? root : tempDir(), bin = tempDir(), skill = join(root, at), log = join(bin, 'log');
   cpSync(source, skill, { recursive: true, filter: f => !f.includes('node_modules') });
   for (const name of ['npx', 'npm']) writeFileSync(join(bin, name), FAKE, { mode: 0o755 });
   writeFileSync(log, '');
@@ -34,7 +34,7 @@ const install = ({ lock, at = '.agents/skills/uxmate' } = {}) => {
   const update = (result, env = {}) => {
     const r = spawnSync(process.execPath, [join(skill, 'scripts/uxmate.mjs'), 'update'], {
       cwd: tempDir(), encoding: 'utf8',
-      env: { ...process.env, XDG_STATE_HOME: '', HOME: home, USERPROFILE: home, PATH: `${bin}${delimiter}${process.env.PATH}`, SKILL: skill, LOG: log, RESULT: JSON.stringify(result), ...env },
+      env: { ...process.env, XDG_STATE_HOME: '', CLAUDE_CONFIG_DIR: '', CODEX_HOME: '', HOME: home, USERPROFILE: home, PATH: `${bin}${delimiter}${process.env.PATH}`, SKILL: skill, LOG: log, RESULT: JSON.stringify(result), ...env },
     });
     return { ...r, calls: readFileSync(log, 'utf8').trim().split('\n').filter(Boolean).map(l => JSON.parse(l)) };
   };
@@ -51,8 +51,28 @@ test('update moves a project install to the newest release, from any folder', ()
   assert.deepEqual(r.calls, [{ name: 'npx', args: ['--yes', 'skills@1', 'update', 'uxmate', '--project', '--yes', '--json'], cwd: root }]);
 });
 
-test('update changes the global install when no project lists this copy', () => {
+test('update refuses an untracked project copy instead of updating the global install', () => {
   const r = install().update(status('up_to_date'));
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /does not know this copy/);
+  assert.deepEqual(r.calls, []);
+});
+
+test('update refuses an untracked copy in a project inside a hidden folder of the home', () => {
+  const r = install({ global: true, at: '.work/app/.claude/skills/uxmate' }).update(status('up_to_date'));
+  assert.equal(r.status, 1);
+  assert.deepEqual(r.calls, []);
+});
+
+test('update knows a global install in a moved Claude Code folder', () => {
+  const { root, update } = install({ at: 'moved/skills/uxmate' });
+  const r = update(status('up_to_date'), { CLAUDE_CONFIG_DIR: join(root, 'moved') });
+  assert.equal(r.status, 0, r.stderr);
+  assert.ok(r.calls[0].args.includes('--global'));
+});
+
+test('update changes the global install when this copy is part of it', () => {
+  const r = install({ global: true, at: '.codeium/windsurf/skills/uxmate' }).update(status('up_to_date'));
   assert.equal(r.status, 0, r.stderr);
   assert.match(r.stdout, new RegExp(`already up to date: ${VERSION}`));
   assert.ok(r.calls[0].args.includes('--global'));
@@ -88,10 +108,11 @@ test('update explains a pinned version instead of calling it the newest', () => 
 });
 
 test('update explains a pinned global install too', () => {
-  const { home, update } = install();
-  mkdirSync(join(home, '.agents'));
+  const { home, update } = install({ global: true });
   writeFileSync(join(home, '.agents/.skill-lock.json'), JSON.stringify({ skills: { uxmate: { ref: 'v0.1.0' } } }));
-  assert.match(update(status('up_to_date')).stdout, /pinned to v0\.1\.0/);
+  const r = update(status('up_to_date'));
+  assert.match(r.stdout, /pinned to v0\.1\.0/);
+  assert.match(r.stdout, /npx skills add s3anstanz\/UXMate --global/);
 });
 
 test('update reports why it failed', () => {
@@ -101,7 +122,7 @@ test('update reports why it failed', () => {
 });
 
 test('update says how to reinstall a copy the installer does not know', () => {
-  const r = install().update([]);
+  const r = install({ global: true }).update([]);
   assert.equal(r.status, 1);
   assert.match(r.stderr, /npx skills add s3anstanz\/UXMate/);
 });
