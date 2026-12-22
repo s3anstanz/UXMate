@@ -60,7 +60,7 @@ const PAGE_CONTROLS = () => {
     });
 };
 
-const WAIT_MS = 15000, CHECK_MS = 5000, COVERED_MS = 1000, STILL_MS = 3000;
+const WAIT_MS = 15000, CHECK_MS = 5000, COVERED_MS = 1000, STILL_MS = 3000, DATA_MS = 8000, QUIET_MS = 150;
 /** The desktop window that pages are explored and recorded in. */
 export const DESKTOP = { width: 1280, height: 800 };
 
@@ -85,6 +85,15 @@ const REACH = el => {
   const there = land();
   for (const [p, top, left] of held) p.scrollTo({ top, left, behavior: 'instant' });
   return there;
+};
+/**
+ * Whether an open dialog lies over some words. Words on the page behind it are drawn, but are not what the person
+ * sees. A notice that lets clicks through is on top even though a click would land on the dialog.
+ */
+const BEHIND = el => {
+  if (getComputedStyle(el).pointerEvents === 'none') return false;
+  const r = el.getBoundingClientRect(), over = el.getRootNode().elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)?.closest('dialog, [role=dialog], [role=alertdialog], [aria-modal=true]');
+  return Boolean(over) && !over.contains(el);
 };
 const TOGGLES = ['checkbox', 'radio', 'switch'], CONTROLS = ['button', 'link', 'textbox', 'combobox', 'tab', 'menuitem', ...TOGGLES];
 const described = ({ role, name, url, absent }) => {
@@ -157,10 +166,34 @@ export async function openWeb(dir, config, { phone = false, signedOut = false, v
 
   // "networkidle" resolves after 500 ms of quiet. Track that so it is not blamed on the app.
   let waited = 0;
-  const settle = async () => {
+  // It happens once for each page that loads, so it says nothing about data a click asks for later on the same page.
+  // Follow those requests here, by when they started.
+  const net = await context.newCDPSession(page), asking = new Map();
+  net.on('Network.requestWillBeSent', e => { if (['XHR', 'Fetch'].includes(e.type)) asking.set(e.requestId, Date.now()); });
+  for (const over of ['Network.loadingFinished', 'Network.loadingFailed']) net.on(over, e => asking.delete(e.requestId));
+  // A stream of events stays open for good, so it is never waited for.
+  net.on('Network.responseReceived', e => { if (e.response.mimeType === 'text/event-stream') asking.delete(e.requestId); });
+  // A page that is left takes its requests with it.
+  net.on('Page.frameNavigated', e => { if (!e.frame.parentId) asking.clear(); });
+  await Promise.all([net.send('Network.enable'), net.send('Page.enable')]);
+  // The browser reports what a click asked for before it answers this, however busy the computer is.
+  const caughtUp = () => net.send('Runtime.evaluate', { expression: '0' }).catch(() => {});
+  /** Waits for the page to load, and for the data asked for since `since`. Connections from before then do not count. */
+  const settle = async since => {
     const began = Date.now();
     const idle = await page.waitForLoadState('networkidle', { timeout: 3000 }).then(() => true, () => false);
     waited += idle ? Math.min(500, Date.now() - began) : Date.now() - began;
+    await caughtUp();
+    const open = () => [...asking].filter(([, at]) => at >= since).map(([id]) => id), end = Date.now() + DATA_MS;
+    // Data often asks for more data, so it has to stay quiet for a moment.
+    let quiet = Date.now();
+    while (Date.now() < end && Date.now() - quiet < QUIET_MS) {
+      if (open().length) quiet = Date.now();
+      await page.waitForTimeout(25); await caughtUp();
+    }
+    waited += Math.min(QUIET_MS, Date.now() - quiet);
+    // Whatever is still open is probably meant to stay open, so do not wait for it again.
+    for (const id of open()) asking.delete(id);
   };
   // A click or key press can start loading a page just after it returns. Wait for that page, so
   // the next thing read is the new page and not the one being left.
@@ -212,7 +245,7 @@ export async function openWeb(dir, config, { phone = false, signedOut = false, v
     const target = new URL(url, config.baseUrl).href;
     if (!isAllowed(target, config)) throw new Error(`${target} is not an allowed host`);
     if (isOffLimits(target, config)) throw offLimits(target);
-    const before = refused.length;
+    const before = refused.length, began = Date.now();
     try { await openPage(target); }
     catch (e) {
       if (refused.length > before) {
@@ -223,7 +256,7 @@ export async function openWeb(dir, config, { phone = false, signedOut = false, v
       if (/ERR_CONNECTION|ERR_NAME|ERR_ADDRESS/.test(e.message)) throw new Error(`Could not reach ${target}. Is the app running?`, { cause: e });
       throw new Error(`${target} did not load: ${e.message.split('\n')[0]}`, { cause: e });
     }
-    await settle();
+    await settle(began);
     // A page can move itself to another address without loading it, so ask the page where it ended up.
     // A move between hash routes can take a moment to reach page.url().
     const landed = await page.evaluate(() => location.href).catch(() => page.url());
@@ -282,7 +315,8 @@ export async function openWeb(dir, config, { phone = false, signedOut = false, v
     for (const el of await found.all().catch(() => [])) {
       if (!await el.isVisible().catch(() => false)) continue;
       // A control behind an open dialog is drawn but cannot be used, so it does not count as showing.
-      if (!CONTROLS.includes(role) || await el.evaluate(REACH).catch(() => 'covered') !== 'covered') return true;
+      // Nor do words that a dialog lies over.
+      if (CONTROLS.includes(role) ? await el.evaluate(REACH).catch(() => 'covered') !== 'covered' : !await el.evaluate(BEHIND).catch(() => true)) return true;
     }
     return false;
   };
@@ -406,7 +440,7 @@ export async function openWeb(dir, config, { phone = false, signedOut = false, v
       else throw new Error(`Unknown action "${action.type}"`);
       if (presses) await arrive(asked);
       await page.waitForLoadState('load').catch(() => {});
-      await settle();
+      await settle(began);
       const ms = Math.max(1, Date.now() - began - waited), elsewhere = refused[before];
       // An app that changes pages without loading them only shows its new address afterwards.
       const barred = [...refused.slice(before), page.url()].find(u => isOffLimits(u, config));
