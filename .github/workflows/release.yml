@@ -76,4 +76,4 @@ jobs:
           flags=()
           [ "$PRERELEASE" = true ] && flags+=(--prerelease)
           gh release create "v$VERSION" --repo "$GITHUB_REPOSITORY" --target "$SHA" \
-            --title "UXMate $VERSION" --notes-file "$RUNNER_TEMP/notes.md" "${flags[@]}"
+            --title "v$VERSION" --notes-file "$RUNNER_TEMP/notes.md" "${flags[@]}"
