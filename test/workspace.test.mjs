@@ -33,6 +33,7 @@ before(async () => {
     if (pathname === '/in') { r.writeHead(303, { location: '/', 'set-cookie': 'in=1; Path=/' }); return r.end(); }
     if (pathname === '/private' && !/in=1/.test(cookie)) { r.writeHead(302, { location: '/login' }); return r.end(); }
     if (searchParams.has('team')) r.setHeader('set-cookie', `team=${team}; Path=/`);
+    if (pathname === '/stuck') { r.write(`<button>${team} shop</button>`); return setTimeout(() => r.destroy(), 300); }
     if (pathname === '/bare') return r.end('<button>North shop</button><a href="/bare/new">Add</a>');
     if (pathname === '/bare/new') return r.end('<button>New</button>');
     const label = /^\/label(\/south)?$/.exec(pathname);
@@ -80,6 +81,19 @@ test('a cleanup that moves to another workspace stops there', async () => {
   await assert.rejects(walkSteps(dir, config, [step('a', [], { action: open('/people?made={unique}') })], 'shots/w', { notes, cleanup }), /no longer shows after .*team=South/);
   assert.ok(!seen.some(s => s.startsWith('/last')));
   assert.match(notes.cleanup[0].error, /no longer shows/);
+});
+
+test('a crawl stops when a page that fails to open moves it', async () => {
+  const [dir, config] = project();
+  await assert.rejects(crawl(dir, { ...config, maxPages: 2 }, { seeds: ['/stuck?team=South'] }), /no longer shows after .*\/stuck/);
+  const x = await crawl(dir, { ...config, offLimits: ['?team='] }, { seeds: ['/stuck'] });
+  assert.ok(x.skipped.some(s => s.url.endsWith('/stuck')), 'a page that only fails is left out');
+});
+
+test('a phone walk that ends by only looking is still checked', async () => {
+  const [dir, config] = project();
+  const steps = [step('a', [['b', 'go']], { action: open('/people') }), step('b', [['c', 'go']], { action: click('Move') }), step('c', [])];
+  await assert.rejects(walkSteps(dir, config, steps, 'shots/w', { phone: true }), /no longer shows after "Step c"/);
 });
 
 test('a phone walk that fails after moving removes nothing there', async () => {

@@ -99,7 +99,12 @@ async function exploreWeb(dir, config, { seeds = [] }, report) {
       const url = queue.shift();
       if (pages.length >= config.maxPages) { limitHit = true; skip(url, `Limit: ${config.maxPages} pages already opened`); continue; }
       driver.logs();
-      try { await driver.goto(url); } catch (e) { skip(url, e.message); continue; }
+      try { await driver.goto(url); } catch (e) {
+        // A page can move the audit and then fail. When it only asks to sign in again, there is no workspace to look for.
+        if (!e.walled) await driver.stayed(url);
+        skip(url, e.message);
+        continue;
+      }
       await driver.stayed(url);
       const landed = normalise(driver.location(), config.baseUrl);
       if (landed !== url) {

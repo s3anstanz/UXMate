@@ -124,7 +124,7 @@ export async function walkSteps(dir, config, steps, shotFolder, { open, approveA
     let current, made = false, moved;
     const stayed = async by => { if (config.mustShow) await driver.stayed?.(by); };
     /** The error that says the app moved, if it did. An action can move it and then fail for another reason. */
-    const movedBy = async (e, by) => e.moved ? e : stayed(by).then(() => undefined, m => m.moved ? m : undefined);
+    const movedBy = async (e, by) => e.moved ? e : e.walled ? undefined : stayed(by).then(() => undefined, m => m.moved ? m : undefined);
     try {
       if (ios) await driver.start();
       const signIn = !driver.signedIn && !(ios ? skipLogin : aboutSignIn);
@@ -144,12 +144,12 @@ export async function walkSteps(dir, config, steps, shotFolder, { open, approveA
           checkSafe(current.action, config);
           ({ ms, box } = await driver.act(tagged(current.action)));
           made ||= usesTag([current.action]);
-          // A phone rarely shows where it is, and asking the first page every time is slow, so it is asked at the start and the end.
-          if (!phone || current === path[0] || current === path.at(-1)) {
-            const { type, url } = tagged(current.action);
-            // The first page opened moves nobody, unless its address asks to.
-            await stayed(current === path[0] && type === 'goto' && !url.includes('?') ? undefined : url ?? `"${current.label}"`);
-          }
+        }
+        // A phone rarely shows where it is, and asking the first page every time is slow, so it is asked at the start and the end.
+        if (phone ? current === path[0] || current === path.at(-1) : current.action) {
+          const { type, url } = current.action ? tagged(current.action) : {};
+          // The first page opened moves nobody, unless its address asks to.
+          await stayed(current === path[0] && type === 'goto' && !url.includes('?') ? undefined : url ?? `"${current.label}"`);
         }
         const checked = [];
         let broken = false;
