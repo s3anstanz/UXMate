@@ -147,8 +147,8 @@ export async function walkSteps(dir, config, steps, shotFolder, { open, approveA
           broken = checked.some(c => !c.passed);
           if (!broken && current.expectedScreen && current.expectedScreen !== driver.location()) throw Error('Unexpected native screen during replay');
         }
-        const stop = () => { for (const s of path) if (!results.get(s.id).ok) results.set(s.id, { id: s.id, ok: false, error: 'Not reached: an earlier check failed' }); };
-        if (results.get(current.id).ok) { if (broken) { stop(); break; } continue; }
+        // A step shared by several paths keeps its first result, unless its check fails on a later one.
+        if (results.get(current.id).ok && !broken) continue;
         if (!ios) for (const e of expected(current)) {
           checked.push(driver.check ? await driver.check(tagged(e)) : { passed: false, saw: 'This kind of app cannot be checked yet' });
         }
@@ -164,7 +164,10 @@ export async function walkSteps(dir, config, steps, shotFolder, { open, approveA
           boxes: await Promise.all(current.friction.map(f => f.at && boxOf(driver, tree, f.at, size, phone))), wide: phone ? await driver.wide?.() : undefined,
         });
         onStep?.(results.get(current.id));
-        if (broken) { stop(); break; }
+        if (broken) {
+          for (const s of path) if (!results.get(s.id).ok) results.set(s.id, { id: s.id, ok: false, error: 'Not reached: an earlier check failed' });
+          break;
+        }
       }
     } catch (e) {
       const failed = current ?? path[0];

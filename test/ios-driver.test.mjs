@@ -292,6 +292,33 @@ test('a failed check keeps the picture and what the screen said, and stops the p
   assert.deepEqual(outcomes.desktop, { total: 1, passed: 0, failed: [{ step: 'reopen', expect: '"Coffee for the team" shows', saw: 'It said "Pick up coffee"' }] });
 });
 
+test('a shared step that fails its check on a later path is reported, with the picture of the failure', async () => {
+  const dir = tempProject(undefined, config);
+  writeState(dir, 'workflows', { workflows: [flow('w', { steps: [
+    step('open', [['one', 'first'], ['two', 'second']], { action: { type: 'launch' }, expect: { name: 'Tasks' } }),
+    step('one', [], { action: add }),
+    step('two', [], { action: add }),
+  ] })] });
+  let path = 0;
+  const failure = Buffer.from('the failure');
+  const open = async () => {
+    const second = ++path === 2;
+    return {
+      start: async () => {}, close: async () => {}, settle: async () => {}, act: async () => ({ ms: 4 }),
+      logs: () => ({}), location: () => 'screen://home', tree: async () => [], size: async () => ({ width: 390, height: 840 }),
+      screenshot: async file => writeFileSync(file, second ? failure : PNG),
+      check: async () => second ? { passed: false, saw: 'It was not on the screen' } : { passed: true },
+    };
+  };
+  const { outcomes } = await walk(dir, 'w', { open, approveActions: true });
+  const [shared, one, two] = readState(dir, 'workflows').workflows[0].steps;
+  assert.deepEqual(shared.checked, [{ passed: false, saw: 'It was not on the screen' }]);
+  assert.deepEqual(readFileSync(join(dir, '.uxmate', shared.screenshot)), failure);
+  assert.ok(one.screenshot);
+  assert.equal(two.missed, 'Not reached, because an earlier check failed.');
+  assert.deepEqual(outcomes.desktop, { total: 1, passed: 0, failed: [{ step: 'open', expect: '"Tasks" shows', saw: 'It was not on the screen' }] });
+});
+
 test('checks can say that something is gone, or that a switch is on or off', async () => {
   const driver = iosDriver(losesEdits(), config, { approveActions: true, patience });
   await driver.start();
