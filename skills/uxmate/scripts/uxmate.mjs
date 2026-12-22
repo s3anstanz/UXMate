@@ -6,7 +6,7 @@ import { auto } from './lib/auto.mjs';
 import { coverage } from './lib/coverage.mjs';
 import { crawl } from './lib/crawl.mjs';
 import { launchBrowser, phonesFor } from './lib/drivers/web.mjs';
-import { finish } from './lib/finish.mjs';
+import { completeFinish, finish } from './lib/finish.mjs';
 import { askOnPage, awaitSignIn, beginAudit, noBrowser, openBrowser, serveLive, serving, showSignIn, startLive, takeOver, wasSeen } from './lib/live.mjs';
 import { carriedDecisions, describeMemory, ignoreIssue } from './lib/memory.mjs';
 import { report } from './lib/report.mjs';
@@ -281,7 +281,11 @@ const commands = {
 try {
   if (opt.help) commands.help();
   else if (!Object.hasOwn(commands, command)) throw new Error(`Unknown command "${command}". Run "uxmate help".`);
-  else await commands[command]();
+  else {
+    // These would mix a new round with the files of a run whose finish was interrupted.
+    if (['crawl', 'walk', 'review', 'decide', 'approve', 'auto', 'assign', 'recheck', 'report'].includes(command)) completeFinish(dir);
+    await commands[command]();
+  }
 } catch (e) {
   console.error(e.message);
   process.exitCode = 1;
