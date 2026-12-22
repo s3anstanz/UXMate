@@ -12,7 +12,9 @@ import { carriedDecisions, describeMemory, ignoreIssue } from './lib/memory.mjs'
 import { report } from './lib/report.mjs';
 import { agreements, startReview, submit, walkedUrls } from './lib/review.mjs';
 import { isSignInAddress } from './lib/safety.mjs';
-import { forgetSession, readSession, setSignInUrl, signInStatus, startSignIn } from './lib/session.mjs';
+import { confirmSignIn, forgetSession, readSession, setSignInUrl, signInStatus, startSignIn } from './lib/session.mjs';
+import { SIGN_IN_PHONE } from './lib/drivers/simulator.mjs';
+import { verifiedBuild } from './lib/drivers/ios-build.mjs';
 import { checkIos, choosePhone, fixNext, runProgram } from './lib/setup-ios.mjs';
 import { serveSignIn } from './lib/signin.mjs';
 import { hasState, initProject, readState, writeState } from './lib/state.mjs';
@@ -31,6 +33,7 @@ const HELP = `UXMate ${VERSION}
   uxmate doctor                          Check that a browser can start
   uxmate live [--no-open]                Open a page that shows this audit as it happens
   uxmate login [--url <address>]         Ask the person to sign in, and wait for them
+       [--done]                          They say they are in, on the simulator of an iPhone app
   uxmate crawl [--seed <path>]           Explore the app (repeat --seed for pages nothing links to)
   uxmate mark <item> <status> [--reason] Record an item as reached, blocked, or unreached
   uxmate coverage                        Compare the code with what was reached
@@ -61,7 +64,7 @@ const { values: opt, positionals: [command = 'help', ...args] } = parseArgs({
     dir: { type: 'string' }, 'sign-in': { type: 'string' }, url: { type: 'string' }, seed: { type: 'string', multiple: true }, reason: { type: 'string' }, all: { type: 'boolean' }, only: { type: 'string' },
     'no-open': { type: 'boolean' }, serve: { type: 'boolean' }, comment: { type: 'string' }, proposal: { type: 'string' }, 'test-current': { type: 'boolean' }, help: { type: 'boolean' },
     ios: {type:'boolean'}, app: {type:'string'}, bundle: {type:'string'}, device: {type:'string'}, 'approve-actions': {type:'boolean'},
-    fix: { type: 'boolean' }, yes: { type: 'boolean' }, version: { type: 'boolean' },
+    fix: { type: 'boolean' }, done: { type: 'boolean' }, yes: { type: 'boolean' }, version: { type: 'boolean' },
   },
 });
 const dir = resolve(opt.dir ?? '.');
@@ -104,23 +107,28 @@ const commands = {
     await browser.close();
   },
   async login() {
-    if (readState(dir, 'config').platform === 'ios') throw new Error('"uxmate login" works for web apps only');
     if (opt.serve) return serveSignIn(dir);
+    const config = readState(dir, 'config'), ios = config.platform === 'ios';
+    if (ios) verifiedBuild(dir, config.ios);
+    if (ios && opt.url) throw new Error('An iPhone app has no sign-in address. Leave out --url');
+    if (opt.done && !await confirmSignIn(dir)) throw new Error('Nobody is signing in. Run "uxmate login" first.');
     if (opt.url) setSignInUrl(dir, opt.url);
     const page = await serving(dir), now = (await signInStatus(dir))?.state;
     if (now === 'done' && !opt.url) return say('Already signed in.');
     // There is only ever one place to sign in: the live page when it is up, and Chrome directly when it is not.
-    if (page?.live && !['open', 'done'].includes(now)) { await showSignIn(dir); say(askOnPage(await startLive(dir))); }
+    if (opt.done) { /* they are already where they sign in */ }
+    else if (page?.live && !['open', 'done'].includes(now)) { await showSignIn(dir); say(askOnPage(await startLive(dir))); }
     else {
       // A window that is open at another address starts again at this one.
       if (opt.url || now !== 'open') await startSignIn(dir);
       const { signInUrl, baseUrl } = readState(dir, 'config');
-      say(`Chrome is opening ${signInUrl ?? baseUrl}. Tell the person now, in chat: "I've opened Chrome. Please sign in there, and the window will close by itself."`);
+      if (ios) say(`A simulator named "${SIGN_IN_PHONE}" is starting with the app. Tell the person now, in chat: "Please sign in on the simulator named ${SIGN_IN_PHONE}, then tell me you are in." Then run "uxmate login --done".`);
+      else say(`Chrome is opening ${signInUrl ?? baseUrl}. Tell the person now, in chat: "I've opened Chrome. Please sign in there, and the window will close by itself."`);
     }
     await awaitSignIn(dir, say);
     const { state, problem } = await signInStatus(dir) ?? {};
     if (state !== 'done') throw new Error(problem || 'Nobody signed in.');
-    say('Signed in. It is kept in memory only, and wiped when this audit ends.');
+    say(ios ? 'Signed in. The simulator is off now, each walk uses a copy of it, and it is deleted when this audit ends.' : 'Signed in. It is kept in memory only, and wiped when this audit ends.');
   },
   async live() {
     readState(dir, 'config');

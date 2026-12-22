@@ -4,16 +4,17 @@ What changed in each UXMate release. Install the latest release with `npx skills
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/). While UXMate is on 0.x, a change that breaks an existing setup or saved `.uxmate/` files raises the minor number.
 
-## 0.1.1 (2026-12-22)
+## 0.2.0 (2026-12-22)
 
-Update UXMate from inside your assistant, and audit iPhone apps with less setup.
+Audit native iPhone apps from start to finish, and update UXMate from inside your assistant.
 
 If you are on 0.1.0, run `npx skills update uxmate` once to get this release. After that, ask your assistant to run `uxmate update`.
 
 ### Added
 
-- Update UXMate with `uxmate update`. It finds the right install and keeps the browser and iPhone tools you added.
+- Sign in to an iPhone app once, by hand, on a simulator that UXMate opens from the live page. Every recording then starts signed in, with pictures, and the simulator is deleted when the audit ends.
 - Ask every setup question for an iPhone audit in one message, and choose the iPhone model with `uxmate init --ios --device`.
+- Update UXMate with `uxmate update`. It finds the right install and keeps the browser and iPhone tools you added.
 - Workflows can pick an option from a dropdown.
 - iPhone walks can check that something is gone, or that a switch is on or off.
 
