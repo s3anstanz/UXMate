@@ -1,10 +1,14 @@
 # Changelog
 
-What changed in each UXMate release. Install the latest release with `npx skills add s3anstanz/UXMate`, and update with `npx skills update`.
+What changed in each UXMate release. Install the latest release with `npx skills add s3anstanz/UXMate`, and update by asking your assistant to run `uxmate update`.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/). While UXMate is on 0.x, a change that breaks an existing setup or saved `.uxmate/` files raises the minor number.
 
 ## Unreleased
+
+### Added
+
+- Update UXMate with `uxmate update`. It finds the right install and keeps the browser and iPhone tools you added.
 
 ## 0.1.0 (2026-12-22)
 

@@ -117,3 +117,7 @@ Repeat until they approve. Do not argue with a verdict. If evidence contradicts 
 - When asked to recheck one open bug, read its handoff first. Obtain approval through stage 4 for the current workflows. Instead of assigning the full audit, run `uxmate recheck issue-1`. It assigns one test. It does not run the test for you.
 - Follow the recheck instructions in `references/testers.md`. Record the observed values after replaying the original steps on the affected device. If the builder also tested it, disclose the self-check. Use blocked when the original conditions cannot be restored. Keep unrelated discoveries separate.
 - Run `uxmate report` then `uxmate finish`. Describe the result as partial coverage. The last full board baseline is preserved.
+
+## Updating UXMate
+
+When someone asks to update UXMate, or sends `/uxmate update`, run `uxmate update` and tell them what it printed. Do not start an audit. If one is under way, finish it first. Never update without being asked.

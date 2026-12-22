@@ -31,7 +31,7 @@ An agent can do steps 1 and 2 when asked to "prepare release X.Y.Z".
 2. **Release pull request from `dev` into `main`.** Title it `Release X.Y.Z`, and put that version's changelog section in the description. The usual tests run on it.
 3. **Merge it with "Create a merge commit"**, not "Squash and merge". A merge commit keeps `main` and `dev` on the same history, so nothing has to be merged back.
 4. **The Release action takes over.** The push to `main` runs the tests. When they pass, `.github/workflows/release.yml` checks that the two version numbers agree, creates the tag `vX.Y.Z` on that exact commit, and publishes a GitHub Release with the changelog section as its notes. If the tests fail, nothing is tagged.
-5. **Users get it** on their next `npx skills update`.
+5. **Users get it** on their next `uxmate update`.
 
 If the version on `main` already has a release, the action does nothing, so merging other changes into `main` never makes a second release.
 

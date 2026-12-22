@@ -16,6 +16,7 @@ import { forgetSession, readSession, setSignInUrl, signInStatus, startSignIn } f
 import { checkIos, fixNext, runProgram } from './lib/setup-ios.mjs';
 import { serveSignIn } from './lib/signin.mjs';
 import { hasState, initProject, readState, writeState } from './lib/state.mjs';
+import { update } from './lib/update.mjs';
 import { VERSION } from './lib/version.mjs';
 import { UNIQUE, walk } from './lib/walk.mjs';
 
@@ -48,6 +49,7 @@ const HELP = `UXMate ${VERSION}
   uxmate memory                          Show past verdicts, known issues, and improvements
   uxmate setup-ios [--fix] [--yes]       Check this Mac for an iOS simulator, and set one up
   uxmate ignore <issue> --reason <why>   Stop reporting a known issue
+  uxmate update                          Update UXMate to the newest release
   uxmate version                         Print the installed UXMate version
 
   Add --dir <folder> to work on another project.`;
@@ -68,6 +70,7 @@ const say = text => console.log(text);
 const commands = {
   help: () => say(HELP),
   version: () => say(VERSION),
+  update: () => update(say),
   async 'confirm-backend'() {
     const { confirmBackend } = await import('./lib/drivers/ios-build.mjs');
     confirmBackend(dir);
