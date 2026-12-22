@@ -13,7 +13,7 @@ import { report } from './lib/report.mjs';
 import { agreements, startReview, submit, walkedUrls } from './lib/review.mjs';
 import { isSignInAddress } from './lib/safety.mjs';
 import { forgetSession, readSession, setSignInUrl, signInStatus, startSignIn } from './lib/session.mjs';
-import { checkIos, fixNext, runProgram } from './lib/setup-ios.mjs';
+import { checkIos, choosePhone, fixNext, runProgram } from './lib/setup-ios.mjs';
 import { serveSignIn } from './lib/signin.mjs';
 import { hasState, initProject, readState, writeState } from './lib/state.mjs';
 import { update } from './lib/update.mjs';
@@ -24,7 +24,8 @@ const HELP = `UXMate ${VERSION}
 
   uxmate init --url <address>            Set up .uxmate/ in this project (adds it to .gitignore)
        [--sign-in <address>]             Where the person signs in, if the app needs it
-  uxmate init --ios --app <path> --bundle <id>  Set up a simulator build
+  uxmate init --ios --app <path> --bundle <id>  Set up a simulator build of an iPhone app
+       [--device <model>]                Such as "iPhone 16". Otherwise the newest without Pro, Plus or Air
   uxmate confirm-backend                 Confirm the current build uses test data
   uxmate walk <id> --approve-actions     Run reviewed iOS actions on a disposable simulator
   uxmate doctor                          Check that a browser can start
@@ -47,7 +48,7 @@ const HELP = `UXMate ${VERSION}
   uxmate report                          Write report.md and report.html
   uxmate finish                          Save this run, so the next one can compare with it
   uxmate memory                          Show past verdicts, known issues, and improvements
-  uxmate setup-ios [--fix] [--yes]       Check this Mac for an iOS simulator, and set one up
+  uxmate setup-ios [--fix] [--yes]       Check this Mac can test iPhone apps, and install what is missing
   uxmate ignore <issue> --reason <why>   Stop reporting a known issue
   uxmate update                          Update UXMate to the newest release
   uxmate version                         Print the installed UXMate version
@@ -59,7 +60,7 @@ const { values: opt, positionals: [command = 'help', ...args] } = parseArgs({
   options: {
     dir: { type: 'string' }, 'sign-in': { type: 'string' }, url: { type: 'string' }, seed: { type: 'string', multiple: true }, reason: { type: 'string' }, all: { type: 'boolean' }, only: { type: 'string' },
     'no-open': { type: 'boolean' }, serve: { type: 'boolean' }, comment: { type: 'string' }, proposal: { type: 'string' }, 'test-current': { type: 'boolean' }, help: { type: 'boolean' },
-    ios: {type:'boolean'}, app: {type:'string'}, bundle: {type:'string'}, 'approve-actions': {type:'boolean'},
+    ios: {type:'boolean'}, app: {type:'string'}, bundle: {type:'string'}, device: {type:'string'}, 'approve-actions': {type:'boolean'},
     fix: { type: 'boolean' }, yes: { type: 'boolean' }, version: { type: 'boolean' },
   },
 });
@@ -79,11 +80,12 @@ const commands = {
   async init() {
     if (opt.ios) {
       const { inspectBuild } = await import('./lib/drivers/ios-build.mjs');
-      const ios = { appPath: need(opt.app,'--app'), bundleId: need(opt.bundle,'--bundle'), device:'iPhone 16', testBackendConfirmed:false, resetStrategy:'reinstall' };
+      const ios = { appPath: resolve(dir, need(opt.app,'--app')), bundleId: need(opt.bundle,'--bundle'), device: await choosePhone(opt.device), testBackendConfirmed:false, resetStrategy:'reinstall' };
       const build = inspectBuild(dir, ios);
-      const { gitignore } = initProject(dir, { platform:'ios', ios, login:[], allowDestructive:false });
+      const { gitignore } = initProject(dir, { platform:'ios', ios, login:[], allowDestructive:false, setup:undefined });
       await beginAudit(dir);
       if (gitignore) say('Added ".uxmate/*" and "!.uxmate/memory.json" to .gitignore, so screenshots and results stay out of git and only memory is shared.');
+      say(`Audits run on a temporary ${ios.device} simulator.`);
       say(`Simulator build: ${build.app} (${ios.bundleId}, version ${build.version}, SHA-256 ${build.digest}). Verify test data before running uxmate confirm-backend.`);
       return;
     }
@@ -271,11 +273,10 @@ const commands = {
   async 'setup-ios'() {
     const r = opt.fix ? await fixNext(runProgram, process.platform, { yes: opt.yes, onStep: say }) : await checkIos();
     for (const c of r.checks) say(`${c.ok ? 'Ready  ' : 'Missing'}  ${c.detail}`);
-    if (r.ready) return say(`\nThe simulator is ready: ${r.udid}`);
+    if (r.ready) return say(`\nThis Mac is ready. Audits use a temporary ${r.phone}, and leave your own simulators alone.`);
     const { needs, explain } = r.checks.at(-1).fix;
     say(`\nNext step: ${explain}`);
-    if (needs === 'nothing') say('Run "uxmate setup-ios --fix" to do this.');
-    if (needs === 'approval') say('This is a large download. If that is fine, run "uxmate setup-ios --fix --yes".');
+    if (needs === 'approval') say('If that is fine, run "uxmate setup-ios --fix --yes".');
     process.exitCode = 2;
   },
   memory: () => say(describeMemory(dir)),

@@ -1,6 +1,7 @@
 // Run the public CLI against only the offline Tidy sample, in a fresh test project.
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, writeFileSync, statSync } from 'node:fs';
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync, statSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { join } from 'node:path';
 import assert from 'node:assert/strict';
@@ -15,6 +16,7 @@ const cli = (...args) =>
     [join(root, '../skills/uxmate/scripts/uxmate.mjs'), ...args, '--dir', dir],
     { stdio: 'inherit' },
   );
+cli('setup-ios');
 cli('init', '--ios', '--app', join(root, 'build/Tidy.app'), '--bundle', 'org.uxmate.sample.tidy');
 const file = (name) => join(dir, '.uxmate', name + '.json');
 const read = (name) => JSON.parse(readFileSync(file(name)));
@@ -103,3 +105,15 @@ cli('confirm-backend');
 cli('walk', 'saves', '--approve-actions');
 for (const step of read('workflows').workflows[0].steps) assert.ok(step.checked.every((c) => c.passed), step.id);
 console.log('Verified that the lost edit fails its check with evidence, and passes on the fixed build');
+
+// A tester works in a copy, so extra steps never change the workflows the person approved.
+const copy = mkdtempSync(join(tmpdir(), 'uxmate-tester-'));
+mkdirSync(join(copy, '.uxmate'));
+cpSync(file('config'), join(copy, '.uxmate/config.json'));
+const { workflows: [approved] } = read('workflows');
+const before = readFileSync(file('workflows'), 'utf8');
+writeFileSync(join(copy, '.uxmate/workflows.json'), JSON.stringify({ workflows: [{ ...approved, id: 'try', steps: [{ ...steps[0], next: [] }] }] }));
+execFileSync(process.execPath, [join(root, '../skills/uxmate/scripts/uxmate.mjs'), 'walk', 'try', '--approve-actions', '--dir', copy], { stdio: 'inherit' });
+assert.equal(readFileSync(file('workflows'), 'utf8'), before);
+rmSync(copy, { recursive: true });
+console.log('Verified that a tester can walk extra steps in a copy');

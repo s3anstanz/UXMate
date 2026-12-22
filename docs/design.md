@@ -79,8 +79,9 @@ is known. `uxmate auto` does not ask: it uses safe defaults and lists them in th
 
 ## Web and iOS
 
-**Status:** the web side is built. On iOS only the guided simulator setup exists; the rest of what
-this document says about iOS is the plan.
+**Status:** the web side is built. On iOS, setup, read-only exploring, recording and checking
+workflows, and the board work on a simulator. Large text, dark mode, rotation and other screen
+sizes are still the plan.
 
 Web is built first, then iOS as the first mobile platform. Only the driver that
 operates the app differs; the maps, board, approval, and reports are shared.
@@ -99,9 +100,9 @@ which suits an agent deciding as it goes.
 
 `uxmate setup-ios` checks each requirement in order, says what is missing, and drives
 the fix: Xcode, the command-line tools choice, the license, first-launch components,
-an iOS simulator runtime, a simulator device, and a booted device. It can be stopped
-and resumed, and does nothing when everything is ready. It asks before any large
-download and states the size and free disk space. App Store sign-in, the Mac password,
+an iOS simulator runtime, and the pinned Appium. It can be stopped and resumed, and does
+nothing when everything is ready. It asks before any download and states the size. It
+creates no simulator, because every recorded path gets a temporary one. App Store sign-in, the Mac password,
 and Apple's license are always left to the person, with the exact step to take.
 
 ## The workflow board

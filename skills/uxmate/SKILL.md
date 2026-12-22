@@ -1,6 +1,6 @@
 ---
 name: uxmate
-description: Maps a web app from its code and the running product, shows the key user workflows as visual storyboards a person can judge ("accurate", "feels good", "flag friction", "exclude"), proposes better flows, then sends simulated users and QA agents to test what was approved. Use when someone asks to audit an app's UX, map or review user flows or journeys, run end-to-end or exploratory QA, find usability problems, prepare a fix request, recheck one bug, or check whether UX improvements were built.
+description: Maps a web app, or a native iPhone app in the simulator, from its code and the running product, shows the key user workflows as visual storyboards a person can judge ("accurate", "feels good", "flag friction", "exclude"), proposes better flows, then sends simulated users and QA agents to test what was approved. Use when someone asks to audit an app's UX, map or review user flows or journeys, run end-to-end or exploratory QA, find usability problems, prepare a fix request, recheck one bug, or check whether UX improvements were built.
 ---
 
 # UXMate
@@ -19,9 +19,11 @@ You run a UX audit and QA campaign in five stages. A person decides what is righ
 6. **Do not change the app.** You find and propose. Building a fix is a separate request.
 7. **Say what you did not check.** Never claim complete coverage, real user research, or accessibility compliance.
 
-## Recording an iOS workflow
+## Auditing an iPhone app
 
-For a native iPhone simulator build, follow `references/ios.md`. Confirm the test environment with the person and obtain approval for the specific actions before recording. After `uxmate init --ios`, run `uxmate live` so the person can watch. Use `uxmate crawl` with reviewed read-only navigation mappings. Inspect skipped controls and the generated `proposals/ios.json` before merging candidates into workflows. Skip browser setup and the second viewport for this path.
+A native iPhone app is audited on a simulator, on a Mac. The five stages, the rules above and the board are the same as for the web. Read `references/ios.md` before anything else: "Before you start" replaces the web setup below, and "What changes in each stage" says how to do each stage here. `uxmate auto` is for web apps only.
+
+Never tap, type or launch in the app before the person has agreed to those actions. `--approve-actions` states that they did.
 
 ## Before you start a web audit
 

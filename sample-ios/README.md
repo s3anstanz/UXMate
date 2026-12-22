@@ -30,6 +30,7 @@ and runs the public `init`, `confirm-backend` and `walk` commands. Its last
 check expects the old task title, which shows the planted lost edit. It then
 checks that a saved title is still there after reopening the task: the check
 must fail on the normal build, and pass on one made with `build.sh --fixed`.
+Last, it walks a step in a copy of the project, the way a tester does.
 
 `explore.mjs` runs `crawl` with reviewed read-only controls. It checks that
 two rows lead to one task detail, that destructive and unlabeled controls

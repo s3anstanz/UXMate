@@ -1,22 +1,55 @@
 # Recording a native iPhone workflow
 
-UXMate explores read-only paths and records reviewed workflows on a simulator. Device variants and physical devices are outside this milestone. Use disposable data and a backend that cannot reach production. Appium cannot enforce a network allowlist.
+UXMate explores read-only paths and records reviewed workflows on a simulator. Physical devices, iPads and Android are not supported. Use disposable data and a backend that cannot reach production. Appium cannot enforce a network allowlist.
 
-## Setup
+## Before you start
 
-Use a Mac with Xcode, an installed iOS runtime and Node. The first tested combination used Xcode 27.3, iOS 27.3, iPhone 16 and Node 24.19.0. Install the locked Appium 4 and XCUITest 13 dependencies once from the UXMate checkout.
+1. Run `uxmate memory` and `uxmate setup-ios`. The second checks this Mac and names the next thing that is missing. Xcode, the Mac password and Apple's license are the person's to deal with. Downloads need their yes, then `uxmate setup-ios --fix --yes` does them. It creates no simulator: each path gets a temporary one, and the person's own are left alone.
+2. **Ask everything once.** Look through the project for a few minutes: its scheme and bundle identifier, which server a Debug build talks to, whether it needs signing in, and its main screens. Then send one chat message with these six points, each filled in with your best guess, so the person can just say "looks good".
 
-```sh
-npm ci --prefix skills/uxmate/ios-tools
-```
+   > Before I start, here is what I plan to do. Say "looks good", or tell me what to change.
+   > 1. **Build:** the Tidy scheme, built for the simulator in Debug. Or give me the path of a simulator build.
+   > 2. **Data:** that build talks to your staging server, not to live data.
+   > 3. **Sign-in:** none needed.
+   > 4. **iPhone:** iPhone 17. Or name another model.
+   > 5. **Focus:** the whole app. Or name an area, such as settings.
+   > 6. **Limits:** while exploring I only tap controls that open screens. Before recording I show you every action first. Is anything off limits?
 
-For a standalone skill install, run `npm ci` in the skill's `ios-tools` folder, or set `UXMATE_IOS_TOOLS` to the absolute path of another trusted install. Web audits never load it. Run these commands from the app project, using the UXMate script as usual.
+   - For the iPhone, offer the model `uxmate setup-ios` named.
+   - Leave out every point the person already covered, and add what `uxmate setup-ios` says must be downloaded.
+   - Say where the build's data goes only if you found it in the code. If you did not, ask plainly. Never go on without an answer to this point, and never on live data.
+   - Take silence on any other point as yes to your guess.
+3. Build the app, unless they gave you a build. For example:
 
-```sh
-uxmate init --ios --app build/Debug-iphonesimulator/Tidy.app --bundle org.uxmate.sample.tidy
-```
+   ```sh
+   xcodebuild -scheme Tidy -sdk iphonesimulator -configuration Debug -derivedDataPath build build
+   ```
 
-Read the path, bundle ID, version and digest. Verify the build is offline or connected to a test environment. Only then run `uxmate confirm-backend`. A rebuilt app requires fresh confirmation. Confirmation records a local decision and does not verify network traffic.
+4. Set up the audit from the app project. Leave out `--device` for the iPhone that `uxmate setup-ios` named.
+
+   ```sh
+   uxmate init --ios --app build/Build/Products/Debug-iphonesimulator/Tidy.app --bundle org.uxmate.sample.tidy --device "iPhone 16"
+   ```
+
+   Record the rest in `config.json`: an area in `setup.focus`, and anything off limits in `setup.limits`. `offLimits` takes web paths only, so nothing enforces a limit here but you.
+5. Check that the path, bundle identifier and version it prints are the build you agreed on. Then run `uxmate confirm-backend`, which records the person's answer about the data. It does not check network traffic. Every new build needs it again.
+6. Run `uxmate live`, so the person can watch. The browser setup, the window sizes and the sign-in card are for web audits, so skip them.
+
+If the app needs signing in, configure `login` steps with a test account (see `schemas.md`). The credentials must already be set as environment variables on this Mac. If they are not, audit what works without them, and say in the report what sign-in kept you from. Never ask for a password in chat.
+
+The pinned Appium is installed in the skill's `ios-tools` folder. To use another trusted copy, set `UXMATE_IOS_TOOLS` to its absolute path. The combination that has been tested is Xcode 27.3, iOS 27.3, iPhone 16 or 17, and Node 24.19.0.
+
+## What changes in each stage
+
+| Stage | On an iPhone app |
+|---|---|
+| 1. Map | The same. Name a screen by its view or title, since it has no address. |
+| 2. Explore | Follow "Discover read-only workflows" below, not `explore.md`. |
+| 3. Define | The same researchers and judge. Start from the paths you picked in `proposals/ios.json`. Record with `uxmate walk <id> --approve-actions` (see "Record"). There is one recording, so leave out `phoneFirst` and `only`. |
+| 4. Judge | The same board. |
+| 5. Unleash | The same assignments. Testers follow "On an iPhone app" in `testers.md`. |
+
+After a fix, build the app again, run `uxmate confirm-backend`, and walk the workflow once more.
 
 ## Discover read-only workflows
 
