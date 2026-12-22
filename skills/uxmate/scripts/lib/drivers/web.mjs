@@ -2,7 +2,7 @@ import { createRequire } from 'node:module';
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { asksToSignIn, isAllowed, isOffLimits, isSignInAddress, resolveValue } from '../safety.mjs';
+import { asksToSignIn, isAllowed, isOffLimits, isRiskyName, isSignInAddress, resolveValue } from '../safety.mjs';
 import { expireSession, readSession, renewSession } from '../session.mjs';
 
 const SCRIPTS = fileURLToPath(new URL('../..', import.meta.url)).replace(/[\\/]$/, '');
@@ -239,7 +239,9 @@ export async function openWeb(dir, config, { phone = false, signedOut = false, v
     const target = page.getByRole(role ?? 'button', name === undefined ? {} : { name, exact: true });
     const loose = page.getByRole(role ?? 'button', { name });
     // Password and unusual fields have no textbox role, so fall back to their label.
-    const options = [target, loose, ...(name ? [page.getByLabel(name, { exact: true }), page.getByPlaceholder(name, { exact: true })] : [])];
+    const options = [target, loose, ...(name ? [page.getByLabel(name, { exact: true }), page.getByPlaceholder(name, { exact: true })] : []),
+      // A dropdown is a field too, for a step that does not say which kind it fills.
+      ...(name && role === 'textbox' ? [page.getByRole('combobox', { name, exact: true })] : [])];
     const began = Date.now(), end = began + 5000;
     do {
       // A page behind a dialog keeps its controls, often with the same names, so prefer one a click would reach.
@@ -254,6 +256,23 @@ export async function openWeb(dir, config, { phone = false, signedOut = false, v
       await page.waitForTimeout(100);
     } while (Date.now() < end);
     throw new Error(`No visible ${role ?? 'button'} named "${name ?? ''}" on ${page.url()}`);
+  };
+
+  /** Picks an option of a dropdown by its words, or by its value. Options can load late, so it allows a few seconds. */
+  const choose = async (el, action) => {
+    const plain = s => s.trim().replace(/\s+/g, ' '), wanted = plain(resolveValue(action.value)), end = Date.now() + 5000;
+    for (;;) {
+      const options = (await el.evaluate(s => [...s.options].map(o => ({ label: o.label, value: o.value, off: o.disabled || Boolean(o.parentElement.disabled) }))))
+        .map((o, index) => ({ ...o, label: plain(o.label), index })).filter(o => !o.off);
+      const option = options.find(o => o.label === wanted) ?? options.find(o => o.value === wanted);
+      if (option) {
+        // Some dropdowns act as soon as an option is picked, so one that deletes is held back like a button that does.
+        if (isRiskyName(option.label) && !config.allowDestructive) throw new Error(`Refused "${option.label}": set allowDestructive in config.json to permit it`);
+        return void await el.selectOption({ index: option.index });
+      }
+      if (Date.now() >= end) throw new Error(`The dropdown "${action.name ?? ''}" has no option "${action.value}" to pick. It has: ${options.map(o => o.label).join(', ') || 'none'}`);
+      await page.waitForTimeout(100);
+    }
   };
 
   /** Whether something is on screen now: a control or heading by role, plain words, or the page's address. */
@@ -295,7 +314,8 @@ export async function openWeb(dir, config, { phone = false, signedOut = false, v
     /** Performs one action. Returns how long the app took in ms, and where the control was (0 to 1). */
     async act(action) {
       const before = refused.length, asked = moves.asked, from = page.url();
-      const presses = ['click', 'press'].includes(action.type), asking = session && presses && await asksToSignIn(page, config).catch(() => false), began = Date.now();
+      let presses = ['click', 'press'].includes(action.type);
+      const asking = session && presses && await asksToSignIn(page, config).catch(() => false), began = Date.now();
       waited = 0;
       let box;
       const locate = async target => {
@@ -310,7 +330,12 @@ export async function openWeb(dir, config, { phone = false, signedOut = false, v
         // A styled checkbox sits under its own label. A person clicks the label, so click there too.
         await el.click({ force: TOGGLES.includes(action.role) && await el.evaluate(REACH) === 'label' });
       }
-      else if (action.type === 'fill') await (await locate({ role: 'textbox', ...action })).fill(resolveValue(action.value));
+      else if (action.type === 'fill') {
+        const el = await locate({ role: 'textbox', ...action });
+        // Picking an option can open a page, as a click can.
+        if (await el.evaluate(e => e.tagName === 'SELECT')) { presses = true; await choose(el, action); }
+        else await el.fill(resolveValue(action.value));
+      }
       else if (action.type === 'press') await page.keyboard.press(action.value);
       else if (action.type === 'swipe') await page.mouse.wheel(0, action.value === 'down' ? -600 : 600);
       else if (action.type === 'wait') {

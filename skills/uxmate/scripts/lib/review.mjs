@@ -226,6 +226,8 @@ export function boardData(dir, live, { crawl, walks = [] } = {}) {
   const shows = name => !live?.shows || live.shows.includes(name), judged = !live || live.stage > 3;
   const workflows = shows('workflows') && (!live || hasState(dir, 'workflows')) ? readState(dir, 'workflows').workflows.map(w => walks.find(r => r.workflow.id === w.id && workflowHash([r.workflow]) === workflowHash([w]))?.workflow ?? w) : [];
   const memory = loadMemory(dir), decisions = judged && workflows.length ? carriedDecisions(dir) : {};
+  // Nobody can have built an improvement in the run that accepted it, so the board says nothing about it until the next one.
+  const checkable = memory.improvements.filter(i => i.acceptedRun < memory.run);
   const draft = hasState(dir, 'review-draft') ? readState(dir, 'review-draft') : null;
   const previous = Object.fromEntries(workflows.filter(w => memory.verdicts[w.id] && !decisions[w.id]).map(w => [w.id, memory.verdicts[w.id]]));
   const last = new Map((judged && hasState(dir, 'baseline/workflows') ? readState(dir, 'baseline/workflows').workflows : []).map(w => [w.id, w]));
@@ -237,12 +239,12 @@ export function boardData(dir, live, { crawl, walks = [] } = {}) {
     agreement: agreements(dir, workflows),
     draft: draft?.base === workflowHash(workflows) && draft.run === memory.run ? draft : null,
     run: memory.run,
-    priorChecks: memory.improvements.filter(i => i.acceptedRun < memory.run).flatMap(i => {
+    priorChecks: checkable.flatMap(i => {
       const w = workflows.find(w => w.id === i.workflowId);
       return w ? [{ id: w.id, unchanged: i.hash === workflowHash([w]) }] : [];
     }),
     project: basename(resolve(dir)), workflows, decisions, previous, compare, isFirstRun: !last.size,
-    settledBefore: Object.keys(decisions).filter(id => memory.verdicts[id].run < memory.run), improvements: memory.improvements, issues: memory.issues.filter(i => i.status === 'open'), base: workflowHash(workflows), runsPerWorkflow: LENSES.length, phone: phones[0] ?? PHONE, phones,
+    settledBefore: Object.keys(decisions).filter(id => memory.verdicts[id].run < memory.run), improvements: checkable, issues: memory.issues.filter(i => i.status === 'open'), base: workflowHash(workflows), runsPerWorkflow: LENSES.length, phone: phones[0] ?? PHONE, phones,
     map: exploration ? buildMap(exploration, workflows) : null, limitHit: exploration?.limitHit ?? false,
     paths: Object.fromEntries(workflows.map(w => [w.id, [...new Set(w.steps.map(s => s.url && shape(s.url)).filter(Boolean))]])),
     coverage: exploration && !crawl && hasState(dir, 'inventory') ? coverage(readState(dir, 'inventory'), exploration, walkedUrls(workflows)) : null,

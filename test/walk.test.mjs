@@ -114,6 +114,45 @@ test('a page that is busy before it moves on is still waited for', async t => {
   assert.ok(go.ms >= 250, `the busy time is counted: ${go.ms}`);
 });
 
+async function dropdownApp(t, extra) {
+  const requests = [];
+  const server = createServer((q, r) => { requests.push(q.url); r.setHeader('content-type', 'text/html'); r.end(`<title>t</title><h1>${q.url.includes('stage=won') ? 'Won deals' : 'All deals'}</h1>
+<form action="/deals"><label>Stage <select name="stage" onchange="this.form.submit()"><option value="">Any stage</option><option value="won"> Closed
+  won </option><option value="lost" disabled>Closed lost</option><option value="gone">Delete all</option></select></label></form>`); });
+  await new Promise(r => server.listen(0, '127.0.0.1', r));
+  t.after(() => { server.close(); server.closeAllConnections(); });
+  const dir = tempProject(`http://127.0.0.1:${server.address().port}`, { phone: false, ...extra });
+  const choose = async (value, more = { role: 'combobox' }) => {
+    writeState(dir, 'workflows', { workflows: [flow('w', [step('open', 'Open deals', { type: 'goto', url: '/deals' }, ['pick']), step('pick', 'Choose a stage', { type: 'fill', name: 'Stage', value, ...more })])] });
+    return (await walk(dir, 'w')).steps[1];
+  };
+  return { choose, requests };
+}
+
+test('a fill step on a dropdown picks the option by its words or its value, and waits for the page it opens', async t => {
+  const { choose } = await dropdownApp(t);
+  for (const [value, more] of [['Closed won'], ['won'], ['Closed won', {}]]) {
+    const picked = await choose(value, more);
+    assert.equal(picked.error, undefined);
+    assert.match(picked.url, /stage=won/);
+  }
+});
+
+test('a dropdown without the wanted option says which ones it has', async t => {
+  const { choose } = await dropdownApp(t);
+  assert.match((await choose('Archived')).error, /no option "Archived".*Any stage, Closed won, Delete all/);
+  assert.match((await choose('Closed lost')).error, /no option "Closed lost"/);
+});
+
+test('a dropdown option that deletes is refused unless allowed', async t => {
+  const no = await dropdownApp(t);
+  assert.match((await no.choose('Delete all')).error, /^Refused "Delete all".*allowDestructive/);
+  assert.match((await no.choose('gone')).error, /^Refused "Delete all"/);
+  assert.ok(!no.requests.some(u => u.includes('stage=gone')));
+  const yes = await dropdownApp(t, { allowDestructive: true });
+  assert.match((await yes.choose('Delete all')).url, /stage=gone/);
+});
+
 test('a step that was not performed says why in plain words, and forgets it once it works', async t => {
   const { dir, saved } = await setup(t, [step('open', 'Open task', { type: 'goto', url: '/tasks/1' }, ['del']), step('del', 'Delete', { type: 'click', role: 'link', name: 'Delete task' }, ['after']), step('after', 'See the list')]);
   const before = workflowHash(readState(dir, 'workflows').workflows);

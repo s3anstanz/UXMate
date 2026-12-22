@@ -68,7 +68,7 @@ Workflows use the format below. Leave out `foundBy` and use an empty `dissent` l
 - `only` is optional on friction: `"phone"` or `"desktop"`, when the other size does not have the problem. The board then shows it on the screen it happens on.
 - `phoneFirst` is optional on a step: a list of actions a phone needs before `action`, such as `[{ "type": "click", "role": "button", "name": "Menu" }]`.
 - For a key press, use `{ "type": "press", "value": "Enter" }`. For a control with no name, use its role and `"name": ""`.
-- For `fill`, `name` is the field's label and `value` is what to type. `$NAME` values are read from the environment in workflows too.
+- For `fill`, `name` is the field's label and `value` is what to type. For a dropdown, add `"role": "combobox"` and give the option's visible words as `value`. `$NAME` values are read from the environment in workflows too.
 - `{unique}` in a `value`, `name` or `url` becomes a tag that is new for every walk, screen and path, such as `uxm3fa9c1d`. Use it in anything a walk creates, such as `"Buy milk {unique}"`, so desktop and phone records, and later walks, do not share names. A later step can click it by the same name.
 - `cleanup` is optional on a workflow: actions run after each path, in the same session, to remove what it created. They must open the record by clicking its `{unique}` name before any delete, and only a click can delete, such as `[{ "type": "goto", "url": "/tasks" }, { "type": "click", "role": "link", "name": "Buy milk {unique}" }, { "type": "click", "role": "link", "name": "Delete task" }]`. A delete there needs `allowCleanup` in `config.json`. Cleanup is skipped for a path that typed nothing with `{unique}`.
 - If you only have the words on a page and not the kind of control, use your best guess and say so in `evidence`. The walk will show whether it was right.
@@ -90,13 +90,13 @@ Element types are `heading`, `text`, `input`, `button`, `list`, `image`, `nav`, 
 ## findings/<id>.json
 
 ```json
-{ "id": "blank-title", "assignmentId": "create-task--edge", "kind": "bug", "title": "A title of only spaces is accepted",
+{ "id": "create-task--edge--blank-title", "assignmentId": "create-task--edge", "kind": "bug", "title": "A title of only spaces is accepted",
   "severity": "medium", "steps": ["Open /tasks/new", "Type three spaces", "Finish the form"],
-  "expected": "A message asking for a title", "actual": "A blank task appears", "evidence": ["shots/findings/blank-title.png"],
+  "expected": "A message asking for a title", "actual": "A blank task appears", "evidence": ["shots/findings/create-task--edge--blank-title.png"],
   "foundBy": "tester-3", "reproduction": { "by": "checker-1", "reproduced": true, "notes": "A blank row appeared after submitting three spaces" } }
 ```
 
-`kind` is `bug` or `ux`. Include `device` as `Desktop`, `Phone`, or `Both` when observed. Otherwise leave it out. Add `issueId` when it matches a known issue in `uxmate memory`. Leave `reproduction` out until a different tester has tried.
+`id` is the assignment id, `--`, and a short name, so no two testers write the same file. `kind` is `bug` or `ux`. Include `device` as `Desktop`, `Phone`, or `Both` when observed. Otherwise leave it out. Add `issueId` when it matches a known issue in `uxmate memory`. Leave `reproduction` out until a different tester has tried.
 
 ## results/<assignment id>.json
 
