@@ -126,6 +126,9 @@ select { background: var(--fill); border: 0; border-radius: 16px; min-height: 44
 .place { display: grid; align-content: start; border-radius: 24px; transition: background-color .15s; } #stage:not(.home) .place { pointer-events: none; }
 .head { display: grid; gap: 4px; justify-items: start; padding: 16px 18px 13px; }
 .head b { font-size: 16px; line-height: 1.22; font-weight: 650; letter-spacing: -.014em; text-wrap: balance; overflow-wrap: anywhere; hyphens: auto; min-width: 0; max-width: 100%; } .head .meta { font-size: 13px; line-height: 1.3; color: var(--soft); }
+.checks { display: flex; flex-wrap: wrap; gap: 4px 9px; align-items: center; } .dots { display: flex; flex-wrap: wrap; gap: 4px; } .dots i { width: 9px; height: 9px; border-radius: 50%; box-shadow: inset 0 0 0 1.5px var(--soft); } .dots .passed { background: var(--good); box-shadow: none; } .dots .issues { background: var(--flag); box-shadow: none; } .dots .blocked { background: var(--soft); box-shadow: none; }
+.found { font-size: 13px; line-height: 1.3; font-weight: 600; } .found.sure { color: var(--flag-text); }
+.lenses { list-style: none; padding: 0; margin: 10px 0 0; } .lenses li { display: flex; justify-content: space-between; gap: 16px; } .lenses .issues .soft { color: var(--flag-text); } .finding { margin-top: 14px; padding: 13px 16px; border-radius: 14px; background: var(--fill); overflow-wrap: anywhere; } .finding h4 { margin: 3px 0 5px; }
 .said { display: inline-flex; gap: 5px; align-items: center; font-size: 13px; font-weight: 600; line-height: 1.3; } .said svg.i { width: 14px; height: 14px; stroke-width: 2.8; } .said.right svg { color: var(--good); } .said.bad_ux { color: var(--flag-text); }
 /* A screen's own text goes under it, at the screen's width. */
 .foot { pointer-events: none; display: grid; gap: 5px; justify-items: start; padding-top: 10px; overflow-wrap: anywhere; }

@@ -17,7 +17,7 @@ const onAction = () => !!B.live && !at.key && at.mode === (WF.length ? 'home' : 
 const tracking = () => following && onAction();
 /** The camera on the newest thing. The view then keeps to the edges of what there is. */
 function aim() {
-  const c = cards.get(newest()), place = at.mode === 'home' ? home : scene()?.at; if (!c || !place) return null;
+  const c = cards.get(newest() ?? (at.mode === 'home' && B.live.stage === 5 ? fresh : null)), place = at.mode === 'home' ? home : scene()?.at; if (!c || !place) return null;
   const r = room(), b = at.mode === 'home' ? c.is.tray : { x: c.rx, y: c.ry, w: c.w, h: c.h }; if (!b) return null;
   return { x: b.x + b.w / 2 - (r.x + r.w / 2 - W / 2) / place.s, y: b.y + b.h / 2 - (r.y + r.h / 2 - H / 2) / place.s };
 }
@@ -27,12 +27,38 @@ function strayed(to) {
   const v = rest(here(), aim()), on = Math.hypot(v.x - to.x, v.y - to.y) * to.s < 40;
   if (on !== following) { following = on; renderDock(); }
 }
+/** The end of the audit: this tab becomes the report. Someone who is looking at something else gets a button instead. */
+async function turnToReport() {
+  if (!following || at.mode !== 'home') return;
+  const ready = await fetch(link('report')).then(r => r.ok, () => false); if (!ready) return;
+  if (!still.matches) await document.body.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 500, easing: 'ease-in', fill: 'forwards' }).finished;
+  location.href = `${link('report')}#findings`;
+}
+
+// --- testing: what each workflow's checks have shown so far --------------------------
+const testsOn = id => B.live?.stage === 5 ? B.testing?.[id] : null;
+const OUTCOME = { passed: 'Passed', issues: 'Found problems', blocked: 'Could not finish' };
+const PROOF = { confirmed: 'Confirmed bug', checking: 'Possible bug, waiting for a second tester', unconfirmed: 'Not confirmed', ux: 'UX finding' };
+const checksLine = ({ checks }) => h('span', { class: 'meta checks' }, h('span', { class: 'dots', 'aria-hidden': 'true' }, checks.map(c => h('i', { class: c.outcome }))), `${checks.filter(c => c.outcome).length} of ${plural(checks.length, 'check')} done`);
+function foundLine({ found }) {
+  const n = state => found.filter(f => f.state === state).length, bugs = n('confirmed'), maybe = n('checking'), ux = n('ux');
+  const words = [bugs && plural(bugs, 'bug'), maybe && plural(maybe, 'possible bug'), ux && plural(ux, 'UX finding')].filter(Boolean).join(', ');
+  return words ? h('span', { class: `found${bugs ? ' sure' : ''}` }, words) : null;
+}
+/** Everything testing has shown so far, for one workflow or for all of them. */
+function openFound(only) {
+  const list = WF.filter(w => testsOn(w.id) && (!only || w.id === only));
+  show('Testing so far', 'sheet', list.map(w => { const { checks, found } = testsOn(w.id); return h('section', {}, h('h3', {}, w.title),
+    h('ul', { class: 'lenses' }, checks.map(c => h('li', { class: c.outcome }, h('span', {}, c.name), h('span', { class: 'soft' }, OUTCOME[c.outcome] ?? 'Not finished yet')))),
+    found.map(f => h('div', { class: 'finding' }, h('p', { class: f.state === 'confirmed' ? 'rt' : 'soft' }, `${PROOF[f.state]}, ${f.severity} severity${f.known ? ', known from an earlier run' : ''}`), h('h4', {}, f.title), h('p', {}, `Expected: ${dot(f.expected)}`), h('p', {}, `Actual: ${dot(f.actual)}`)))); }));
+}
+
 const canFollow = () => !B.live.report && !stuck() && !wantsSignIn() && !tracking();
 function followAgain() { following = true; WF.length ? goHome() : goMap(); }
 
 /** Puts new data on the board. Screens that were there keep their place and move from it. */
 async function take(data) {
-  const old = B.shots ?? {}, had = { flows: WF.length, live: !!B.live, pages: pages.length, mode: at.mode }, next = data.shots ?? {};
+  const before = B.testing, old = B.shots ?? {}, had = { flows: WF.length, live: !!B.live, report: !!B.live?.report, pages: pages.length, mode: at.mode }, next = data.shots ?? {};
   // A new picture under an old name replaces it only once it has loaded.
   await Promise.all(Object.keys(next).filter(src => pics.has(src) && old[src] !== next[src]).map(async src => {
     const was = pics.get(src); pics.delete(src); const ready = loadPic(src), now = pics.get(src); pics.set(src, was); await ready; pics.set(src, now);
@@ -58,6 +84,8 @@ async function take(data) {
   const shot = c => c.node ? pageShot(c.node) : c.step?.screenshot, isNew = c => c.kind === 'page' ? !place.has(c.key) : c.kind === 'now' && shot(c) && (!place.has(c.key) || !shot(place.get(c.key)));
   // The order screens were reached in, not the order they are laid out in.
   fresh = (B.live?.stage === 1 ? pages.map(n => cards.get(`map/${n.id}`)) : [...cards.values()]).findLast(isNew)?.key ?? fresh;
+  // While testing, the workflow with the newest result lights up for a moment.
+  if (before && B.testing) for (const is of islands) if (JSON.stringify(before[is.id]) !== JSON.stringify(B.testing[is.id])) { is.lit = 1; fresh = mainCards(is)[0]?.key ?? fresh; }
   if (B.live && had.pages && !still.matches) for (const c of island('map')?.web ?? []) if (!place.has(c.key)) c.tie = 0;
   liveSig = ''; waitingRoom(); signInCard(); renderTop(); renderDock();
   // The first screens fade in where they belong. After that the view stays where the person left it.
@@ -66,6 +94,7 @@ async function take(data) {
   // Words only make way for screens that move, so a board where nothing moved does not flicker.
   for (const is of islands) if (scenes.has(is.id) && !is.cards.some(c => c.move)) { is.show = scenes.get(is.id).show; is.until = 0; }
   await settled; tell();
+  if (B.live?.report && had.live && !had.report) turnToReport();
 }
 
 async function pulse() {
@@ -159,13 +188,14 @@ const canSignIn = () => !wantsSignIn() && !stuck() && !B.live.report && B.live.s
 function liveNow() {
   const { stage, stages, doing, researchers, quiet, report } = B.live, s = stuck();
   return h('div', { class: `doing${s && !wantsSignIn() ? ' stuck' : ''}` },
-    report ? h('button', { class: 'btn go big', onclick: () => { location.href = link('report'); } }, 'Open the report')
+    report ? h('button', { class: 'btn go big', onclick: () => { location.href = `${link('report')}#findings`; } }, 'Open the report')
       : h('p', {}, h('i', { class: 'beat', 'aria-hidden': 'true' }), h('span', {}, lost > 15 ? 'The live page has stopped' : wantsSignIn() ? 'Waiting for you to sign in' : s ? `Nothing new for ${minutes(quiet)}` : doing)),
     researchers && !s && !wantsSignIn() ? h('div', { class: 'marks' }, researchers.map(r => h('span', { class: r.done ? 'ok' : null }, h('u', { 'aria-hidden': 'true' }, '✓'), r.name, h('span', { class: 'sr' }, r.done ? ' done' : ' working')))) : null,
     h('ol', { class: 'path', 'aria-label': 'Stages' }, stages.map((name, i) => h('li', { class: i < stage ? 'over' : i === stage ? 'here' : null, 'aria-current': i === stage ? 'step' : null }, name))));
 }
+const canSee = () => at.wf ? !!testsOn(at.wf) : B.live.stage === 5 && !!B.testing && WF.some(w => testsOn(w.id));
 const liveWhen = () => h('div', { class: 'side' }, h('p', { class: stuck() ? 'warn' : null }, lost > 15 ? 'The audit carries on. Ask your agent to run “uxmate live” to bring this page back.' : stuck() ? 'The agent may have stopped, so check on it. Everything so far is saved.' : B.live.report ? 'Everything is saved.' : B.live.quiet > QUIET ? `Last update ${minutes(B.live.quiet)} ago` : B.live.signIn?.state === 'done' ? 'You are signed in' : 'Updated just now'),
-  canSignIn() || canFollow() ? h('div', {}, canFollow() ? h('button', { class: 'btn', title: 'Keep the newest screens in view', onclick: followAgain }, 'Follow') : null, canSignIn() ? h('button', { class: 'btn', onclick: () => { wanted = true; showLive(); } }, B.live.signIn.state === 'done' ? 'Switch account' : 'Sign in') : null) : null);
+  canSignIn() || canFollow() || canSee() ? h('div', {}, canSee() ? h('button', { class: 'btn', onclick: () => openFound(at.wf) }, 'Results') : null, canFollow() ? h('button', { class: 'btn', title: 'Keep the newest screens in view', onclick: followAgain }, 'Follow') : null, canSignIn() ? h('button', { class: 'btn', onclick: () => { wanted = true; showLive(); } }, B.live.signIn.state === 'done' ? 'Switch account' : 'Sign in') : null) : null);
 /** Draws the panel again only when its words change, so it never takes the focus away. */
 function showLive() {
   signInCard();

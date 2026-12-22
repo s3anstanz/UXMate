@@ -8,6 +8,7 @@ import { hasLoginSteps } from './safety.mjs';
 import { confirmSignIn, forgetSession, setSignInUrl, signInStatus, startSignIn } from './session.mjs';
 import { boardData, serveBoard } from './review.mjs';
 import { hasState, readState, stateDir, workflowHash, writeState } from './state.mjs';
+import { foundSoFar, testing } from './testing.mjs';
 import { underway } from './underway.mjs';
 
 const CLI = fileURLToPath(new URL('../uxmate.mjs', import.meta.url));
@@ -40,7 +41,8 @@ function auditStart(dir) {
 
 const DATA = ['inventory', 'exploration', 'workflows', 'approval', 'assignments', 'memory', 'live'];
 /** Changes whenever the board has something new to show. */
-const versionOf = (dir, stage, { crawl, walks }) => [stage, ...[crawl, ...walks].filter(Boolean).map(r => `${r.file}:${r.n}`), ...DATA.map(n => changedAt(join(stateDir(dir), `${n}.json`)))].join();
+const versionOf = (dir, stage, { crawl, walks }) => [stage, ...[crawl, ...walks].filter(Boolean).map(r => `${r.file}:${r.n}`), ...DATA.map(n => changedAt(join(stateDir(dir), `${n}.json`))),
+  ...(stage === 5 ? ['results', 'findings'].flatMap(f => jsonIn(join(stateDir(dir), f)).map(n => `${n}:${changedAt(join(stateDir(dir), f, n))}`)) : [])].join();
 /** The newest change to anything the audit writes. Screenshots count, so a long crawl never looks stuck. */
 function lastChange(dir) {
   const root = stateDir(dir), shots = join(root, 'shots');
@@ -71,7 +73,7 @@ export function progress(dir, startedRun = loadMemory(dir).run) {
   if (fresh('assignments')) {
     const { assignments } = readState(dir, 'assignments'), saved = new Set(jsonIn(join(root, 'results')).map(f => f.slice(0, -5)));
     const n = assignments.filter(a => saved.has(a.id)).length;
-    return at(5, n < assignments.length ? `Testing: ${n} of ${plural(assignments.length, 'check')} done` : 'Testing is done. Writing the report', { shows: ['exploration', 'workflows'] });
+    return at(5, n < assignments.length ? `Testing: ${n} of ${plural(assignments.length, 'check')} done` : 'Testing is done. Writing the report', { shows: ['exploration', 'workflows'], note: foundSoFar(testing(dir)) });
   }
   const shows = ['exploration', 'workflows'].filter(n => fresh(n) || n === 'exploration' && running.crawl);
   const showing = (stage, doing, more) => at(stage, doing, { shows, running, ...more });
@@ -210,7 +212,7 @@ export async function serveLive(dir, { idle = 30 * MINUTE, after = 10 * MINUTE }
   let good = null;
   const server = await serveBoard(dir, {
     port: saved.port, token: saved.token,
-    data: () => { try { const live = now(); good = { ...boardData(dir, live, running), live, follow: true }; } catch (e) { if (!good) throw e; } return good; },
+    data: () => { try { const live = now(); good = { ...boardData(dir, live, running), live, follow: true, testing: live.stage === 5 ? testing(dir) : null }; } catch (e) { if (!good) throw e; } return good; },
     routes: {
       'GET /live': async () => { await lookAtSignIn(); const watching = Date.now() - asked < 5000; return { live: now(), watching }; },
       'GET /pulse': async () => { asked = Date.now(); await lookAtSignIn(); return { live: now() }; },

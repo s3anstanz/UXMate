@@ -7,8 +7,18 @@ import { hasState, listState, readState, stateDir, workflowHash } from './state.
 
 const ORDER = ['critical', 'high', 'medium', 'low'];
 const bySeverity = (a, b) => ORDER.indexOf(a.severity) - ORDER.indexOf(b.severity);
-const LENS = { ux: 'Simulated user', happy: 'Happy path', edge: 'Edge cases', accessibility: 'Accessibility', device: 'Devices', recheck: 'Recheck of a known issue', verify: 'Check that an improvement was built' };
+export const LENS = { ux: 'Simulated user', happy: 'Happy path', edge: 'Edge cases', accessibility: 'Accessibility', device: 'Devices', recheck: 'Recheck of a known issue', verify: 'Check that an improvement was built' };
 const STATUS = { accepted: 'Not checked yet', built: 'Built', partly_built: 'Partly built', not_built: 'Not built', regressed: 'Was built, now broken' };
+
+/** Why a bug does not count yet, or nothing once a second tester has repeated it with evidence. */
+export function doubt(f) {
+  if (!f.reproduction) return 'Nobody has tried to reproduce it';
+  if (!f.reproduction.reproduced) return `Could not be reproduced. ${f.reproduction.notes}`;
+  if (f.reproduction.by.trim() === f.foundBy.trim()) return 'Only its own finder reproduced it';
+  if (!f.evidence.some(e => e.trim())) return 'Missing finding evidence';
+  if (!f.reproduction.notes.trim()) return 'Missing reproduction notes';
+  return '';
+}
 
 export function report(dir, { issueIds } = {}) {
   // Without assignments nothing was tested, but the workflows are still worth handing back.
@@ -30,15 +40,7 @@ export function report(dir, { issueIds } = {}) {
       throw new Error('A targeted run can only contain results for the selected issue.');
     }
   }
-  const why = f => {
-    if (!f.reproduction) return 'Nobody has tried to reproduce it';
-    if (!f.reproduction.reproduced) return `Could not be reproduced. ${f.reproduction.notes}`;
-    if (f.reproduction.by.trim() === f.foundBy.trim()) return 'Only its own finder reproduced it';
-    if (!f.evidence.some(e => e.trim())) return 'Missing finding evidence';
-    if (!f.reproduction.notes.trim()) return 'Missing reproduction notes';
-    return '';
-  };
-  const confirmed = f => !why(f);
+  const confirmed = f => !doubt(f);
   const memory = loadMemory(dir);
   const issueOf = f => memory.issues.find(i => i.id === f.issueId);
   const bugs = findings.filter(f => f.kind === 'bug' && confirmed(f) && !issueOf(f));
@@ -74,7 +76,7 @@ export function report(dir, { issueIds } = {}) {
     [memory.run > 1 ? 'New bugs' : 'Confirmed bugs', 'Each was reproduced by a second agent.', bugs, () => ''],
     ...(known.length ? [['Still there', 'Known from an earlier run.', known, i => i.returned ? 'Fixed before, now back' : `First seen in run ${i.firstRun}`]] : []),
     ['UX findings', 'From simulated users. Treat these as hypotheses to check with real people.', ux, () => 'Simulated user'],
-    ['Unconfirmed', 'Not proven, so not counted as bugs.', unconfirmed, why],
+    ['Unconfirmed', 'Not proven, so not counted as bugs.', unconfirmed, doubt],
   ];
   // A first round is small and unreviewed, so the report says so before any count.
   const firstRound = !target && hasState(dir, 'approval') && readState(dir, 'approval').firstRound;

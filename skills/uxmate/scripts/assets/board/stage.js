@@ -239,9 +239,9 @@ function addTray(is, add) {
   is.fill = () => {
     const d = D[is.id], v = d?.verdict, i = improvement(is.id);
     const said = v === 'bad_ux' && d.proposal ? { accept: 'Bad UX, replace it', retry: 'Bad UX, rethink it', keep_current: 'Bad UX, keep for now' }[d.proposal] : w.added ? 'Added by you' : `${SAID[v]}${B.settledBefore?.includes(is.id) ? ', last time' : ''}`;
-    const sig = JSON.stringify([v, d?.proposal]); if (is.sig === sig) return; is.sig = sig;
-    is.head.replaceChildren(h('b', {}, w.title), ...(phones ? [h('span', { class: 'phone-alert' }, plural(phones, 'phone issue'))] : []), v ? h('span', { class: `said ${v}` }, icon(v), said) : h('span', { class: 'meta' }, size), ...(i ? [h('span', { class: `tag ${i.status}` }, BUILT[i.status])] : changes.has(is.id) ? [h('span', { class: 'tag' }, 'Changed since last run')] : []));
-    el.setAttribute('aria-label', `${w.title}. ${v ? said : 'Needs your call'}. ${size}. ${phones ? plural(phones, 'phone issue') : ''}`); forget(is.head);
+    const tests = testsOn(w.id), sig = JSON.stringify([v, d?.proposal]); if (is.sig === sig) return; is.sig = sig;
+    is.head.replaceChildren(h('b', {}, w.title), ...(phones ? [h('span', { class: 'phone-alert' }, plural(phones, 'phone issue'))] : []), ...(tests ? [checksLine(tests), foundLine(tests)].filter(Boolean) : [v ? h('span', { class: `said ${v}` }, icon(v), said) : h('span', { class: 'meta' }, size)]), ...(i ? [h('span', { class: `tag ${i.status}` }, BUILT[i.status])] : changes.has(is.id) ? [h('span', { class: 'tag' }, 'Changed since last run')] : []));
+    el.setAttribute('aria-label', `${w.title}. ${tests ? `${checksLine(tests).textContent}. ${foundLine(tests)?.textContent ?? 'Nothing found so far'}` : v ? said : 'Needs your call'}. ${size}. ${phones ? plural(phones, 'phone issue') : ''}`); forget(is.head);
   };
   is.fill();
   add(el, () => { const o = trayLight() * (1 - is.on); if (o < .02 || !is.tray) return null; el.tabIndex = at.mode === 'home' ? 0 : -1; return { x: sx(is.seen.x), y: sy(is.seen.y), k: is.seen.w * cam.s / is.tray.px.w, w: is.tray.px.w, h: is.seen.h * is.tray.px.w / is.seen.w, o }; });
@@ -446,7 +446,8 @@ function sweep(c) {
 function drawTray(is, a) {
   if (a < .01 || !is.seen || !inView(is.seen)) return;
   path(is.seen, 24 / home.s); ctx.globalAlpha = a * (1 - is.ghost); ctx.fillStyle = C.tray; ctx.fill();
-  ctx.globalAlpha = a; ctx.strokeStyle = is.ghost > .5 ? C.wire : C.edge; ctx.lineWidth = 1 / cam.s; if (is.ghost > .5) ctx.setLineDash([5 / cam.s, 5 / cam.s]); ctx.stroke(); ctx.setLineDash([]); ctx.globalAlpha = 1;
+  ctx.globalAlpha = a; ctx.strokeStyle = is.ghost > .5 ? C.wire : C.edge; ctx.lineWidth = 1 / cam.s; if (is.ghost > .5) ctx.setLineDash([5 / cam.s, 5 / cam.s]); ctx.stroke(); ctx.setLineDash([]);
+  if (is.lit > 0) { ctx.globalAlpha = a * Math.min(1, is.lit * 2); ctx.strokeStyle = C.accent; ctx.lineWidth = 3 / cam.s; ctx.stroke(); } ctx.globalAlpha = 1;
 }
 // The rest of the screen dims, and a clean outline draws itself around the control the open comment is about.
 function spotlight(c, u) {
@@ -493,6 +494,7 @@ function tick(t) {
     const here = is === open;
     near(is, 'on', here ? 1 : 0); near(is, 'ghost', D[is.id]?.verdict === 'not_real' ? 1 : 0); near(is, 'near', here && close ? 1 : 0);
     if (t >= is.until - 140 || calm()) near(is, 'show', here ? 1 : 0);
+    if (is.lit > 0) { is.lit = calm() ? 0 : Math.max(0, is.lit - dt / 3000); dirty = true; }
     if (is.slide) { const { from, t0, ms } = is.slide, u = clamp((t - t0) / ms, 0, 1), e = smooth(u); is.seen = Object.fromEntries(['x', 'y', 'w', 'h'].map(k => [k, lerp(from[k], is.tray[k], e)])); if (u >= 1) is.slide = null; dirty = true; }
     for (const c of is.cards) {
       if (c.move) { const u = clamp((t - c.move.t0) / c.move.ms, 0, 1), e = smooth(u); c.x = lerp(c.move.from[0], c.move.to[0], e); c.y = lerp(c.move.from[1], c.move.to[1], e); if (u >= 1) c.move = null; dirty = true; }
