@@ -7,7 +7,7 @@ import { coverage } from './lib/coverage.mjs';
 import { crawl } from './lib/crawl.mjs';
 import { launchBrowser, phonesFor } from './lib/drivers/web.mjs';
 import { finish } from './lib/finish.mjs';
-import { askOnPage, awaitSignIn, beginAudit, noBrowser, openBrowser, serveLive, serving, startLive, takeOver, wasSeen } from './lib/live.mjs';
+import { askOnPage, awaitSignIn, beginAudit, noBrowser, openBrowser, serveLive, serving, showSignIn, startLive, takeOver, wasSeen } from './lib/live.mjs';
 import { carriedDecisions, describeMemory, ignoreIssue } from './lib/memory.mjs';
 import { report } from './lib/report.mjs';
 import { agreements, startReview, submit, walkedUrls } from './lib/review.mjs';
@@ -97,12 +97,13 @@ const commands = {
     if (readState(dir, 'config').platform === 'ios') throw new Error('"uxmate login" works for web apps only');
     if (opt.serve) return serveSignIn(dir);
     if (opt.url) setSignInUrl(dir, opt.url);
-    const page = await serving(dir), open = (await signInStatus(dir))?.state === 'open';
+    const page = await serving(dir), now = (await signInStatus(dir))?.state;
+    if (now === 'done' && !opt.url) return say('Already signed in.');
     // There is only ever one place to sign in: the live page when it is up, and Chrome directly when it is not.
-    if (page?.live && !open) say(askOnPage(await startLive(dir)));
+    if (page?.live && !['open', 'done'].includes(now)) { await showSignIn(dir); say(askOnPage(await startLive(dir))); }
     else {
       // A window that is open at another address starts again at this one.
-      if (opt.url || !open) await startSignIn(dir);
+      if (opt.url || now !== 'open') await startSignIn(dir);
       const { signInUrl, baseUrl } = readState(dir, 'config');
       say(`Chrome is opening ${signInUrl ?? baseUrl}. Tell the person now, in chat: "I've opened Chrome. Please sign in there, and the window will close by itself."`);
     }

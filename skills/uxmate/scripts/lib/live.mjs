@@ -121,6 +121,9 @@ export async function takeOver(dir) {
   return r && { port: r.port, token: r.token, watching: r.watching };
 }
 
+/** Has the live page show its sign-in card, whatever it had settled on. */
+export const showSignIn = dir => ask(dir, 'ask', 'POST');
+
 /** What the agent tells the person, so they look at the one place that signs them in. */
 export const askOnPage = url => `Tell the person now, in chat: "Please sign in to your app here: ${url}"`;
 
@@ -175,13 +178,14 @@ export async function serveLive(dir, { idle = 30 * MINUTE, after = 10 * MINUTE }
   const saved = { since: 0, run: loadMemory(dir).run, ...(hasState(dir, 'live') ? readState(dir, 'live') : {}) };
   // Read every time, because a new audit can start while the page is still up.
   const startedRun = () => { try { return readState(dir, 'live').run; } catch { return saved.run; } };
-  let asked = 0, last = null, handed = false, close, needs, signIn = null, skipped = saved.skipSignIn ?? false;
+  let asked = 0, last = null, handed = false, close, needs, signIn = null, skipped = saved.skipSignIn ?? false, requested = false;
+  const skip = on => { skipped = on; requested = !on; saveLive(dir, { ...readState(dir, 'live'), skipSignIn: on }); };
   /** Whether the person should sign in, asked again on every beat because a window may be open. */
   const lookAtSignIn = async () => {
     const config = readState(dir, 'config'), { signInUrl, baseUrl } = config;
     if (config.platform === 'ios') return;
     const held = await signInStatus(dir);
-    const state = held && held.state !== 'idle' ? held.state : needs === undefined ? 'checking' : !needs && !held?.problem && !(signInUrl && !hasLoginSteps(config)) ? 'none' : skipped ? 'skipped' : 'needed';
+    const state = held && held.state !== 'idle' ? held.state : requested ? 'needed' : needs === undefined ? 'checking' : !needs && !held?.problem && !(signInUrl && !hasLoginSteps(config)) ? 'none' : skipped ? 'skipped' : 'needed';
     signIn = { state, checking: held?.checking, problem: held?.problem ?? '', id: held?.id, url: signInUrl ?? baseUrl };
   };
   const ended = new Promise(r => { close = r; });
@@ -202,24 +206,26 @@ export async function serveLive(dir, { idle = 30 * MINUTE, after = 10 * MINUTE }
         let raw = '';
         for await (const chunk of req) { raw += chunk; if (raw.length > 5000) return send(413, 'Too much data'); }
         try { if (raw) setSignInUrl(dir, JSON.parse(raw).url); } catch (e) { return send(400, e.message); }
-        skipped = false; await startSignIn(dir); return {};
+        skip(false); await startSignIn(dir); return {};
       },
+      // The agent needs the person signed in, even if the first page is public or they skipped it before.
+      'POST /ask': () => { skip(false); return {}; },
       'POST /signedin': async () => { await confirmSignIn(dir); return {}; },
-      'POST /skip': () => { skipped = true; saveLive(dir, { ...readState(dir, 'live'), skipSignIn: true }); return {}; },
+      'POST /skip': () => { skip(true); return {}; },
       'GET /first': () => existsSync(firstShot(dir)) ? readFileSync(firstShot(dir)) : null,
       'GET /report': () => { for (const f of [join('runs', String(startedRun()), 'report.html'), 'report.html']) if (existsSync(join(stateDir(dir), f))) return readFileSync(join(stateDir(dir), f), 'utf8'); return null; },
     },
   });
   saveLive(dir, { since: saved.since, run: saved.run, skipSignIn: skipped, port: server.port, token: server.token });
   const started = Date.now();
-  let pictured;
+  let pictured, since = saved.since;
   const look = async () => {
     if (!existsSync(stateDir(dir))) return close();
     let state; try {
       await lookAtSignIn(); state = now();
       // Look at the app again for a new audit, and once the person was signed out.
       const live = readState(dir, 'live'), of = [live.since, signIn?.id].join();
-      if (signIn && of !== pictured) { pictured = of; needs = signIn.id ? false : undefined; skipped = live.skipSignIn ?? false;
+      if (signIn && of !== pictured) { pictured = of; if (signIn.id || live.since !== since) requested = false; since = live.since; needs = signIn.id ? false : undefined; skipped = live.skipSignIn ?? false;
         // Signing in took its own picture. Another browser here could use up a token the crawl is about to need.
         if (!signIn.id) photographFirst(dir).then(n => { needs = n; }, () => { needs = false; });
       }

@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, readdirSync, rmSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { openWeb, PHONE, phonesFor } from './drivers/web.mjs';
 import { readState, stateDir, writeState } from './state.mjs';
-import { isRiskyLink, isRiskyName } from './safety.mjs';
+import { isNamedSignIn, isRiskyLink, isRiskyName } from './safety.mjs';
 
 /** Routes from a first step to each ending, so every step and branch is covered once. */
 export function pathsThrough(steps) {
@@ -110,7 +110,7 @@ export async function walkSteps(dir, config, steps, shotFolder, { open, approveA
   notes.tags = []; notes.cleanup = [];
   for (const [n, path] of paths.entries()) {
     // A workflow about signing in starts signed out.
-    const aboutSignIn = path.some(s => /login|sign-?in/i.test(s.action?.url ?? ''));
+    const aboutSignIn = path.some(s => s.action?.url && (/login|sign-?in|^\/sso\b/i.test(s.action.url) || isNamedSignIn(s.action.url, config)));
     const driver = await open(dir, config, { viewport, phone, approveActions, signedOut: aboutSignIn });
     const pathTag = paths.length > 1 ? `${tag}${n + 1}` : tag;
     const tagged = a => withTag(a, pathTag);
