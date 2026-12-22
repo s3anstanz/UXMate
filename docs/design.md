@@ -166,7 +166,9 @@ How it does that:
   as Delete, Buy, Send, or Sign Out, and starts from a fresh install.
 - The web crawler only follows links and opens pages; it does not submit forms or
   press buttons. Destructive actions by testers require `allowDestructive`.
-- Credentials come from environment variables and are never written to state.
+- The person signs in themselves, in a Chrome window that the live page opens at the address they gave. A background process holds the resulting session in memory, hands it to
+  `crawl` and `walk` on this computer, and ends with the audit. It is never written to a file, and cookies for sites the app does not
+  contact are dropped. Unattended runs use a test account from environment variables.
 - The approval gate is enforced in code: `uxmate assign` refuses to run unless the
   current `workflows.json` matches what was approved. Later edits void approval.
 - `uxmate auto` is the exception, for unattended runs. Each call says what the agent must do next, until the
