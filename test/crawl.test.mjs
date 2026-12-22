@@ -67,7 +67,8 @@ test('leaves alone the parts of the app that are off limits, however they are re
   const app = createServer((req, res) => {
     app.seen.push(req.url);
     if (req.url === '/jump') return res.writeHead(302, { location: '/admin/users' }).end();
-    res.writeHead(200, { 'content-type': 'text/html' }).end('<title>x</title><a href="/admin">Admin</a><a href="/admin/users">Users</a><a href="/administer">Other</a><a href="/jump">Jump</a><button onclick="history.pushState({}, 0, \'/admin/in-page\')">Move</button>');
+    if (req.url === '/slide') return res.writeHead(200, { 'content-type': 'text/html' }).end('<title>x</title><script>history.replaceState({}, 0, "/admin/slid")</script>');
+    res.writeHead(200, { 'content-type': 'text/html' }).end('<title>x</title><a href="/admin">Admin</a><a href="/admin/users">Users</a><a href="/administer">Other</a><a href="/jump">Jump</a><a href="/slide">Slide</a><button onclick="history.pushState({}, 0, \'/admin/in-page\')">Move</button>');
   });
   app.seen = [];
   await new Promise(r => app.listen(0, '127.0.0.1', r));
@@ -76,7 +77,7 @@ test('leaves alone the parts of the app that are off limits, however they are re
   const x = await crawl(dir, readState(dir, 'config'), { seeds: ['/admin'] });
   assert.deepEqual(paths(x), ['/', '/administer']);
   assert.ok(!app.seen.some(u => /^\/admin(\/|$)/.test(u)), app.seen.join());
-  assert.equal(x.skipped.filter(s => /off limits/i.test(s.reason)).length, 3);
+  assert.equal(x.skipped.filter(s => /off limits/i.test(s.reason)).length, 4);
   const driver = await openWeb(dir, readState(dir, 'config'));
   t.after(() => driver.close());
   await driver.start();

@@ -191,9 +191,12 @@ export async function openWeb(dir, config, { phone = false, signedOut = false, v
       throw new Error(`${target} did not load: ${e.message.split('\n')[0]}`);
     }
     await settle();
+    // A page can move itself to another address without loading it, so look at where it ended up.
+    const landed = await page.evaluate(() => location.href).catch(() => page.url());
+    if (isOffLimits(landed, config)) throw offLimits(landed);
     // Being sent to a sign-in page is a wall. Opening a page that has a password field is not.
     // Ask the page where it is: a move between hash routes can take a moment to reach page.url().
-    if (session && route(await page.evaluate(() => location.href).catch(() => page.url())) !== route(target) && await asksToSignIn(page, config)) throw await wall(target);
+    if (session && route(landed) !== route(target) && await asksToSignIn(page, config)) throw await wall(target);
     if (strayed()) throw await wall(target);
   };
   const find = async ({ role, name }) => {
