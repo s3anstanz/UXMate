@@ -109,6 +109,20 @@ test('a phone walk that fails after moving removes nothing there', async () => {
   assert.ok(!seen.some(s => s.startsWith('/last')));
 });
 
+test('a walk that stops saves why, and points at no picture it removed', async () => {
+  const [dir] = project(), steps = to => [step('a', [['b', 'go']], { action: open('/people') }), step('b', [['c', 'go']], { action: open(to) }), step('c', [], { action: open('/last') })];
+  const saved = () => readState(dir, 'workflows').workflows[0].steps;
+  writeState(dir, 'workflows', { workflows: [flow('w', { steps: steps('/plain') })] });
+  await walk(dir, 'w');
+  assert.ok(saved().every(s => s.screenshot));
+  writeState(dir, 'workflows', { workflows: [flow('w', { steps: saved().map(s => s.id === 'b' ? { ...s, action: open('/people?team=South') } : s) })] });
+  await assert.rejects(walk(dir, 'w'), /no longer shows/);
+  assert.deepEqual(saved().map(s => Boolean(s.screenshot)), [true, false, false]);
+  assert.match(saved()[1].missed, /no longer shows/);
+  assert.match(saved()[2].missed, /Not reached/);
+  assert.ok(existsSync(join(dir, '.uxmate', saved()[0].screenshot)));
+});
+
 test('a workspace that is part of the address is noticed, even though the first page still shows the right one', async () => {
   const [dir, config] = project();
   await assert.rejects(crawl(dir, { ...config, offLimits: ['?team='] }, { seeds: ['/South/people'] }), /no longer shows after .*\/South\/people/);

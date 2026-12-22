@@ -214,7 +214,7 @@ export async function walkSteps(dir, config, steps, shotFolder, { open, approveA
         }
       }
     } finally { await driver.close(); }
-    if (moved) throw moved;
+    if (moved) throw Object.assign(moved, { steps: [...results.values()] });
   }
   return [...results.values()];
 }
@@ -252,6 +252,11 @@ async function record(dir, workflowId, { screens = ['desktop', 'phone'], ...opti
     say();
     return r => { keep(r); done.add(r.id); say(); };
   };
+  /** The earlier pictures are gone by the time a walk stops, so what it did record is saved before the error goes on. */
+  const kept = async (walking, keep) => {
+    try { const steps = await walking; steps.forEach(keep); return steps; }
+    catch (e) { if (e.steps) { e.steps.forEach(keep); writeState(dir, 'workflows', state); } throw e; }
+  };
   const folder = ios ? `shots/${workflowId}/ios-${Date.now()}` : `shots/${workflowId}`, root = join(stateDir(dir), folder);
   if (screens.includes('desktop')) {
     if (!ios && existsSync(root)) for (const f of readdirSync(root)) if (f !== 'phone' && f !== 'phones') rmSync(join(root, f), { recursive: true, force: true });
@@ -272,8 +277,7 @@ async function record(dir, workflowId, { screens = ['desktop', 'phone'], ...opti
     // The pictures of an earlier walk are gone, so nobody watching should be shown them.
     workflow.steps.forEach(step => { delete step.screenshot; delete step.missed; });
     const onStep = follow(undefined, keep);
-    out.steps = await walkSteps(dir, config, workflow.steps, folder, { cleanup: workflow.cleanup, ...options, notes: out.desktopNotes, onStep });
-    out.steps.forEach(keep);
+    out.steps = await kept(walkSteps(dir, config, workflow.steps, folder, { cleanup: workflow.cleanup, ...options, notes: out.desktopNotes, onStep }), keep);
   }
   const phones = screens.includes('phone') ? phonesFor(config) : [];
   if (phones.length) {
@@ -296,8 +300,7 @@ async function record(dir, workflowId, { screens = ['desktop', 'phone'], ...opti
           (step.otherPhones ??= {})[device.id] = { ...shot, ...(r.actionBox ? { actionBox: r.actionBox } : {}), ...(boxes ? { boxes } : {}) };
         }
       };
-      const results = await walkSteps(dir, config, workflow.steps, i ? `${folder}/phones/${device.id}` : `${folder}/phone`, { cleanup: workflow.cleanup, ...options, phone: true, viewport, notes, onStep: follow(device.name, keep) });
-      results.forEach(keep);
+      const results = await kept(walkSteps(dir, config, workflow.steps, i ? `${folder}/phones/${device.id}` : `${folder}/phone`, { cleanup: workflow.cleanup, ...options, phone: true, viewport, notes, onStep: follow(device.name, keep) }), keep);
       if (!i) Object.assign(out, { phone: results, phoneNotes: notes, phoneName: device.name });
       else out.otherPhones.push({ device, steps: results, notes });
     }
