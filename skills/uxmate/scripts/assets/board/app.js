@@ -248,7 +248,7 @@ function renderDock() {
       h('p', { style: 'font-size:17px' }, at.done === 'approve' ? `${n ? `${plural(n, 'test run')} on ${plural(q, 'workflow')} can start now.` : 'No current flows to test.'}${back ? ` ${plural(back, 'proposed flow')} went to your backlog.` : ''}` : 'Feedback returned to the waiting agent. See .uxmate/review-feedback.md. No tests approved.'),
       h('div', { class: 'side' }, copyButton(), h('p', {}, 'You can close this tab.'))];
   } else if (B.live && !w) {
-    kids = [h('div', {}, h('h1', {}, B.live.report ? 'The audit is finished' : B.project), h('p', { class: 'goal' }, WHILE[B.live.stage])), liveNow(), liveWhen()];
+    kids = [h('div', {}, h('h1', {}, B.live.report ? 'The audit is finished' : B.project), h('p', { class: 'goal' }, B.live.note ?? WHILE[B.live.stage])), liveNow(), liveWhen()];
   } else if (w) {
     const is = now(), d = D[w.id], cur = cards.get(at.key), lane = is.cards.filter(c => c.kind === (cur?.kind ?? 'now')), nxt = todo(w.id);
     // A phone-only problem is a fact about the workflow, so it sits with the workflow's tools, not among the answers.

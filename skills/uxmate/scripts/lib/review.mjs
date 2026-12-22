@@ -220,16 +220,17 @@ const fromBaseline = s => s.screenshot ? { ...s, screenshot: `baseline/${s.scree
 /**
  * What the board shows. Verdicts carry over only while a workflow is unchanged.
  * `live` is where a running audit is. Its `shows` names the files this audit has written, so older ones stay out.
+ * `running` holds what a crawl or a walk that has not finished yet has reached so far.
  */
-export function boardData(dir, live) {
+export function boardData(dir, live, { crawl, walks = [] } = {}) {
   const shows = name => !live?.shows || live.shows.includes(name), judged = !live || live.stage > 3;
-  const workflows = shows('workflows') && (!live || hasState(dir, 'workflows')) ? readState(dir, 'workflows').workflows : [];
+  const workflows = shows('workflows') && (!live || hasState(dir, 'workflows')) ? readState(dir, 'workflows').workflows.map(w => walks.find(r => r.workflow.id === w.id && workflowHash([r.workflow]) === workflowHash([w]))?.workflow ?? w) : [];
   const memory = loadMemory(dir), decisions = judged && workflows.length ? carriedDecisions(dir) : {};
   const draft = hasState(dir, 'review-draft') ? readState(dir, 'review-draft') : null;
   const previous = Object.fromEntries(workflows.filter(w => memory.verdicts[w.id] && !decisions[w.id]).map(w => [w.id, memory.verdicts[w.id]]));
   const last = new Map((judged && hasState(dir, 'baseline/workflows') ? readState(dir, 'baseline/workflows').workflows : []).map(w => [w.id, w]));
   const compare = Object.fromEntries(workflows.filter(w => last.has(w.id)).map(w => [w.id, { ...compareFlows(last.get(w.id), w), steps: last.get(w.id).steps.map(s => ({ ...fromBaseline(s), ...(s.phone ? { phone: fromBaseline(s.phone) } : {}), ...(s.otherPhones ? { otherPhones: Object.fromEntries(Object.entries(s.otherPhones).map(([k, v]) => [k, fromBaseline(v)])) } : {}) })) }]));
-  const exploration = shows('exploration') && hasState(dir, 'exploration') ? readState(dir, 'exploration') : null;
+  const exploration = crawl ? { pages: crawl.pages, limitHit: false } : shows('exploration') && hasState(dir, 'exploration') ? readState(dir, 'exploration') : null;
   let phones = []; try { phones = phonesFor(readState(dir, 'config')).map(({ id, name, width, height }) => ({ id, name, width, height })); } catch {}
   const shape = url => { try { return shapeOf(url); } catch { return null; } };
   return {
@@ -244,7 +245,7 @@ export function boardData(dir, live) {
     settledBefore: Object.keys(decisions).filter(id => memory.verdicts[id].run < memory.run), improvements: memory.improvements, issues: memory.issues.filter(i => i.status === 'open'), base: workflowHash(workflows), runsPerWorkflow: LENSES.length, phone: phones[0] ?? PHONE, phones,
     map: exploration ? buildMap(exploration, workflows) : null, limitHit: exploration?.limitHit ?? false,
     paths: Object.fromEntries(workflows.map(w => [w.id, [...new Set(w.steps.map(s => s.url && shape(s.url)).filter(Boolean))]])),
-    coverage: exploration && hasState(dir, 'inventory') ? coverage(readState(dir, 'inventory'), exploration, walkedUrls(workflows)) : null,
+    coverage: exploration && !crawl && hasState(dir, 'inventory') ? coverage(readState(dir, 'inventory'), exploration, walkedUrls(workflows)) : null,
   };
 }
 

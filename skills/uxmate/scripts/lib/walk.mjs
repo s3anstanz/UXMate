@@ -4,6 +4,7 @@ import { dirname, join } from 'node:path';
 import { openWeb, PHONE, phonesFor } from './drivers/web.mjs';
 import { readState, stateDir, writeState } from './state.mjs';
 import { isRiskyLink, isRiskyName } from './safety.mjs';
+import { reporter } from './underway.mjs';
 
 /** Routes from a first step to each ending, so every step and branch is covered once. */
 export function pathsThrough(steps) {
@@ -99,8 +100,9 @@ async function cleanUp(driver, cleanup, config, tag) {
 /**
  * Performs steps in the app. Each path starts in a clean session.
  * `options.open` supplies the driver; `options.viewport` sets the window size; `options.phone` uses a phone-size one.
+ * `options.onStep` gets each result as soon as its step ends.
  */
-export async function walkSteps(dir, config, steps, shotFolder, { open, approveActions = false, skipLogin = false, phone = false, viewport = phone ? PHONE : { width: 1024, height: 700 }, cleanup = [], tag, notes = {} } = {}) {
+export async function walkSteps(dir, config, steps, shotFolder, { open, approveActions = false, skipLogin = false, phone = false, viewport = phone ? PHONE : { width: 1024, height: 700 }, cleanup = [], tag, notes = {}, onStep } = {}) {
   const ios = config.platform === 'ios';
   open ??= ios ? (await import('./drivers/ios.mjs')).openIos : openWeb;
   if (ios) phone = false;
@@ -152,10 +154,12 @@ export async function walkSteps(dir, config, steps, shotFolder, { open, approveA
           fields: fields.length, required: fields.filter(c => c.required).length,
           boxes: await Promise.all(current.friction.map(f => f.at && boxOf(driver, tree, f.at, size, phone))), wide: phone ? await driver.wide?.() : undefined,
         });
+        onStep?.(results.get(current.id));
       }
     } catch (e) {
       const failed = current ?? path[0];
       if (!results.get(failed.id).ok) results.set(failed.id, { id: failed.id, ok: false, error: e.message.split('\n')[0], url: driver.location() });
+      onStep?.(results.get(failed.id));
     }
     try {
       if (cleanup.length && !made) notes.cleanup.push({ tag: pathTag, ok: false, error: `Skipped: this path typed nothing with ${UNIQUE}, so it made nothing to remove` });
@@ -171,7 +175,12 @@ export async function walkSteps(dir, config, steps, shotFolder, { open, approveA
 const put = (o, key, value) => { if (value === undefined || value === null) delete o[key]; else o[key] = value; };
 
 /** Records a workflow on a desktop and on each phone in the config. `options.screens` can ask for just desktop or just phones. */
-export async function walk(dir, workflowId, { screens = ['desktop', 'phone'], ...options } = {}) {
+export async function walk(dir, workflowId, options = {}) {
+  const report = reporter(dir, 'walk');
+  try { return await record(dir, workflowId, options, report); } finally { report.end(); }
+}
+
+async function record(dir, workflowId, { screens = ['desktop', 'phone'], ...options }, report) {
   const config = readState(dir, 'config'), out = {};
   const state = readState(dir, 'workflows');
   const workflow = state.workflows.find(w => w.id === workflowId);
@@ -189,12 +198,18 @@ export async function walk(dir, workflowId, { screens = ['desktop', 'phone'], ..
   } else if (actions.some(a => a.type === 'back' || a.accessibilityIdentifier || a.container)) {
     throw Error('Native locators and back require an iOS project');
   }
+  /** Puts each result in place as it comes, and tells the live page which step is next. */
+  const follow = (on, keep) => {
+    const done = new Set();
+    const say = () => report.save({ workflow, on, done: done.size, of: workflow.steps.length });
+    say();
+    return r => { keep(r); done.add(r.id); say(); };
+  };
   const folder = ios ? `shots/${workflowId}/ios-${Date.now()}` : `shots/${workflowId}`, root = join(stateDir(dir), folder);
   if (screens.includes('desktop')) {
     if (!ios && existsSync(root)) for (const f of readdirSync(root)) if (f !== 'phone' && f !== 'phones') rmSync(join(root, f), { recursive: true, force: true });
     out.desktopNotes = {};
-    out.steps = await walkSteps(dir, config, workflow.steps, folder, { cleanup: workflow.cleanup, ...options, notes: out.desktopNotes });
-    for (const r of out.steps) {
+    const keep = r => {
       const step = workflow.steps.find(s => s.id === r.id);
       for (const key of ['screenshot', 'url', 'ms', 'fields', 'required', 'checked']) put(step, key, r.ok ? r[key] : undefined);
       if (ios) {
@@ -206,19 +221,23 @@ export async function walk(dir, workflowId, { screens = ['desktop', 'phone'], ..
       put(step, 'missed', r.ok ? undefined : whyMissed(r));
       if (step.action) put(step.action, 'box', r.actionBox);
       step.friction.forEach((f, i) => put(f, 'box', r.boxes?.[i]));
-    }
+    };
+    // The pictures of an earlier walk are gone, so nobody watching should be shown them.
+    workflow.steps.forEach(step => { delete step.screenshot; delete step.missed; });
+    const onStep = follow(undefined, keep);
+    out.steps = await walkSteps(dir, config, workflow.steps, folder, { cleanup: workflow.cleanup, ...options, notes: out.desktopNotes, onStep });
+    out.steps.forEach(keep);
   }
   const phones = screens.includes('phone') ? phonesFor(config) : [];
   if (phones.length) {
     rmSync(join(root, 'phone'), { recursive: true, force: true });
     rmSync(join(root, 'phones'), { recursive: true, force: true });
-    workflow.steps.forEach(step => delete step.otherPhones);
+    workflow.steps.forEach(step => { delete step.phone; delete step.otherPhones; });
     out.otherPhones = [];
     for (const [i, device] of phones.entries()) {
       // The main phone keeps its old place, so researchers and earlier runs find it. Other phones sit beside it.
       const notes = {}, viewport = { width: device.width, height: device.height };
-      const results = await walkSteps(dir, config, workflow.steps, i ? `${folder}/phones/${device.id}` : `${folder}/phone`, { cleanup: workflow.cleanup, ...options, phone: true, viewport, notes });
-      for (const r of results) {
+      const keep = r => {
         const step = workflow.steps.find(s => s.id === r.id);
         const shot = r.ok ? { device: device.id, screenshot: r.screenshot, url: r.url, ms: r.ms, ...(r.wide ? { wide: r.wide } : {}), ...(r.checked ? { checked: r.checked } : {}) } : { device: device.id, missed: whyMissed(r) };
         if (!i) {
@@ -229,7 +248,9 @@ export async function walk(dir, workflowId, { screens = ['desktop', 'phone'], ..
           const boxes = r.boxes?.some(Boolean) ? r.boxes.map(b => b ?? null) : undefined;
           (step.otherPhones ??= {})[device.id] = { ...shot, ...(r.actionBox ? { actionBox: r.actionBox } : {}), ...(boxes ? { boxes } : {}) };
         }
-      }
+      };
+      const results = await walkSteps(dir, config, workflow.steps, i ? `${folder}/phones/${device.id}` : `${folder}/phone`, { cleanup: workflow.cleanup, ...options, phone: true, viewport, notes, onStep: follow(device.name, keep) });
+      results.forEach(keep);
       if (!i) Object.assign(out, { phone: results, phoneNotes: notes, phoneName: device.name });
       else out.otherPhones.push({ device, steps: results, notes });
     }

@@ -259,7 +259,7 @@ const badge = (c, i) => c.step.friction.length > 1 ? LETTERS[i % 26].toUpperCase
 function addNotes(is, c, add, alive, near) {
   const all = c.step.friction;
   all.forEach((f, i) => {
-    const pin = h('button', { class: `pin ${f.severity}`, 'data-pin': c.step.id, tabindex: -1, 'aria-label': `Comment ${badge(c, i)}: ${f.problem}`, title: f.problem, onclick: () => openNote(c, i) }, badge(c, i));
+    const pin = h('button', { class: `pin ${f.severity}${at.mode === 'home' ? ' dot' : ''}`, 'data-pin': c.step.id, tabindex: -1, 'aria-label': `Comment ${badge(c, i)}: ${f.problem}`, title: f.problem, onclick: () => openNote(c, i) }, badge(c, i));
     add(pin, () => {
       const inTray = trayLight() * (c.kind === 'now' ? 1 : 0) * (1 - is.on) * (is.ghost > .5 ? 0 : 1), o = Math.max(inTray, alive());
       if (o < .02 || c.x === undefined || near() && at.walking && at.ring < .5) return null;
