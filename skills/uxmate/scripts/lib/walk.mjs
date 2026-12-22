@@ -86,14 +86,17 @@ export const newTag = phone => `uxm${randomBytes(3).toString('hex')}${phone ? 'p
  * Removes what one path created, in the same session. allowCleanup lets cleanup delete, and nothing
  * else, and only by clicking, after it has opened the record by clicking its tagged name. An address
  * with the tag in it proves nothing about which record it changes, so it gets no exception.
+ * `stayed` stops it when an action moves it to another workspace, where the next one could remove something that is not ours.
  */
-async function cleanUp(driver, cleanup, config, tag) {
+async function cleanUp(driver, cleanup, config, tag, stayed) {
   if (!cleanup.some(a => a.type === 'click' && a.name?.includes(UNIQUE))) throw new Error(`Cleanup must first click the record by a name that includes ${UNIQUE}, so it cannot remove anything else`);
   let opened = false;
   for (const a of cleanup) {
     const ours = a.type === 'click' && (opened || a.name?.includes(UNIQUE));
     if (!(config.allowCleanup && ours)) checkSafe(a, config);
-    await driver.act(withTag(a, tag));
+    const action = withTag(a, tag);
+    await driver.act(action);
+    await stayed(action.url ?? `"${action.name ?? action.type}" in the cleanup`);
     if (a.type === 'click' && a.name?.includes(UNIQUE)) opened = true;
   }
 }
@@ -120,6 +123,8 @@ export async function walkSteps(dir, config, steps, shotFolder, { open, approveA
     if (usesTag(path.flatMap(s => [s.action, ...(s.phoneFirst ?? [])].filter(Boolean)))) notes.tags.push(pathTag);
     let current, made = false, moved;
     const stayed = async by => { if (config.mustShow) await driver.stayed?.(by); };
+    /** The error that says the app moved, if it did. An action can move it and then fail for another reason. */
+    const movedBy = async (e, by) => e.moved ? e : stayed(by).then(() => undefined, m => m.moved ? m : undefined);
     try {
       if (ios) await driver.start();
       const signIn = !driver.signedIn && !(ios ? skipLogin : aboutSignIn);
@@ -179,8 +184,8 @@ export async function walkSteps(dir, config, steps, shotFolder, { open, approveA
         }
       }
     } catch (e) {
-      if (e.moved) moved = e;
       const failed = current ?? path[0];
+      moved = await movedBy(e, current && `"${current.label}"`);
       if (!results.get(failed.id).ok) results.set(failed.id, { id: failed.id, ok: false, error: e.message.split('\n')[0], url: driver.location() });
       onStep?.(results.get(failed.id));
     }
@@ -189,8 +194,11 @@ export async function walkSteps(dir, config, steps, shotFolder, { open, approveA
       if (moved && cleanup.length) notes.cleanup.push({ tag: pathTag, ok: false, error: 'Skipped: the app moved to another account or workspace' });
       else if (cleanup.length && !made) notes.cleanup.push({ tag: pathTag, ok: false, error: `Skipped: this path typed nothing with ${UNIQUE}, so it made nothing to remove` });
       else if (cleanup.length) {
-        try { await cleanUp(driver, cleanup, config, pathTag); notes.cleanup.push({ tag: pathTag, ok: true }); }
-        catch (e) { notes.cleanup.push({ tag: pathTag, ok: false, error: e.message.split('\n')[0] }); }
+        try { await cleanUp(driver, cleanup, config, pathTag, stayed); notes.cleanup.push({ tag: pathTag, ok: true }); }
+        catch (e) {
+          moved = await movedBy(e, 'the cleanup');
+          notes.cleanup.push({ tag: pathTag, ok: false, error: (moved ?? e).message.split('\n')[0] });
+        }
       }
     } finally { await driver.close(); }
     if (moved) throw moved;

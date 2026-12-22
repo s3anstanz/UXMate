@@ -74,6 +74,21 @@ test('a walk stops when a step moves it, and removes nothing there', async () =>
   assert.match(notes.cleanup[0].error, /moved to another account or workspace/);
 });
 
+test('a cleanup that moves to another workspace stops there', async () => {
+  const [dir, config] = project({ allowCleanup: true }), notes = {};
+  const cleanup = [open('/people?team=South'), open('/last'), { type: 'click', role: 'link', name: '{unique}' }];
+  await assert.rejects(walkSteps(dir, config, [step('a', [], { action: open('/people?made={unique}') })], 'shots/w', { notes, cleanup }), /no longer shows after .*team=South/);
+  assert.ok(!seen.some(s => s.startsWith('/last')));
+  assert.match(notes.cleanup[0].error, /no longer shows/);
+});
+
+test('a phone walk that fails after moving removes nothing there', async () => {
+  const [dir, config] = project({ allowCleanup: true }), notes = {};
+  const steps = [step('a', [['b', 'go']], { action: open('/people?made={unique}') }), step('b', [['c', 'go']], { action: click('Move') }), step('c', [], { action: click('Missing') })];
+  await assert.rejects(walkSteps(dir, config, steps, 'shots/w', { phone: true, notes, cleanup: [open('/last'), { type: 'click', role: 'link', name: '{unique}' }] }), /no longer shows/);
+  assert.ok(!seen.some(s => s.startsWith('/last')));
+});
+
 test('a workspace that is part of the address is noticed, even though the first page still shows the right one', async () => {
   const [dir, config] = project();
   await assert.rejects(crawl(dir, { ...config, offLimits: ['?team='] }, { seeds: ['/South/people'] }), /no longer shows after .*\/South\/people/);
