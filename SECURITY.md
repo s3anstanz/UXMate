@@ -4,7 +4,7 @@ Found a security problem? Please don't open a public issue. [Report it privately
 
 Include what happened, the steps to see it again, and your UXMate version (`uxmate version`), coding agent and system. Leave out real passwords, keys and private screenshots.
 
-Security fixes ship in the next release, as soon as they are ready. Only the latest release is supported, so update with `npx skills update`.
+Security fixes ship in the next release, as soon as they are ready. Only the latest release is supported, so update with `uxmate update`.
 
 ## What matters most
 
