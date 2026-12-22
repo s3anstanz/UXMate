@@ -22,6 +22,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - A fix request for an iPhone app now gives commands that work there.
 - An iPhone audit waits for the app to get past its launch screen and loading spinners before it takes a picture.
 - An iPhone screen without a heading is named after its largest text, not "Untitled screen".
+- Exploring an iPhone app scrolls a list that has a sideways row of filters or cards above or inside it.
+- Restarting the live page no longer ends the sign-in.
 - Workflows can pick an option from a dropdown.
 - Two testers who find the same problem no longer replace each other's finding, and the report lists a check whose finding is missing.
 - The board no longer shows "Improvement not checked yet" in the same run you accepted the improvement.

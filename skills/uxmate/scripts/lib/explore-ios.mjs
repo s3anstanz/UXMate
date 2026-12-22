@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { brief } from './crawl.mjs';
 import { resolveValue } from './safety.mjs';
 import { openIos } from './drivers/ios.mjs';
-import { headingOf, screenOf, skipReason, matches } from './drivers/ios-screen.mjs';
+import { headingOf, screenOf, scrollsOf, skipReason, matches } from './drivers/ios-screen.mjs';
 import { hasState, readState, stateDir, writeState } from './state.mjs';
 
 function proposal(page, root) {
@@ -72,7 +72,7 @@ function offers(tree, navigation, skip) {
     }
     actions.push({ type: 'click', ...locator });
   }
-  const scrolls = tree.filter((c) => c.role === 'scroll');
+  const scrolls = scrollsOf(tree);
   if (
     scrolls.some((c) => c.containers.some((k) => ['Table', 'CollectionView', 'ScrollView'].includes(k)))
   ) {

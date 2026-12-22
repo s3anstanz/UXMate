@@ -67,6 +67,16 @@ export function screenOf(tree) {
   };
 }
 
+/**
+ * The containers that scroll a screen up and down. A row of filters or cards that scrolls sideways is wide,
+ * and much lower than the list it sits above or in.
+ */
+export function scrollsOf(tree) {
+  const all = tree.filter((c) => c.role === 'scroll');
+  const tallest = Math.max(...all.map((c) => c.frame?.[3] ?? 0));
+  return all.filter((c) => !c.frame || c.frame[2] < c.frame[3] || c.frame[3] * 2 > tallest);
+}
+
 export function matches(c, locator) {
   return (
     (!locator.role || locator.role === c.role) &&

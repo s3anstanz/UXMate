@@ -289,6 +289,25 @@ test('driver checks live controls again and scrolls only the resolved list', asy
   assert.deepEqual(calls, [['scroll', { elementId: 'list-id', direction: 'down', distance: 0.65 }]]);
 });
 
+test('a row that scrolls sideways does not stop the list under it, or around it, from being scrolled', async () => {
+  const { iosDriver } = await import('../skills/uxmate/scripts/lib/drivers/ios.mjs');
+  const at = (type, y, height, children = []) => ({ type, label: '', rect: { x: 0, y, width: 390, height }, isVisible: '1', children });
+  const chips = at('ScrollView', 100, 50), text = { ...at('StaticText', 300, 20), label: 'Work' }, rects = { chips: chips.rect, list: { x: 0, y: 150, width: 390, height: 650 } };
+  for (const children of [[chips, at('ScrollView', 150, 650, [text])], [at('ScrollView', 150, 650, [chips, text])]]) {
+    const calls = [], api = {
+      mobile: async (name, params) => name === 'activeAppInfo' ? { bundleId: 'offline' } : void calls.push(params),
+      source: async () => ({ type: 'Application', rect: { x: 0, y: 0, width: 390, height: 844 }, children }),
+      call: async path => path === '/elements' ? ['chips', 'list'].map(id => ({ 'element-6066-11e4-a52e-4f735466cecf': id })) : rects[path.split('/')[2]],
+    };
+    const driver = iosDriver(api, { ios: { bundleId: 'offline' } });
+    await driver.explore({ type: 'swipe', value: 'up', container: 'ScrollView' });
+    assert.equal(calls[0].elementId, 'list');
+    const { run, driver: fake } = setup({ navigation: [] }), tree = await driver.tree();
+    fake.tree = async () => tree; fake.explore = async () => {};
+    assert.deepEqual((await run()).skipped.map(s => s.reason).filter(r => /scroll/i.test(r)), ['End of scroll or repeated content']);
+  }
+});
+
 test('a changed destination stops a proposed walk before further taps', async () => {
   const x = setup();
   await x.run();

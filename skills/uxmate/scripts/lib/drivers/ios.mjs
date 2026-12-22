@@ -1,4 +1,4 @@
-import { screenOf, skipReason, matches, isRiskyControl } from './ios-screen.mjs';
+import { screenOf, scrollsOf, skipReason, matches, isRiskyControl } from './ios-screen.mjs';
 import { writeFileSync } from 'node:fs';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { resolveValue } from '../safety.mjs';
@@ -164,6 +164,15 @@ export function iosDriver(api, config, { approveActions = false, patience = 1500
     await settle();
     if (isBare(snapshot.tree)) throw Error('The app never got past its launch screen');
   }
+  /** The live elements at a frame of the snapshot. */
+  async function atFrame(found, frame) {
+    const at = [];
+    for (const e of found) {
+      const r = e[elementKey] && (await call('/element/' + e[elementKey] + '/rect'));
+      if (r && [r.x, r.y, r.width, r.height].every((v, i) => Math.abs(v - frame[i]) < 1)) at.push(e);
+    }
+    return at;
+  }
   async function target(action, discovery) {
     await settle();
     const back = action.type === 'back';
@@ -192,14 +201,7 @@ export function iosDriver(api, config, { approveActions = false, patience = 1500
     });
     // The predicate cannot express a container, so keep the live element at the
     // snapshot frame that the container-scoped locator chose.
-    if (found.length > 1) {
-      const at = [];
-      for (const e of found) {
-        const r = e[elementKey] && (await call('/element/' + e[elementKey] + '/rect'));
-        if (r && [r.x, r.y, r.width, r.height].every((v, i) => Math.abs(v - c.frame[i]) < 1)) at.push(e);
-      }
-      found = at;
-    }
+    if (found.length > 1) found = await atFrame(found, c.frame);
     if (found.length !== 1 || !found[0][elementKey])
       throw Error('Missing or ambiguous live iOS target');
     const path = '/element/' + found[0][elementKey];
@@ -213,7 +215,7 @@ export function iosDriver(api, config, { approveActions = false, patience = 1500
   }
   async function scroll(a) {
     await settle();
-    const scrolls = snapshot.tree.filter((c) => c.role === 'scroll');
+    const scrolls = scrollsOf(snapshot.tree);
     const targets = scrolls.filter((c) => (c.accessibilityIdentifier || c.type) === a.container);
     if (
       targets.length !== 1 ||
@@ -229,7 +231,8 @@ export function iosDriver(api, config, { approveActions = false, patience = 1500
       quote('XCUIElementType' + c.type) +
       ' AND visible == 1' +
       (c.accessibilityIdentifier ? ' AND name == ' + quote(c.accessibilityIdentifier) : '');
-    const elements = await call('/elements', { using: '-ios predicate string', value });
+    let elements = await call('/elements', { using: '-ios predicate string', value });
+    if (elements.length > 1) elements = await atFrame(elements, c.frame);
     if (elements.length !== 1 || !elements[0][elementKey])
       throw Error('Missing or ambiguous scroll container');
     await foreground();
