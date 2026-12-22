@@ -141,8 +141,12 @@ export async function openWeb(dir, config, { phone = false, signedOut = false, v
   page.on('requestfailed', r => { if (r.isNavigationRequest() && r.frame() === main) moves.done = moves.asked; });
   page.on('download', () => { moves.done = moves.asked; });
   const arrive = async asked => {
-    const began = Date.now();
-    while (moves.asked === asked && Date.now() - began < 100) await page.waitForTimeout(10);
+    const began = Date.now(), took = () => Date.now() - began;
+    // A busy page or computer can need longer than 100 ms to ask for the next page, so the page also gets a few
+    // turns of its own to do it in. A page that is moving on throws these away.
+    let turns = 0;
+    (async () => { for (; turns < 3; turns++) await page.evaluate(() => new Promise(r => requestAnimationFrame(() => setTimeout(r)))); })().catch(() => { turns = 3; });
+    while (moves.asked === asked && took() < 5000 && (took() < 100 || turns < 3)) await page.waitForTimeout(10);
     if (moves.asked === asked) return void (waited += Date.now() - began);
     while (moves.done < moves.asked && Date.now() - began < 20000) await page.waitForTimeout(10);
   };
