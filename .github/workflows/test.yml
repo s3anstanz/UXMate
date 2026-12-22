@@ -14,12 +14,47 @@ concurrency:
 
 # main requires the jobs named "Tests (...)" before a pull request can merge.
 # Renaming one means updating that list too.
+# A pull request that only changes Markdown or docs gets a quick run: lint and the tests that read Markdown.
+# Both required checks still report, and pass only when that quick run does. Pushes always get every test.
 jobs:
+  scope:
+    name: Choose tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      full: ${{ steps.scope.outputs.full }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - id: scope
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          if [ "$EVENT" = pull_request ]; then
+            changed=$(git diff --name-only "$BASE...$HEAD")
+            full=$(.github/scripts/needs-full-tests.sh <<<"$changed")
+          else
+            full=true
+          fi
+          echo "full=$full" >> "$GITHUB_OUTPUT"
+          [ "$full" = true ] && echo "Running every test." || echo "Only Markdown or docs changed, so running the quick tests."
+
   linux:
     name: Tests (ubuntu-latest, Node 22) # the oldest version UXMate supports
+    needs: scope
+    if: always() # a skipped required check counts as passed, so this always runs and fails on its own
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    env:
+      FULL: ${{ needs.scope.outputs.full == 'true' }}
     steps:
+      - name: Stop if choosing the tests failed
+        if: needs.scope.result != 'success'
+        run: exit 1
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -35,6 +70,7 @@ jobs:
       # What a new user does: install the skill with the README's command, then open and explore an app with it.
       # Runs before npm ci and the browser install so it starts from a machine with nothing set up.
       - name: Fresh install
+        if: env.FULL == 'true'
         run: bash test/fresh-install.sh
         env:
           DISABLE_TELEMETRY: 1
@@ -42,12 +78,19 @@ jobs:
       - run: npm ci
       - name: Lint
         run: npm run lint
-      - run: npx playwright install --with-deps chromium
-      - run: npm test
+      - name: Quick tests
+        if: env.FULL != 'true'
+        run: .github/scripts/run-tests.sh docs
+      - if: env.FULL == 'true'
+        run: npx playwright install --with-deps chromium
+      - if: env.FULL == 'true'
+        run: npm test
 
   # macOS runners are slow, so three of them share the tests.
   mac-part:
     name: macOS part (${{ matrix.part }})
+    needs: scope
+    if: needs.scope.outputs.full == 'true'
     strategy:
       fail-fast: false
       matrix:
@@ -65,14 +108,18 @@ jobs:
       - run: npx playwright install --with-deps chromium
       - run: .github/scripts/run-tests.sh ${{ matrix.part }}
 
-  # Always runs, because GitHub counts a skipped job as a pass.
+  # Always runs, because GitHub counts a skipped job as a pass. The macOS parts may skip only for a quick run.
   mac:
     name: Tests (macos-latest, Node 24)
-    needs: mac-part
+    needs: [scope, mac-part]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - run: '[ "$RESULT" = success ]'
+      - run: |
+          [ "$SCOPE" = success ] || { echo "Choosing the tests failed."; exit 1; }
+          if [ "$FULL" = true ]; then [ "$RESULT" = success ]; else [ "$RESULT" = skipped ] && echo "Only Markdown or docs changed, so macOS was not needed."; fi
         env:
+          SCOPE: ${{ needs.scope.result }}
+          FULL: ${{ needs.scope.outputs.full }}
           RESULT: ${{ needs.mac-part.result }}
