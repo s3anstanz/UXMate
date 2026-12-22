@@ -76,3 +76,30 @@ for (const step of read('workflows').workflows[0].steps) {
   if (step.action.type !== 'launch') assert.equal(step.action.box.length, 4);
 }
 console.log('Verified create, persisted task, lost edit, screenshots and action boxes');
+
+// The same trip as a check: the title typed before saving must still be there after opening the task again.
+const saves = [
+  ['open', { type: 'launch' }, target('task.1', 'Pick up coffee')],
+  ['detail', click('task.1'), target('detail.title', 'Pick up coffee')],
+  ['edit', click('detail.edit'), target('edit.title')],
+  ['change', fill('edit.title', 'Coffee for the team'), target('edit.save')],
+  ['saved', click('edit.save'), [target('detail.title', 'Coffee for the team'), { ...target('edit.save'), absent: true }]],
+  ['back', { type: 'back' }, target('task.1')],
+  ['reopened', click('task.1'), target('detail.title', 'Coffee for the team')],
+  ['relaunch', { type: 'launch' }, target('task.1', 'Coffee for the team')],
+].map(([id, action, expect], i, list) => ({
+  id, label: id, action, expect, friction: [], next: list[i + 1] ? [{ to: list[i + 1][0], label: 'Continue' }] : [],
+}));
+write('workflows', { workflows: [{ ...read('workflows').workflows[0], id: 'saves', title: 'Edit a task', goal: 'Rename a task', steps: saves }] });
+assert.throws(() => cli('walk', 'saves', '--approve-actions'), 'the planted bug fails the walk');
+const at = (id) => read('workflows').workflows[0].steps.find((s) => s.id === id);
+assert.deepEqual(at('saved').checked, [{ passed: true }, { passed: true }]);
+assert.deepEqual(at('reopened').checked, [{ passed: false, saw: 'It said "Pick up coffee"' }]);
+assert.ok(statSync(join(dir, '.uxmate', at('reopened').screenshot)).size > 1000);
+assert.match(at('relaunch').missed, /earlier check failed/);
+
+execFileSync(join(root, 'build.sh'), ['--fixed'], { stdio: 'inherit' });
+cli('confirm-backend');
+cli('walk', 'saves', '--approve-actions');
+for (const step of read('workflows').workflows[0].steps) assert.ok(step.checked.every((c) => c.passed), step.id);
+console.log('Verified that the lost edit fails its check with evidence, and passes on the fixed build');

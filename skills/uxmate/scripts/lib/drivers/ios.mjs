@@ -51,6 +51,7 @@ export function controls(root) {
         frame: [x, y, width, height],
         enabled: yes(n.isEnabled ?? n.enabled ?? true),
         selected: yes(n.isSelected ?? n.selected) || (role === 'tab' && n.value === '1'),
+        ...(role === 'switch' ? { on: yes(n.value) } : {}),
       });
     }
     for (const child of n.children ?? []) visit(child, [...ancestors, { type, id: n.rawIdentifier }]);
@@ -74,7 +75,7 @@ function safeTarget(c) {
   if (isRiskyControl(c.name, c.accessibilityIdentifier)) throw Error('Blocked risky iOS control');
 }
 
-export function iosDriver(api, config, { approveActions = false } = {}) {
+export function iosDriver(api, config, { approveActions = false, patience = 15000 } = {}) {
   const { call, mobile, source, close } = api,
     { bundleId } = config.ios;
   let snapshot,
@@ -91,19 +92,53 @@ export function iosDriver(api, config, { approveActions = false } = {}) {
     const size = { width: root.rect.width, height: root.rect.height };
     return { tree, size, ...screenOf(tree), signature: JSON.stringify([size, tree]) };
   }
-  async function settle(expected) {
-    const until = Date.now() + 15000;
+  async function settle() {
+    const until = Date.now() + patience;
     let previous = snapshot?.signature;
     do {
       const current = await observe();
-      if ((!expected || select(current.tree, expected)) && current.signature === previous) {
+      if (current.signature === previous) {
         snapshot = current;
         return;
       }
       previous = current.signature;
       await sleep(350);
     } while (Date.now() < until);
-    throw Error(expected ? 'Expected iOS destination was not reached' : 'iOS screen did not settle');
+    throw Error('iOS screen did not settle');
+  }
+  /** Why a check failed, from the screen it ended on. */
+  function said(tree, locator, absent) {
+    const found = tree.filter((c) => matches(c, locator));
+    if (absent) return 'It was still on the screen';
+    if (found.length > 1) return 'More than one control matched';
+    if (found.length) return found[0].on === undefined ? 'It is not a switch' : `It was ${found[0].on ? 'on' : 'off'}`;
+    const { name, ...rest } = locator;
+    const same = locator.accessibilityIdentifier && name !== undefined ? tree.filter((c) => matches(c, rest)) : [];
+    if (same.length !== 1) return 'It was not on the screen';
+    return sensitive ? 'It said something else' : `It said ${quote(same[0].name)}`;
+  }
+  /**
+   * Waits for an expected outcome, on a screen that has stopped changing. A screen that cannot be read
+   * throws, so "it did not happen" is never confused with "it could not be checked".
+   */
+  async function check({ absent = false, on, ...locator }) {
+    const until = Date.now() + patience;
+    let previous, current, still;
+    do {
+      if (current) await sleep(350);
+      previous = current?.signature;
+      current = await observe();
+      still = current.signature === previous;
+      if (!still) continue;
+      snapshot = current;
+      if (!current.tree.length) continue;
+      const found = current.tree.filter((c) => matches(c, locator));
+      if (absent ? !found.length : found.length === 1 && (on === undefined || found[0].on === on))
+        return { passed: true };
+    } while (Date.now() < until);
+    if (!still) throw Error('iOS screen did not settle');
+    if (!current.tree.length) throw Error('The iOS screen was empty, so it could not be checked');
+    return { passed: false, saw: said(current.tree, locator, absent) };
   }
   async function launch(initial) {
     if (!initial) await mobile('terminateApp', { bundleId });
@@ -275,6 +310,7 @@ export function iosDriver(api, config, { approveActions = false } = {}) {
     sensitive: () => sensitive,
     act,
     settle,
+    check,
     screenshot,
     close,
     tree: async () => (await current()).tree,

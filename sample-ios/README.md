@@ -27,7 +27,9 @@ node sample-ios/explore.mjs
 
 `walk.mjs` builds Tidy, creates a temporary UXMate project under `build`,
 and runs the public `init`, `confirm-backend` and `walk` commands. Its last
-check expects the old task title, which shows the planted lost edit.
+check expects the old task title, which shows the planted lost edit. It then
+checks that a saved title is still there after reopening the task: the check
+must fail on the normal build, and pass on one made with `build.sh --fixed`.
 
 `explore.mjs` runs `crawl` with reviewed read-only controls. It checks that
 two rows lead to one task detail, that destructive and unlabeled controls
