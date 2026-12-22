@@ -5,6 +5,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { startSampleApp } from '../sample-app/server.mjs';
 import { crawl } from '../skills/uxmate/scripts/lib/crawl.mjs';
+import { openWeb } from '../skills/uxmate/scripts/lib/drivers/web.mjs';
 import { readState, writeState } from '../skills/uxmate/scripts/lib/state.mjs';
 import { tempProject } from './helpers.mjs';
 
@@ -60,6 +61,31 @@ test('never contacts a host that is not allowed, even by redirect', async t => {
   assert.deepEqual(hits, []);
   assert.equal(x.skipped.filter(s => /not an allowed host/.test(s.reason)).length, 2);
   assert.ok(paths(x).includes('/landed'));
+});
+
+test('leaves alone the parts of the app that are off limits, however they are reached', async t => {
+  const app = createServer((req, res) => {
+    app.seen.push(req.url);
+    if (req.url === '/jump') return res.writeHead(302, { location: '/admin/users' }).end();
+    if (req.url === '/slide') return res.writeHead(200, { 'content-type': 'text/html' }).end('<title>x</title><script>history.replaceState({}, 0, "/admin/slid")</script>');
+    res.writeHead(200, { 'content-type': 'text/html' }).end('<title>x</title><a href="/admin">Admin</a><a href="/admin/users">Users</a><a href="/administer">Other</a><a href="/jump">Jump</a><a href="/slide">Slide</a><button onclick="history.pushState({}, 0, \'/admin/in-page\')">Move</button>');
+  });
+  app.seen = [];
+  await new Promise(r => app.listen(0, '127.0.0.1', r));
+  t.after(() => app.close());
+  const dir = tempProject(`http://127.0.0.1:${app.address().port}`, { phone: false, offLimits: ['/admin/'] });
+  const x = await crawl(dir, readState(dir, 'config'), { seeds: ['/admin'] });
+  assert.deepEqual(paths(x), ['/', '/administer']);
+  assert.ok(!app.seen.some(u => /^\/admin(\/|$)/.test(u)), app.seen.join());
+  assert.equal(x.skipped.filter(s => /off limits/i.test(s.reason)).length, 4);
+  const driver = await openWeb(dir, readState(dir, 'config'));
+  t.after(() => driver.close());
+  await driver.start();
+  await assert.rejects(driver.act({ type: 'goto', url: '/admin' }), /off limits/);
+  await assert.rejects(driver.act({ type: 'click', role: 'link', name: 'Users' }), /off limits/);
+  await driver.start();
+  await assert.rejects(driver.act({ type: 'click', role: 'button', name: 'Move' }), /off limits/);
+  assert.throws(() => writeState(dir, 'config', { ...readState(dir, 'config'), offLimits: ['admin'] }), /a path such as/);
 });
 
 test('refuses to start on a host that is not allowed', async () => {

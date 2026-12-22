@@ -18,7 +18,7 @@ async function take(data) {
   Object.assign(B, data);
   past.length = 0; // answers already sent cannot be undone
   readSizes(); readMap(); recall(); refresh();
-  if (!hasPhone) device = 'desktop'; if (!PHONES.some(p => p.id === model)) model = PHONES[0]?.id; root.dataset.device = device;
+  if (!hasPhone) device = 'desktop'; else if (phoneOnly()) device = 'phone'; if (!PHONES.some(p => p.id === model)) model = PHONES[0]?.id; root.dataset.device = device;
   await Promise.all(sources().map(loadPic)); findUsual(); findChanges();
   const place = new Map(cards), scenes = new Map(islands.map(is => [is.id, is]));
   hush(); stop();
@@ -31,7 +31,7 @@ async function take(data) {
   if (at.key && !cards.has(at.key)) { at.key = null; if (at.mode === 'step') at.mode = 'route'; }
   for (const is of islands) { const was = scenes.get(is.id); if (was) Object.assign(is, { on: was.on, show: was.show, near: was.near, ghost: was.ghost }); }
   for (const [k, c] of cards) { const was = place.get(k); if (was?.x !== undefined) Object.assign(c, { x: was.x, y: was.y, a: was.a, dim: was.dim }); }
-  liveSig = ''; waitingRoom(); renderTop(); renderDock(); await enter({ ms: 700 }); tell();
+  liveSig = ''; waitingRoom(); signInCard(); renderTop(); renderDock(); await enter({ ms: 700 }); tell();
 }
 
 async function pulse() {
@@ -50,7 +50,7 @@ function follow() {
   if (!B.follow) return;
   setInterval(pulse, 1000);
   document.addEventListener('visibilitychange', () => { if (!document.hidden) pulse(); });
-  waitingRoom();
+  waitingRoom(); signInCard();
 }
 
 /** Before the first screens arrive: the app as it opens, with empty frames where the rest will go. */
@@ -60,22 +60,80 @@ function waitingRoom() {
   if (!el.firstChild) el.append(...[0, 1, 2].map(i => h('div', { class: 'column' }, i === 1 ? h('div', { class: 'frame first' }) : [0, 1, 2].map(n => h('div', { class: 'frame', style: `--d:${(i ? 3 + n : n) * .3}s` })))));
   el.classList.toggle('still', stuck());
   const first = el.querySelector('.first');
-  if (B.live.first && !first.firstChild) { const img = h('img', { alt: `The first screen of ${B.project}`, onload: () => first.classList.add('in'), onerror: () => img.remove() }); img.src = link('first'); first.append(img); }
+  if (B.live.first && first.dataset.at !== String(B.live.first)) { first.dataset.at = B.live.first; first.classList.remove('in'); first.replaceChildren(); const img = h('img', { alt: `The first screen of ${B.project}`, onload: () => first.classList.add('in'), onerror: () => img.remove() }); img.src = `${link('first')}&at=${B.live.first}`; first.append(img); }
 }
 
 const WHILE = ['Your first screen shows while the code is read.', 'Screens land here once the app has been explored.', 'Three researchers each look at different evidence.', 'Every step is performed in the app and photographed.', 'The board opens for review again when this is done.', 'A bug counts once a second tester repeats it.', 'The report holds this board and everything that was found.'];
+const tellServer = async (path, body) => {
+  let said = '';
+  try { const r = await fetch(link(path), { method: 'POST', ...(body ? { body: JSON.stringify(body) } : {}) }); if (!r.ok) said = await r.text(); } catch { said = 'The live page did not answer.'; }
+  pulse(); return said;
+};
+const KEY = 'M15.5 3a5.5 5.5 0 0 0-5.3 7L3 17.2V21h3.8v-2.4h2.4v-2.4h2.3l1.6-1.6A5.5 5.5 0 1 0 15.5 3Zm1.6 5.6a1.6 1.6 0 1 1 0-3.2 1.6 1.6 0 0 1 0 3.2Z';
+const TICK = 'M9.6 17.6 4.4 12.4l1.9-1.9 3.3 3.3 8.1-8.1 1.9 1.9z';
+let gate = null, wanted = false, welcome = false, was = '';
+/**
+ * Signing in, the one place it happens: the app behind frosted glass, in a browser window of its own. The button opens
+ * Chrome at the address in the bar. Once the person is in, the glass clears and their app is there.
+ */
+function buildGate() {
+  const el = {}, svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg'), path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+  svg.setAttribute('viewBox', '0 0 24 24'); svg.append(path); el.path = path;
+  el.field = h('input', { id: 'where', type: 'text', spellcheck: 'false', autocapitalize: 'off', autocomplete: 'off' });
+  el.behind = h('div', { class: 'behind' }); el.badge = h('div', { class: 'badge', 'aria-hidden': 'true' }, svg);
+  el.title = h('h2', {}); el.text = h('p', { role: 'status' }); el.oops = h('p', { class: 'oops', role: 'alert' });
+  el.go = h('button', { class: 'btn go big', type: 'submit' }); el.other = h('button', { class: 'quiet', type: 'button', onclick: () => el.instead() });
+  const open = async e => { e.preventDefault(); if (el.go.hidden) return; el.go.disabled = true; const said = await tellServer('signin', { url: el.field.value }); el.go.disabled = false; el.oops.textContent = said; if (!said) wanted = false; };
+  el.box = h('form', { class: 'gate', onsubmit: open }, h('div', { class: 'bar' }, h('i', { 'aria-hidden': 'true' }), h('i', { 'aria-hidden': 'true' }), h('i', { 'aria-hidden': 'true' }), h('label', { for: 'where' }, h('span', {}, 'Sign-in page'), el.field)),
+    h('div', { class: 'view' }, el.behind, h('div', { class: 'ask-in' }, el.badge, el.title, el.text, el.oops, el.go, el.other, h('p', { class: 'small' }, 'UXMate never sees your password, and forgets the sign-in when this audit ends.'))));
+  $('#signin').append(el.box);
+  return el;
+}
+/** Puts the app's latest picture behind the glass, fading from the one before. */
+function putBehind(el) {
+  const at = String(B.live.first || ''); if (!at || el.behind.dataset.at === at) return;
+  el.behind.dataset.at = at;
+  const img = h('img', { alt: '', onload: () => { img.classList.add('in'); setTimeout(() => { while (el.behind.firstChild !== img) el.behind.firstChild.remove(); }, still.matches ? 0 : 700); }, onerror: () => img.remove() });
+  img.src = `${link('first')}&at=${at}`; el.behind.append(img);
+}
+function signInCard() {
+  const s = B.live?.signIn, room = $('#signin');
+  if (s?.state === 'done' && ['needed', 'open'].includes(was) && !welcome) { welcome = true; setTimeout(() => { welcome = false; signInCard(); showLive(); }, 2400); }
+  was = s?.state ?? '';
+  const on = !!B.live && (wantsSignIn() || welcome); document.body.classList.toggle('signing', on); room.hidden = !on;
+  if (!on) { if (gate) { gate.box.remove(); gate = null; } return; }
+  const fresh = !gate; gate ??= buildGate(); putBehind(gate);
+  const mode = welcome ? 'in' : s.state === 'open' ? s.checking ? 'checking' : 'open' : 'ask', sig = [mode, s.problem, s.url, wanted].join();
+  if (gate.sig === sig) return; gate.sig = sig;
+  const { box, field, path, title, text, oops, go, other } = gate, busy = mode !== 'ask';
+  box.dataset.mode = mode; path.setAttribute('d', mode === 'in' ? TICK : KEY);
+  if (fresh || busy) field.value = s.url; field.readOnly = busy;
+  title.textContent = { ask: `Sign in to ${B.project}`, open: 'Over to Chrome', checking: 'Almost there', in: 'You\u2019re in' }[mode];
+  text.textContent = { ask: 'Do it once, the way you always do. The audit then sees your app as you see it.', open: 'Finish in the window that just opened. It closes by itself.', checking: 'Checking that your app lets UXMate in.', in: 'The audit carries on from here.' }[mode];
+  oops.textContent = mode === 'in' ? '' : s.problem;
+  go.textContent = s.problem ? 'Try again in Chrome' : 'Sign in with Chrome'; go.hidden = busy;
+  other.hidden = mode === 'in' || mode === 'checking';
+  other.textContent = busy ? 'I\u2019m in, but the window is still open' : wanted ? 'Not now' : 'Continue without signing in';
+  gate.instead = () => busy ? tellServer('signedin') : wanted ? (wanted = false, signInCard(), showLive()) : tellServer('skip');
+}
+const wantsSignIn = () => lost <= 15 && !B.live.report && (['needed', 'open'].includes(B.live.signIn?.state) || wanted && !!B.live.signIn);
+/** For an app that opens on a public page, or after changing your mind. */
+const canSignIn = () => !wantsSignIn() && !stuck() && !B.live.report && B.live.stage < 4 && ['none', 'skipped', 'done'].includes(B.live.signIn?.state);
+
 /** The middle of the panel while the audit runs: what is happening now, and how far along it is. */
 function liveNow() {
   const { stage, stages, doing, researchers, quiet, report } = B.live, s = stuck();
-  return h('div', { class: `doing${s ? ' stuck' : ''}` },
+  return h('div', { class: `doing${s && !wantsSignIn() ? ' stuck' : ''}` },
     report ? h('button', { class: 'btn go big', onclick: () => { location.href = link('report'); } }, 'Open the report')
-      : h('p', {}, h('i', { class: 'beat', 'aria-hidden': 'true' }), h('span', {}, lost > 15 ? 'The live page has stopped' : s ? `Nothing new for ${minutes(quiet)}` : doing)),
-    researchers && !s ? h('div', { class: 'marks' }, researchers.map(r => h('span', { class: r.done ? 'ok' : null }, h('u', { 'aria-hidden': 'true' }, '✓'), r.name, h('span', { class: 'sr' }, r.done ? ' done' : ' working')))) : null,
+      : h('p', {}, h('i', { class: 'beat', 'aria-hidden': 'true' }), h('span', {}, lost > 15 ? 'The live page has stopped' : wantsSignIn() ? 'Waiting for you to sign in' : s ? `Nothing new for ${minutes(quiet)}` : doing)),
+    researchers && !s && !wantsSignIn() ? h('div', { class: 'marks' }, researchers.map(r => h('span', { class: r.done ? 'ok' : null }, h('u', { 'aria-hidden': 'true' }, '✓'), r.name, h('span', { class: 'sr' }, r.done ? ' done' : ' working')))) : null,
     h('ol', { class: 'path', 'aria-label': 'Stages' }, stages.map((name, i) => h('li', { class: i < stage ? 'over' : i === stage ? 'here' : null, 'aria-current': i === stage ? 'step' : null }, name))));
 }
-const liveWhen = () => h('div', { class: 'side' }, h('p', { class: stuck() ? 'warn' : null }, lost > 15 ? 'The audit carries on. Ask your agent to run “uxmate live” to bring this page back.' : stuck() ? 'The agent may have stopped, so check on it. Everything so far is saved.' : B.live.report ? 'Everything is saved.' : B.live.quiet > QUIET ? `Last update ${minutes(B.live.quiet)} ago` : 'Updated just now'));
+const liveWhen = () => h('div', { class: 'side' }, h('p', { class: stuck() ? 'warn' : null }, lost > 15 ? 'The audit carries on. Ask your agent to run “uxmate live” to bring this page back.' : stuck() ? 'The agent may have stopped, so check on it. Everything so far is saved.' : B.live.report ? 'Everything is saved.' : B.live.quiet > QUIET ? `Last update ${minutes(B.live.quiet)} ago` : B.live.signIn?.state === 'done' ? 'You are signed in' : 'Updated just now'),
+  canSignIn() ? h('div', {}, h('button', { class: 'btn', onclick: () => { wanted = true; showLive(); } }, B.live.signIn.state === 'done' ? 'Switch account' : 'Sign in')) : null);
 /** Draws the panel again only when its words change, so it never takes the focus away. */
 function showLive() {
+  signInCard();
   if (!B.live) return;
   const sig = liveNow().textContent + liveWhen().textContent + JSON.stringify([B.live.researchers, B.live.stage]);
   if (sig === liveSig) return; const said = liveSig && B.live.doing; liveSig = sig;

@@ -2,7 +2,7 @@ import { mkdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { openWeb, phonesFor } from './drivers/web.mjs';
 import { hasState, readState, stateDir, writeState } from './state.mjs';
-import { isAllowed, isRiskyLink } from './safety.mjs';
+import { isAllowed, isOffLimits, isRiskyLink } from './safety.mjs';
 
 const ID_PART = /^(\d+|[0-9a-f]{8}-[0-9a-f-]{27}|[0-9a-f]{16,}|\d{4}-\d{2}-\d{2})$/i;
 
@@ -33,7 +33,7 @@ async function photographOnPhone(dir, config, pages, device, main) {
   mkdirSync(folder, { recursive: true });
   try {
     await driver.start();
-    for (const action of config.login ?? []) await driver.act(action);
+    if (!driver.signedIn) for (const action of config.login ?? []) await driver.act(action);
     for (const p of pages) {
       const file = p.screenshot.split('/').at(-1);
       try { await driver.goto(p.url); } catch (e) { keep(p, { device: device.id, missed: e.message }); continue; }
@@ -59,6 +59,7 @@ export async function crawl(dir, config, options = {}) {
     if (!/^https?:/.test(url) || seen.has(url)) return;
     seen.add(url);
     if (!isAllowed(url, config)) return skip(url, `${new URL(url).host} is not an allowed host`);
+    if (isOffLimits(url, config)) return skip(url, 'Off limits: the person asked to leave it alone');
     if (isRiskyLink(url, text)) return skip(url, 'Risky link: it could sign out, delete, or buy something');
     const shape = shapeOf(url), n = perShape.get(shape) ?? 0;
     if (!forced && n >= config.maxPerRoute) { limitHit = true; return skip(url, `Limit: already opened ${n} pages like this one`); }
@@ -68,7 +69,7 @@ export async function crawl(dir, config, options = {}) {
 
   try {
     await driver.start();
-    for (const action of config.login ?? []) await driver.act(action);
+    if (!driver.signedIn) for (const action of config.login ?? []) await driver.act(action);
     rmSync(shots, { recursive: true, force: true });
     mkdirSync(shots, { recursive: true });
     offer(config.baseUrl, '', true);

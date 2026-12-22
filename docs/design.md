@@ -39,6 +39,11 @@ Working in every harness is a requirement, which is what decided it.
 State lives in `.uxmate/` inside the audited project. Any agent, in any
 harness, can resume from these files.
 
+Before the first step, the agent asks its setup questions once, in one chat message: where to test,
+sign-in, screens, focus, and limits. Each has a guess from the code filled in, and anything the person
+already said is left out. Chat works in every harness, and the live page cannot open until the address
+is known. `uxmate auto` does not ask: it uses safe defaults and lists them in the report.
+
 1. **Map** - the agent reads the code and writes `inventory.json`: routes,
    components, forms, roles, and states, each with a source file.
 2. **Explore** - `uxmate crawl` drives Playwright, saving screenshots, controls,
@@ -160,13 +165,16 @@ How it does that:
 
 - Only localhost by default. A staging host must be named explicitly in config;
   the crawler refuses others and does not follow links off the allowed hosts.
+- Pages the person puts off limits are refused by the crawler and by walks, not only by instructions.
 - On iOS, the tool cannot see which server an app talks to. It refuses to run until
   the person confirms the build uses a test backend.
 - The iOS explorer must tap to navigate, so it skips anything that looks risky, such
   as Delete, Buy, Send, or Sign Out, and starts from a fresh install.
 - The web crawler only follows links and opens pages; it does not submit forms or
   press buttons. Destructive actions by testers require `allowDestructive`.
-- Credentials come from environment variables and are never written to state.
+- The person signs in themselves, in a Chrome window that the live page opens at the address they gave. A background process holds the resulting session in memory, hands it to
+  `crawl` and `walk` on this computer, and ends with the audit. It is never written to a file, and cookies for sites the app does not
+  contact are dropped. Unattended runs use a test account from environment variables.
 - The approval gate is enforced in code: `uxmate assign` refuses to run unless the
   current `workflows.json` matches what was approved. Later edits void approval.
 - `uxmate auto` is the exception, for unattended runs. Each call says what the agent must do next, until the
