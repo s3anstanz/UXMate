@@ -10,7 +10,7 @@ UXMate explores read-only paths and records reviewed workflows on a simulator. P
    > Before I start, here is what I plan to do. Say "looks good", or tell me what to change.
    > 1. **Build:** the Tidy scheme, built for the simulator in Debug. Or give me the path of a simulator build.
    > 2. **Data:** that build talks to your staging server, not to live data.
-   > 3. **Sign-in:** none needed.
+   > 3. **Sign-in:** needed. You sign in yourself, once, on a simulator I open. A test account is best.
    > 4. **iPhone:** iPhone 17. Or name another model.
    > 5. **Focus:** the whole app. Or name an area, such as settings.
    > 6. **Limits:** while exploring I only tap controls that open screens. Before recording I show you every action first. Is anything off limits?
@@ -33,9 +33,22 @@ UXMate explores read-only paths and records reviewed workflows on a simulator. P
 
    Record the rest in `config.json`: an area in `setup.focus`, and anything off limits in `setup.limits`. `offLimits` takes web paths only, so nothing enforces a limit here but you.
 5. Check that the path, bundle identifier and version it prints are the build you agreed on. Then run `uxmate confirm-backend`, which records the person's answer about the data. It does not check network traffic. Every new build needs it again.
-6. Run `uxmate live`, so the person can watch. The browser setup, the window sizes and the sign-in card are for web audits, so skip them.
+6. Run `uxmate live`, so the person can watch. The browser setup and the window sizes are for web audits, so skip them.
+7. If the app needs signing in, follow "Sign in" below before you explore.
 
-If the app needs signing in, configure `login` steps with a test account (see `schemas.md`). The credentials must already be set as environment variables on this Mac. If they are not, audit what works without them, and say in the report what sign-in kept you from. Never ask for a password in chat.
+## Sign in
+
+The person signs in once, by hand, on a simulator made for it. Every path then works on a copy, so nothing a walk does can sign them out.
+
+1. Run `uxmate login`, and tell the person in chat what it prints. On the live page they press **Open the simulator**, sign in on the simulator named "UXMate sign-in", and press **I'm signed in**. The app stays open on that simulator until then. If the simulators are not in view, they are in the Simulator app, or in Device Hub in newer versions of Xcode.
+2. `uxmate login` waits up to 90 seconds. If it says they have not signed in yet, do other work and run it again. If they tell you in chat that they are in, run `uxmate login --done`.
+3. Nothing can tell from outside whether they really are in. Look at the first picture of the next crawl or walk. If it shows the sign-in screen, ask them to press **Switch account** on the live page and sign in again. Do the same if the app signs them out later.
+
+- Never type the person's password, ask for it, or read it from a file.
+- Give a workflow about signing in `"skipLogin": true`. It then starts on a new simulator, signed out.
+- A signed-in app is only restarted between paths of a crawl, never reinstalled, because that would sign it out. The fixture arguments are used once, before the person signs in.
+- The simulator is deleted by `uxmate finish`, by the next `uxmate init`, and after 30 minutes without use when no live page is open.
+- If nobody is at this Mac, use `login` steps with a test account whose `$NAME` variables are already set (see `schemas.md`). No pictures are taken after such a value is typed. If they are not set, audit what works signed out, and say in the report what sign-in kept you from.
 
 The pinned Appium is installed in the skill's `ios-tools` folder. To use another trusted copy, set `UXMATE_IOS_TOOLS` to its absolute path. The combination that has been tested is Xcode 27.3, iOS 27.3, iPhone 16 or 17, and Node 24.19.0.
 
@@ -99,7 +112,7 @@ Use the existing workflows schema. A step can include an expected visible contro
 - A check with both an identifier and a `name` tests the exact words. Add `"absent": true` for something that must be gone, or `"on": true` or `false` for a switch. Each check has 15 seconds to come true. An `expect` can be a list.
 - To check that a change was saved, make the trip explicit: save, go back, open the same record again and expect the new words there. Add a `launch` step and open it once more to check that it survives a restart. The words shown right after saving prove nothing.
 - A failed check keeps the picture and what the screen said, then ends that path, because going on from the wrong screen could tap something nobody reviewed. A screen that could not be read is reported as a step that could not be performed, never as a failed or passed check.
-- Automatic login follows initial launch. Set skipLogin on a sign-in workflow. A later launch restarts the app without resetting the fixture or repeating login.
+- `login` steps follow the initial launch, unless the person signed in by hand. Set skipLogin on a sign-in workflow. A later launch restarts the app without resetting the fixture or repeating login.
 - Use environment references such as `$TEST_PASSWORD` for credentials. Secure fields require these references. The driver suppresses screenshots of secure fields and all later captures after an environment value is typed. Other screen content can still contain personal information. Use synthetic fixtures only.
 - The device field is an iPhone model name. Each path gets a new simulator, removed after the path. Reinstall uses Appium fullReset. Relaunch still begins each path with a new simulator. Fixture passes the project's reviewed fixtureArguments at first launch, e.g. `["--reset"]` for Tidy. No mode resets a remote database automatically.
 

@@ -114,14 +114,14 @@ export async function walkSteps(dir, config, steps, shotFolder, { open, approveA
   for (const [n, path] of paths.entries()) {
     // A workflow about signing in starts signed out.
     const aboutSignIn = path.some(s => s.action?.url && (/login|sign-?in|^\/sso\b/i.test(s.action.url) || isNamedSignIn(s.action.url, config)));
-    const driver = await open(dir, config, { viewport, phone, approveActions, signedOut: aboutSignIn });
+    const driver = await open(dir, config, { viewport, phone, approveActions, signedOut: ios ? skipLogin : aboutSignIn });
     const pathTag = paths.length > 1 ? `${tag}${n + 1}` : tag;
     const tagged = a => withTag(a, pathTag);
     if (usesTag(path.flatMap(s => [s.action, ...(s.phoneFirst ?? [])].filter(Boolean)))) notes.tags.push(pathTag);
     let current, made = false;
     try {
       if (ios) await driver.start();
-      const signIn = ios ? !skipLogin : !aboutSignIn && !driver.signedIn;
+      const signIn = !driver.signedIn && !(ios ? skipLogin : aboutSignIn);
       if (signIn && config.login?.length) {
         if (!ios) await driver.start(); // login may begin by waiting for something on the first page, as it does when exploring
         for (const a of config.login) await driver.act(a);

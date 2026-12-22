@@ -2,6 +2,7 @@ import { screenOf, skipReason, matches, isRiskyControl } from './ios-screen.mjs'
 import { writeFileSync } from 'node:fs';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { resolveValue } from '../safety.mjs';
+import { signedInPhone } from '../session.mjs';
 import { startSession } from './appium.mjs';
 import { verifiedBuild } from './ios-build.mjs';
 
@@ -75,7 +76,7 @@ function safeTarget(c) {
   if (isRiskyControl(c.name, c.accessibilityIdentifier)) throw Error('Blocked risky iOS control');
 }
 
-export function iosDriver(api, config, { approveActions = false, patience = 15000 } = {}) {
+export function iosDriver(api, config, { approveActions = false, patience = 15000, signedIn = false } = {}) {
   const { call, mobile, source, close } = api,
     { bundleId } = config.ios;
   let snapshot,
@@ -142,7 +143,8 @@ export function iosDriver(api, config, { approveActions = false, patience = 1500
   }
   async function launch(initial) {
     if (!initial) await mobile('terminateApp', { bundleId });
-    const args = initial && config.ios.resetStrategy === 'fixture' ? config.ios.fixtureArguments : [];
+    // The fixture was set up before the person signed in. Doing it again could sign them out.
+    const args = initial && !signedIn && config.ios.resetStrategy === 'fixture' ? config.ios.fixtureArguments : [];
     await mobile('launchApp', { bundleId, arguments: args });
     await settle();
   }
@@ -299,10 +301,11 @@ export function iosDriver(api, config, { approveActions = false, patience = 1500
     return snapshot;
   }
   return {
+    signedIn,
     start: () => launch(true),
     async restart() {
       await mobile('terminateApp', { bundleId });
-      if (config.ios.resetStrategy === 'reinstall') await api.reinstall();
+      if (!signedIn && config.ios.resetStrategy === 'reinstall') await api.reinstall();
       snapshot = undefined;
       await launch(true);
     },
@@ -331,6 +334,7 @@ export async function openIos(dir, config, options = {}) {
   const build = verifiedBuild(dir, ios);
   if (ios.resetStrategy === 'fixture' && !ios.fixtureArguments?.length)
     throw Error('Missing fixture launch arguments');
-  const api = await startSession(build, ios, () => verifiedBuild(dir, ios));
-  return iosDriver(api, config, options);
+  const phone = options.signedOut ? undefined : await signedInPhone(dir);
+  const api = await startSession(build, ios, () => verifiedBuild(dir, ios), phone);
+  return iosDriver(api, config, { ...options, signedIn: !!phone });
 }

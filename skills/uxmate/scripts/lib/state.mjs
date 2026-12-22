@@ -93,8 +93,9 @@ const schemas = {
   }),
   // Where the live page is, and when this audit began. The run is the one it opened on.
   live: obj({ since: num, run: count, 'port?': count, 'token?': text, 'skipSignIn?': bool }),
-  // Where the process that holds the sign-in answers. The sign-in itself is never written down.
-  signin: obj({ port: count, token: text }),
+  // Where the process that holds the sign-in answers. The sign-in itself is never written down. For an iPhone app it is
+  // on a simulator, named here so that it is deleted even if that process was stopped.
+  signin: obj({ port: count, token: text, 'phone?': text }),
   inventory: obj({ items: list(obj({ id, kind: one('route', 'screen', 'component', 'form', 'role', 'state'), name: text, 'path?': str, source: text })) }),
   exploration: obj({
     pages: list(obj({ url: text, title: str, 'screenshot?': str, 'captureOmitted?': text, 'path?': nativePath,
