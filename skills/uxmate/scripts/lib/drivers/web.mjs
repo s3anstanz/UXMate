@@ -304,14 +304,16 @@ export async function openWeb(dir, config, { phone = false, signedOut = false, v
    */
   let moved = false, sawSignIn = false;
   /**
-   * What a control says and where it sits. It is "known" by an id of its own, or by its styling in the header or a
-   * sidebar. Without either, another button could be in the same place on another page.
+   * How to find the same control on another page: by an id of its own, or by its place and styling in the header or a
+   * sidebar. Nothing when it has neither, because another button could then be in the same place.
    */
-  const PLACE = el => {
+  const SAME = el => {
+    if (el.id) return `#${CSS.escape(el.id)}`;
+    if (el.dataset.testid) return `[data-testid="${CSS.escape(el.dataset.testid)}"]`;
+    if (!el.classList.length || !el.closest('header, nav, aside, [role=banner], [role=navigation], [role=complementary]')) return null;
     const path = [];
     for (let e = el; e.parentElement; e = e.parentElement) path.unshift(`${e.localName}:nth-child(${[...e.parentElement.children].indexOf(e) + 1})`);
-    const own = el.id || el.dataset.testid;
-    return { known: Boolean(own || el.className && el.closest('header, nav, aside, [role=banner], [role=navigation], [role=complementary]')), path: `:root > ${path.join(' > ')}`, id: own, looks: el.className, says: el.getAttribute('aria-label') ?? el.textContent };
+    return `:root > ${path.join(' > ')}${[...el.classList].map(c => `.${CSS.escape(c)}`).join('')}`;
   };
   const inPlace = async () => {
     const { role, name } = config.mustShow;
@@ -322,11 +324,11 @@ export async function openWeb(dir, config, { phone = false, signedOut = false, v
     /** Whether the control seen on the first page names something else here. The page gets a moment to fill it in. */
     const renamed = async there => {
       if (!CONTROLS.includes(role)) return false;
-      const was = await there.evaluate(PLACE).catch(() => null);
-      if (!was?.known || !was.says.includes(name)) return false;
+      const same = await there.evaluate(SAME).catch(() => null);
+      if (!same) return false;
+      const named = async what => await page.locator(same).and(page.getByRole(role, { name: what, exact: true, includeHidden: true })).count() > 0;
       for (const end = Date.now() + 2000; ; await page.waitForTimeout(100)) {
-        const twin = page.locator(was.path), now = await twin.count() === 1 && await twin.evaluate(PLACE).catch(() => null);
-        if (!now || now.id !== was.id || now.looks !== was.looks || !now.says.trim() || now.says.includes(name)) return false;
+        if (!await named(/\S/) || await named(name)) return false;
         if (Date.now() >= end) return true;
       }
     };

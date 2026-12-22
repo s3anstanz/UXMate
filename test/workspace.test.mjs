@@ -35,6 +35,9 @@ before(async () => {
     if (searchParams.has('team')) r.setHeader('set-cookie', `team=${team}; Path=/`);
     if (pathname === '/bare') return r.end('<button>North shop</button><a href="/bare/new">Add</a>');
     if (pathname === '/bare/new') return r.end('<button>New</button>');
+    const label = /^\/label(\/south)?$/.exec(pathname);
+    if (label) return r.end(`${label[1] ? '<p>A banner that moves the page down</p>' : ''}<span id=l>${label[1] ? 'South' : 'North'} shop</span><button id=team aria-labelledby=l>▼</button><a href="/label/south">Ada</a>`);
+    if (pathname.startsWith('/side')) return r.end(`<nav><button class="team md:flex">${pathname === '/side' ? 'North' : 'South'} shop</button></nav><a href="/side/south">Ada</a>`);
     // Like many apps: some pages leave the workspace out, and phones hide it.
     r.end(`<!doctype html><meta name=viewport content="width=device-width"><title>Shop</title><style>@media (max-width: 600px) { #team { display: none } }</style>${pathname === '/plain' ? '' : `<button id=team>${team} shop</button>`}${BODY[pathname] ?? '<h1>Page</h1>'}`);
   });
@@ -74,6 +77,13 @@ test('a walk stops when a step moves it, and removes nothing there', async () =>
 test('a workspace that is part of the address is noticed, even though the first page still shows the right one', async () => {
   const [dir, config] = project();
   await assert.rejects(crawl(dir, { ...config, offLimits: ['?team='] }, { seeds: ['/South/people'] }), /no longer shows after .*\/South\/people/);
+});
+
+test('a renamed workspace is noticed by its id or its place in a sidebar, wherever its name comes from', async () => {
+  for (const at of ['/label', '/side']) {
+    const [dir, config] = project({ baseUrl: `${url}${at}` });
+    await assert.rejects(crawl(dir, config), new RegExp(`no longer shows after .*${at}/south`));
+  }
 });
 
 test('another button in the place of the workspace is not taken for a renamed one', async () => {
