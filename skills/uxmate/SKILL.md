@@ -52,6 +52,7 @@ Never tap, type or launch in the app before the person has agreed to those actio
    | Phone only | Record with `uxmate walk --all --only phone`. |
    | One area | Write it in `setup.focus`. Map the whole app, but only define workflows in that area. Mark the rest `unreached` with the reason "Outside the agreed focus". |
    | Something is off limits | Put its paths in `offLimits`, such as `["/admin"]`. `uxmate` then refuses to open them. Describe anything that is not a path in `setup.limits`. |
+   | The app has several accounts or workspaces | Put the name of the right one, as the app shows it, in `mustShow`, such as `{ "role": "button", "name": "North clinic" }`. `uxmate` then stops if it is ever somewhere else. Put links that switch in `offLimits`, such as `"?team="`. |
    | No test records | Write it in `setup.limits`. End each workflow before the step that saves or sends, and say so in the report. |
    | Remove test records afterwards | Set `"allowCleanup": true` and give each workflow that creates something a `cleanup`. |
 
@@ -61,6 +62,7 @@ Never tap, type or launch in the app before the person has agreed to those actio
    - Without a live page, `uxmate login` opens Chrome directly. Ask them to sign in there.
    - `uxmate login`, `uxmate crawl` and `uxmate walk` wait up to 90 seconds for them. If a command says they have not signed in yet, do other work and run it again.
    - Never ask for an email, a password, environment variables or permission to visit the sign-in site. Signing in to the app in another browser, including yours, does not sign in `uxmate`.
+   - The app may open in another workspace than the one agreed. Check before you go on. If it is the wrong one, ask the person to switch.
    - The sign-in is held in memory for this audit only. Never read it, print it or write it anywhere.
    - If nobody is at the computer you run on, use `login` steps with a test account whose `$UXMATE_EMAIL` and `$UXMATE_PASSWORD` are already set (see `references/schemas.md`). If they are not set, audit what is public and say in the report what sign-in kept you from.
 5. Read `references/harnesses.md` to choose between parallel and one-at-a-time work.

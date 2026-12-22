@@ -13,6 +13,7 @@ const PAGES = {
   '/record': `<h1>Orders</h1><button onclick="x.textContent='';fetch('/slow').then(() => fetch('/slow')).then(() => x.textContent='Total 42')">Open record</button><p id=x></p>`,
   '/loading': `<h1>Orders</h1><p id=x></p><script>setTimeout(() => fetch('/slow?ms=4000').then(() => x.textContent='Total 42'), 50)</script>`,
   '/stream': `<h1>Orders</h1><button onclick="x.textContent='Opened'">Open record</button><button onclick="fetch('/events');x.textContent='Listening'">Listen</button><button onclick="fetch('/forever')">Hang</button><p id=x></p>`,
+  '/busy': `<h1>Orders</h1><button onclick="fetch('/slow?ms=2000').then(() => { clearInterval(t); x.textContent='Total 42'; });t=setInterval(() => { for (const end = Date.now() + 300; Date.now() < end;); }, 50)">Open record</button><p id=x></p><script>let t</script>`,
   '/late': `<h1>List</h1><button onclick="setTimeout(()=>{x.innerHTML='<h2>Form</h2><button onclick=&quot;x.textContent=\\'Saved\\'&quot;>Save</button>'},900)">New</button><button onclick="document.title='wrong'">Save</button><div id=x style="position:absolute;inset:0 0 auto 0;background:#fff"></div>`,
   '/behind': `<h1>Shops</h1><p>Harbour Street</p><div role=dialog aria-label=New style="position:fixed;inset:0;background:#fff"><p>Loading</p></div><p style="position:fixed;top:0;right:0;pointer-events:none">Shop saved</p>`,
 };
@@ -44,6 +45,11 @@ test('a click waits for the data it asked for, and for the data that data asked 
 }));
 
 test('a page that is opened waits for its own data, even when it is slow', () => using('/loading', async driver => {
+  assert.equal(await words(driver), 'Total 42');
+}));
+
+test('a page too busy to answer is still waited for', () => using('/busy', async driver => {
+  await driver.act(click('Open record'));
   assert.equal(await words(driver), 'Total 42');
 }));
 

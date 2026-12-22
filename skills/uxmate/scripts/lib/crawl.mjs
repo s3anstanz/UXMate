@@ -1,5 +1,5 @@
-import { mkdirSync, rmSync } from 'node:fs';
-import { join } from 'node:path';
+import { mkdirSync, readdirSync, rmSync } from 'node:fs';
+import { basename, join } from 'node:path';
 import { openWeb, phonesFor } from './drivers/web.mjs';
 import { hasState, readState, stateDir, writeState } from './state.mjs';
 import { isAllowed, isOffLimits, isRiskyLink } from './safety.mjs';
@@ -23,29 +23,42 @@ export function normalise(url, base) {
   return u.href;
 }
 
-/** An address on another site can hold a key in its query, such as a payment link, so only its path is kept. */
-const shareable = (url, config) => { const u = new URL(url); if (isAllowed(url, config)) return url; u.search = u.hash = ''; return u.href; };
+/** An address on another site can hold a key anywhere in it, such as a payment link, so only the site is kept. */
+const shareable = (url, config) => {
+  const u = new URL(url);
+  if (isAllowed(url, config)) return url;
+  if (/^https?:$/.test(u.protocol)) return u.origin;
+  u.search = u.hash = '';
+  return u.href;
+};
 
 /** Pages without the parts the board never shows, because a report is written again for every screen. */
 export const brief = pages => pages.map(p => ({ ...p, controls: [] }));
 
 /** Opens the same pages again at a phone's size. The main phone fills "phone"; others fill "otherPhones". */
-async function photographOnPhone(dir, config, pages, device, main, onPage) {
+async function photographOnPhone(dir, config, pages, device, main, shots, onPage) {
   const driver = await openWeb(dir, config, { phone: true, viewport: { width: device.width, height: device.height } });
-  const at = main ? 'shots/pages/phone' : `shots/pages/phones/${device.id}`, folder = join(stateDir(dir), at);
+  const at = main ? `${shots}/phone` : `${shots}/phones/${device.id}`, folder = join(stateDir(dir), at);
   const keep = (p, shot) => { if (main) p.phone = shot; else (p.otherPhones ??= {})[device.id] = shot; };
   mkdirSync(folder, { recursive: true });
   try {
     await driver.start();
     if (!driver.signedIn) for (const action of config.login ?? []) await driver.act(action);
+    await driver.stayed();
     for (const [n, p] of pages.entries()) {
       onPage(n);
       const file = p.screenshot.split('/').at(-1);
-      try { await driver.goto(p.url); } catch (e) { keep(p, { device: device.id, missed: e.message }); continue; }
+      try { await driver.goto(p.url); } catch (e) {
+        if (!e.walled) await driver.stayed(p.url);
+        keep(p, { device: device.id, missed: e.message });
+        continue;
+      }
       await driver.screenshot(join(folder, file));
       const wide = await driver.wide();
       keep(p, { device: device.id, screenshot: `${at}/${file}`, ...(wide ? { wide } : {}) });
     }
+    // Phones often hide the workspace, and asking the first page after every screen is slow, so it is asked once at the end.
+    await driver.stayed(`opening the pages on ${device.name}`);
   } finally { await driver.close(); }
 }
 
@@ -61,7 +74,8 @@ export async function crawl(dir, config, options = {}) {
 
 async function exploreWeb(dir, config, { seeds = [] }, report) {
   const driver = await openWeb(dir, config);
-  const shots = join(stateDir(dir), 'shots', 'pages');
+  // Each crawl has a folder of its own, so one that stops leaves the last one and its pictures as they were.
+  const shots = `shots/pages/${Date.now()}`;
   const pages = [], skipped = [], seen = new Set(), perShape = new Map();
   let limitHit = false;
   const skip = (url, reason) => skipped.push({ url: shareable(url, config), reason });
@@ -72,7 +86,7 @@ async function exploreWeb(dir, config, { seeds = [] }, report) {
     if (!/^https?:/.test(url) || seen.has(url)) return;
     seen.add(url);
     if (!isAllowed(url, config)) return skip(url, `${new URL(url).host} is not an allowed host`);
-    if (isOffLimits(url, config)) return skip(url, 'Off limits: the person asked to leave it alone');
+    if (isOffLimits(url, config)) return skip(url, 'Off limits for this audit');
     if (isRiskyLink(url, text)) return skip(url, 'Risky link: it could sign out, delete, or buy something');
     const shape = shapeOf(url), n = perShape.get(shape) ?? 0;
     if (!forced && n >= config.maxPerRoute) { limitHit = true; return skip(url, `Limit: already opened ${n} pages like this one`); }
@@ -83,8 +97,8 @@ async function exploreWeb(dir, config, { seeds = [] }, report) {
   try {
     await driver.start();
     if (!driver.signedIn) for (const action of config.login ?? []) await driver.act(action);
-    rmSync(shots, { recursive: true, force: true });
-    mkdirSync(shots, { recursive: true });
+    await driver.stayed();
+    mkdirSync(join(stateDir(dir), shots), { recursive: true });
     offer(config.baseUrl, '', true);
     for (const s of seeds) offer(s, '', true);
 
@@ -92,13 +106,19 @@ async function exploreWeb(dir, config, { seeds = [] }, report) {
       const url = queue.shift();
       if (pages.length >= config.maxPages) { limitHit = true; skip(url, `Limit: ${config.maxPages} pages already opened`); continue; }
       driver.logs();
-      try { await driver.goto(url); } catch (e) { skip(url, e.message); continue; }
+      try { await driver.goto(url); } catch (e) {
+        // A page can move the audit and then fail. When it only asks to sign in again, there is no workspace to look for.
+        if (!e.walled) await driver.stayed(url);
+        skip(url, e.message);
+        continue;
+      }
+      await driver.stayed(url);
       const landed = normalise(driver.location(), config.baseUrl);
       if (landed !== url) {
         if (pages.some(p => p.url === landed)) continue;
         seen.add(landed);
       }
-      const screenshot = `shots/pages/${String(pages.length + 1).padStart(3, '0')}.png`;
+      const screenshot = `${shots}/${String(pages.length + 1).padStart(3, '0')}.png`;
       await driver.screenshot(join(stateDir(dir), screenshot));
       const tree = await driver.tree();
       const links = tree.filter(c => c.href).map(c => ({ url: normalise(c.href, config.baseUrl), text: c.name }));
@@ -108,10 +128,12 @@ async function exploreWeb(dir, config, { seeds = [] }, report) {
     }
   } finally { await driver.close(); }
 
-  if (pages.length) for (const [i, device] of phonesFor(config).entries()) await photographOnPhone(dir, config, pages, device, !i, n => report.save({ pages: brief(pages), on: device.name, done: n }));
+  if (pages.length) for (const [i, device] of phonesFor(config).entries()) await photographOnPhone(dir, config, pages, device, !i, shots, n => report.save({ pages: brief(pages), on: device.name, done: n }));
 
   const marks = hasState(dir, 'exploration') ? readState(dir, 'exploration').marks : [];
   const result = { pages, skipped, limitHit, marks };
   writeState(dir, 'exploration', result);
+  const all = join(stateDir(dir), 'shots', 'pages');
+  for (const old of readdirSync(all)) if (old !== basename(shots)) rmSync(join(all, old), { recursive: true, force: true });
   return result;
 }

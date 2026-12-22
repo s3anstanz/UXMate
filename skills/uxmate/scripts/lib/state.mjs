@@ -13,7 +13,7 @@ const text = is(v => typeof v === 'string' && v.trim() !== '', 'non-empty text')
 const id = is(v => typeof v === 'string' && ID.test(v), 'an id (letters, numbers, - and _)');
 const num = is(v => Number.isFinite(v), 'a number');
 const count = is(v => Number.isInteger(v) && v > 0, 'a whole number above 0');
-const area = is(v => typeof v === 'string' && /^\/[^/]/.test(v), 'a path such as "/admin"');
+const area = is(v => typeof v === 'string' && /^(\/[^/]|\?[^=&]+)/.test(v), 'a path such as "/admin", or a query such as "?team="');
 const bool = is(v => typeof v === 'boolean', 'true or false');
 const any = () => {};
 const one = (...xs) => is(v => xs.includes(v), `one of: ${xs.join(', ')}`);
@@ -85,7 +85,7 @@ const schemas = {
   config: obj({
     platform: one('web', 'ios'), 'baseUrl?': str, allowedHosts: list(str), allowDestructive: bool, 'allowCleanup?': bool, 'phone?': bool, 'phones?': list(text),
     // Parts of the app to leave alone, as paths. "setup" is what was agreed, or assumed, before the audit began.
-    'offLimits?': list(area), 'setup?': obj({ 'focus?': str, 'limits?': str, 'assumed?': list(text) }),
+    'offLimits?': list(area), 'mustShow?': obj({ 'role?': str, name: text }), 'setup?': obj({ 'focus?': str, 'limits?': str, 'assumed?': list(text) }),
     maxPages: count, maxPerRoute: count, maxWorkflows: count, 'login?': list(action), 'signInUrl?': text,
     'ios?': obj({ bundleId: text, appPath: text, device: text, testBackendConfirmed: bool,
       'navigation?': list(destination), 'maxActions?': count, 'maxDepth?': count, 'maxDurationSeconds?': count,

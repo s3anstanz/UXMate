@@ -133,7 +133,7 @@ export async function openWeb(dir, config, { phone = false, signedOut = false, v
   const session = signedOut ? null : await readSession(dir, config);
   // The app may pass through its sign-in site on the way in, as it did when the person signed in.
   const mayOpen = url => !isOffLimits(url, config) && (isAllowed(url, config) || Boolean(session?.through.includes(new URL(url).host)));
-  const offLimits = url => new Error(`${url} is off limits: the person asked to leave it alone`);
+  const offLimits = url => new Error(`${url} is off limits for this audit`);
   const browser = await launchBrowser(dir);
   const context = await browser.newContext({ viewport: { width: viewport.width, height: viewport.height }, serviceWorkers: 'block', ...(session ? { storageState: session.state } : {}), ...(phone ? { isMobile: true, hasTouch: true, deviceScaleFactor: 2 } : {}) });
   const refused = [];
@@ -186,9 +186,11 @@ export async function openWeb(dir, config, { phone = false, signedOut = false, v
     await caughtUp();
     const open = () => [...asking].filter(([, at]) => at >= since).map(([id]) => id), end = Date.now() + DATA_MS;
     // Data often asks for more data, so it has to stay quiet for a moment.
+    // A turn can take longer than that moment on a busy page, so look at what is open before the time.
     let quiet = Date.now();
-    while (Date.now() < end && Date.now() - quiet < QUIET_MS) {
+    while (Date.now() < end) {
       if (open().length) quiet = Date.now();
+      else if (Date.now() - quiet >= QUIET_MS) break;
       await page.waitForTimeout(25); await caughtUp();
     }
     waited += Math.min(QUIET_MS, Date.now() - quiet);
@@ -330,6 +332,58 @@ export async function openWeb(dir, config, { phone = false, signedOut = false, v
     }
   };
 
+  /**
+   * Whether the account or workspace named by "mustShow" is still the one in use. Being behind a dialog is fine here.
+   * Some pages, and most phones, never show it. The app's first page then decides, in a desktop-size tab of its own.
+   * A workspace can also be part of the address, which that tab would not notice. So when a control such as a
+   * workspace switcher is named, the same control on this page must not name another workspace.
+   */
+  let moved = false, sawSignIn = false;
+  /**
+   * How to find the same control on another page: by an id of its own, or by its place and styling in the header or a
+   * sidebar. Nothing when it has neither, because another button could then be in the same place.
+   */
+  const SAME = el => {
+    if (el.id) return `#${CSS.escape(el.id)}`;
+    if (el.dataset.testid) return `[data-testid="${CSS.escape(el.dataset.testid)}"]`;
+    if (!el.classList.length || !el.closest('header, nav, aside, [role=banner], [role=navigation], [role=complementary]')) return null;
+    const path = [];
+    for (let e = el; e.parentElement; e = e.parentElement) path.unshift(`${e.localName}:nth-child(${[...e.parentElement.children].indexOf(e) + 1})`);
+    return `:root > ${path.join(' > ')}${[...el.classList].map(c => `.${CSS.escape(c)}`).join('')}`;
+  };
+  const inPlace = async () => {
+    const { role, name } = config.mustShow;
+    const shows = async at => {
+      const found = role && role !== 'text' ? at.getByRole(role, { name, exact: true, includeHidden: true }) : at.getByText(name, { exact: true });
+      for (const el of await found.all().catch(() => [])) if (await el.isVisible().catch(() => false)) return el;
+    };
+    /** Whether the control seen on the first page names something else here. The page gets a moment to fill it in. */
+    const renamed = async there => {
+      if (!CONTROLS.includes(role)) return false;
+      const same = await there.evaluate(SAME).catch(() => null);
+      if (!same) return false;
+      const named = async what => await page.locator(same).and(page.getByRole(role, { name: what, exact: true, includeHidden: true })).count() > 0;
+      for (const end = Date.now() + 2000; ; await page.waitForTimeout(100)) {
+        if (!await named(/\S/) || await named(name)) return false;
+        if (Date.now() >= end) return true;
+      }
+    };
+    if (await shows(page)) return true;
+    const seen = refused.length, kept = logs, tab = await context.newPage();
+    logs = { consoleErrors: [], failedRequests: [] };
+    try {
+      await tab.setViewportSize(DESKTOP);
+      await tab.goto(config.baseUrl, { waitUntil: 'load', timeout: 20000 }).catch(() => {});
+      for (const end = Date.now() + CHECK_MS; ; await tab.waitForTimeout(100)) {
+        const there = await shows(tab);
+        if (there) return !await renamed(there);
+        // A workflow about signing in may not be signed in yet.
+        if (signedOut && await asksToSignIn(tab, config)) return true;
+        if (Date.now() >= end) return false;
+      }
+    } finally { refused.length = seen; logs = kept; await tab.close().catch(() => {}); }
+  };
+
   // A page with no phone layout is laid out wider than the phone and shrunk to fit, so ask the page.
   const size = async () => phone ? page.evaluate(() => ({ width: document.documentElement.clientWidth, height: Math.round(document.documentElement.clientWidth * visualViewport.height / visualViewport.width) })) : viewport;
 
@@ -345,6 +399,16 @@ export async function openWeb(dir, config, { phone = false, signedOut = false, v
       catch (e) { walled ||= Boolean(e.walled) || refused.length > before && !isOffLimits(refused.at(-1), config); expired = Boolean(session) && walled; throw e; }
     },
     goto,
+    /** Stops the audit when it is not in the account or workspace that "mustShow" names. `by` is what may have moved it. */
+    async stayed(by) {
+      // A workflow about signing in starts signed out, so there is no workspace until it leaves the sign-in page.
+      if (!config.mustShow || signedOut && (!sawSignIn || await asksToSignIn(page, config)) || await inPlace()) return;
+      moved = true;
+      const { name } = config.mustShow, query = by && URL.canParse(by) && [...new URL(by).searchParams.keys()][0];
+      throw Object.assign(new Error(by
+        ? `Stopped: "${name}" no longer shows after ${by}, so it may have moved to another account or workspace. ${query ? `If so, add "?${query}=" to` : 'If so, leave it out, or add its path to'} "offLimits" in config.json. Check that the app is back in the right place, then run this again.`
+        : `Stopped: "${name}" does not show in the app. This may be another account or workspace. Ask the person to switch to the right one, or correct "mustShow" in config.json.`), { moved: true });
+    },
     /** Performs one action. Returns how long the app took in ms, and where the control was (0 to 1). */
     async act(action) {
       const before = refused.length, asked = moves.asked, from = page.url();
@@ -387,6 +451,7 @@ export async function openWeb(dir, config, { phone = false, signedOut = false, v
       if (strayed()) throw await wall(page.url());
       // A page to change a password looks like a sign-in page too, so check that the sign-in still works.
       if (session && presses && (!asking || route(page.url()) !== route(from)) && await asksToSignIn(page, config) && await lapsed()) throw askedAgain();
+      if (signedOut) sawSignIn ||= await asksToSignIn(page, config).catch(() => false);
       return { ms, box };
     },
     /** Checks an expected outcome, allowing it a few seconds to appear. */
@@ -424,6 +489,7 @@ export async function openWeb(dir, config, { phone = false, signedOut = false, v
     async close() {
       try {
         if (expired) await expireSession(dir, session);
+        else if (moved) { /* keep the sign-in as it was before the move */ }
         else if (session && isAllowed(page.url(), config) && !isSignInAddress(page.url(), config)) await renewSession(dir, session, await context.storageState({ indexedDB: true }).catch(() => context.storageState()));
       } catch { /* the page is gone, so keep the sign-in as it was */ }
       await browser.close();
