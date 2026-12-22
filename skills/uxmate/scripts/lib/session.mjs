@@ -1,6 +1,9 @@
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { hasState, readState, writeState } from './state.mjs';
+import { rmSync } from 'node:fs';
+import { join } from 'node:path';
+import { removePhone } from './drivers/simulator.mjs';
+import { hasState, readState, stateDir, writeState } from './state.mjs';
 
 /**
  * How the commands reach the sign-in. It is held in the memory of one background process (signin.mjs) and
@@ -26,13 +29,21 @@ export async function readSession(dir, config) {
   const session = await ask(dir, 'session');
   return session?.origin === new URL(config.baseUrl).origin ? session : null;
 }
+/** The simulator the person signed in on, for an iPhone app. */
+export const signedInPhone = async dir => (await ask(dir, 'session'))?.phone;
 /** Hands back what the browser held at the end, because many apps replace a token when it is used and refuse the old one. */
 export const renewSession = (dir, { id }, now) => ask(dir, 'renew', { id, now });
 export const expireSession = (dir, { id, uses }) => ask(dir, 'expire', { id, uses });
 /** The person says they are in, for an app whose sign-in page cannot be recognised. */
 export const confirmSignIn = dir => ask(dir, 'confirm', {});
 /** Wipes the sign-in and ends the process that held it. */
-export const forgetSession = dir => ask(dir, 'stop', {});
+export async function forgetSession(dir, sim) {
+  if (await ask(dir, 'stop', {}) || !hasState(dir, 'signin')) return;
+  // That process was stopped before it could clean up. A simulator that is signed in must not stay behind.
+  const { phone } = readState(dir, 'signin');
+  if (phone) await removePhone(phone, sim).catch(() => {});
+  rmSync(join(stateDir(dir), 'signin.json'), { force: true });
+}
 
 /** Saves the address the person signs in at. A path belongs to the app itself. */
 export function setSignInUrl(dir, url) {

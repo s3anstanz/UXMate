@@ -299,14 +299,32 @@ export async function openWeb(dir, config, { phone = false, signedOut = false, v
   /**
    * Whether the account or workspace named by "mustShow" is still the one in use. Being behind a dialog is fine here.
    * Some pages, and most phones, never show it. The app's first page then decides, in a desktop-size tab of its own.
+   * A workspace can also be part of the address, which that tab would not notice. So when a control such as a
+   * workspace switcher is named, the same control on this page must not name another workspace.
    */
-  let moved = false;
+  let moved = false, sawSignIn = false;
+  /** What a control says, and where it sits in the page. */
+  const PLACE = el => {
+    const path = [];
+    for (let e = el; e.parentElement; e = e.parentElement) path.unshift(`${e.localName}:nth-child(${[...e.parentElement.children].indexOf(e) + 1})`);
+    return { path: `:root > ${path.join(' > ')}`, id: el.id, looks: el.className, says: el.getAttribute('aria-label') ?? el.textContent };
+  };
   const inPlace = async () => {
     const { role, name } = config.mustShow;
     const shows = async at => {
       const found = role && role !== 'text' ? at.getByRole(role, { name, exact: true, includeHidden: true }) : at.getByText(name, { exact: true });
-      for (const el of await found.all().catch(() => [])) if (await el.isVisible().catch(() => false)) return true;
-      return false;
+      for (const el of await found.all().catch(() => [])) if (await el.isVisible().catch(() => false)) return el;
+    };
+    /** Whether the control seen on the first page names something else here. The page gets a moment to fill it in. */
+    const renamed = async there => {
+      if (!CONTROLS.includes(role)) return false;
+      const was = await there.evaluate(PLACE).catch(() => null);
+      if (!was?.says.includes(name)) return false;
+      for (const end = Date.now() + 2000; ; await page.waitForTimeout(100)) {
+        const twin = page.locator(was.path), now = await twin.count() === 1 && await twin.evaluate(PLACE).catch(() => null);
+        if (!now || now.id !== was.id || now.looks !== was.looks || !now.says.trim() || now.says.includes(name)) return false;
+        if (Date.now() >= end) return true;
+      }
     };
     if (await shows(page)) return true;
     const seen = refused.length, kept = logs, tab = await context.newPage();
@@ -315,7 +333,10 @@ export async function openWeb(dir, config, { phone = false, signedOut = false, v
       await tab.setViewportSize(DESKTOP);
       await tab.goto(config.baseUrl, { waitUntil: 'load', timeout: 20000 }).catch(() => {});
       for (const end = Date.now() + CHECK_MS; ; await tab.waitForTimeout(100)) {
-        if (await shows(tab)) return true;
+        const there = await shows(tab);
+        if (there) return !await renamed(there);
+        // A workflow about signing in may not be signed in yet.
+        if (signedOut && await asksToSignIn(tab, config)) return true;
         if (Date.now() >= end) return false;
       }
     } finally { refused.length = seen; logs = kept; await tab.close().catch(() => {}); }
@@ -338,7 +359,8 @@ export async function openWeb(dir, config, { phone = false, signedOut = false, v
     goto,
     /** Stops the audit when it is not in the account or workspace that "mustShow" names. `by` is what may have moved it. */
     async stayed(by) {
-      if (!config.mustShow || signedOut || await inPlace()) return;
+      // A workflow about signing in starts signed out, so there is no workspace until it leaves the sign-in page.
+      if (!config.mustShow || signedOut && (!sawSignIn || await asksToSignIn(page, config)) || await inPlace()) return;
       moved = true;
       const { name } = config.mustShow, query = by && URL.canParse(by) && [...new URL(by).searchParams.keys()][0];
       throw Object.assign(new Error(by
@@ -387,6 +409,7 @@ export async function openWeb(dir, config, { phone = false, signedOut = false, v
       if (strayed()) throw await wall(page.url());
       // A page to change a password looks like a sign-in page too, so check that the sign-in still works.
       if (session && presses && (!asking || route(page.url()) !== route(from)) && await asksToSignIn(page, config) && await lapsed()) throw askedAgain();
+      if (signedOut) sawSignIn ||= await asksToSignIn(page, config).catch(() => false);
       return { ms, box };
     },
     /** Checks an expected outcome, allowing it a few seconds to appear. */

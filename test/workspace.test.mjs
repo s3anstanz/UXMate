@@ -24,11 +24,12 @@ let server, url, seen = [];
 before(async () => {
   server = createServer((q, r) => {
     const { pathname, searchParams } = new URL(q.url, 'http://x'), cookie = q.headers.cookie ?? '';
-    const team = searchParams.get('team') ?? /team=(\w+)/.exec(cookie)?.[1] ?? 'North';
+    const team = /^\/(South)\//.exec(pathname)?.[1] ?? searchParams.get('team') ?? /team=(\w+)/.exec(cookie)?.[1] ?? 'North';
     if (pathname === '/favicon.ico') return r.end();
     seen.push(`${pathname} in ${team}`);
     r.setHeader('content-type', 'text/html');
-    if (pathname === '/login') return r.end('<h1>Sign in</h1><input type=password><a href="/in">Enter</a>');
+    if (pathname === '/login') return r.end('<h1>Sign in</h1><input type=password><a href="/in">Enter</a><a href="/in-south">Enter South</a>');
+    if (pathname === '/in-south') { r.writeHead(303, { location: '/', 'set-cookie': 'team=South; Path=/' }); return r.end(); }
     if (pathname === '/in') { r.writeHead(303, { location: '/', 'set-cookie': 'in=1; Path=/' }); return r.end(); }
     if (pathname === '/private' && !/in=1/.test(cookie)) { r.writeHead(302, { location: '/login' }); return r.end(); }
     if (searchParams.has('team')) r.setHeader('set-cookie', `team=${team}; Path=/`);
@@ -68,6 +69,20 @@ test('a walk stops when a step moves it, and removes nothing there', async () =>
   assert.match(notes.cleanup[0].error, /moved to another account or workspace/);
 });
 
+test('a workspace that is part of the address is noticed, even though the first page still shows the right one', async () => {
+  const [dir, config] = project();
+  await assert.rejects(crawl(dir, { ...config, offLimits: ['?team='] }, { seeds: ['/South/people'] }), /no longer shows after .*\/South\/people/);
+});
+
+test('a workflow about signing in is checked once it is in', async () => {
+  const [dir, config] = project(), link = name => ({ type: 'click', role: 'link', name });
+  const steps = to => [step('a', [['b', 'go']], { action: open('/login') }), step('b', [['c', 'go']], { action: link(to) }), step('c', [], { action: open('/last') })];
+  assert.deepEqual((await walkSteps(dir, config, steps('Enter'), 'shots/w')).map(s => s.ok), [true, true, true]);
+  seen = [];
+  await assert.rejects(walkSteps(dir, config, steps('Enter South'), 'shots/w'), /no longer shows after "Step b"/);
+  assert.ok(!seen.some(s => s.startsWith('/last')));
+});
+
 test('a dialog over the workspace, or a phone that hides it, does not stop a walk', async () => {
   const [dir] = project({ phone: true, phones: ['iphone-se'] });
   writeState(dir, 'workflows', { workflows: [flow('add', { steps: [step('a', [['b', 'go']], { action: open('/people') }), step('b', [['c', 'go']], { action: click('New') }), step('c', [], { action: click('Close') })] })] });
@@ -79,7 +94,7 @@ test('a sign-in that a link moved is kept as it was, so the next run starts in t
   const [dir, config] = project({ baseUrl: `${url}/private` });
   const launch = async d => {
     const browser = await launchBrowser(d), newContext = browser.newContext.bind(browser);
-    browser.newContext = async () => { const c = await newContext(); c.on('page', p => p.getByRole('link', { name: 'Enter' }).click().catch(() => {})); return c; };
+    browser.newContext = async () => { const c = await newContext(); c.on('page', p => p.getByRole('link', { name: 'Enter', exact: true }).click().catch(() => {})); return c; };
     return browser;
   };
   const ended = serveSignIn(dir, { launch });

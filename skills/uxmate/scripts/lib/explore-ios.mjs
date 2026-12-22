@@ -158,8 +158,10 @@ export async function exploreIos(
   }
   async function reset() {
     await perform(() => (root ? driver.restart() : driver.start()));
-    for (const a of config.login ?? []) await perform(() => driver.act(a));
-    if (config.login?.length) await driver.settle();
+    if (!driver.signedIn && config.login?.length) {
+      for (const a of config.login) await perform(() => driver.act(a));
+      await driver.settle();
+    }
     const home = await observe();
     if (root && (home.url !== root.url || home.viewport !== root.viewport))
       throw Error('Starting screen or fixture changed');

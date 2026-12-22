@@ -26,7 +26,7 @@ Read `offLimits` and `setup` in `config.json` first, and keep to them. `uxmate` 
 
 Web tools do not reach the simulator, so a tester writes steps and `uxmate walk` performs them. Three things differ from the web:
 
-- **Work in a copy.** Adding steps to the project's own `workflows.json` would undo the approval. Make an empty folder outside the project, copy the project's `.uxmate/config.json` into a `.uxmate` folder there, and write your own `workflows.json` beside it. Run `uxmate walk <id> --approve-actions --dir <that folder>`. Copy the pictures you use as evidence into the project's `.uxmate/shots/findings/`. The result and findings go in the project as usual.
+- **Work in a copy.** Adding steps to the project's own `workflows.json` would undo the approval. Make an empty folder outside the project, copy `config.json`, and `signin.json` if there is one, from the project's `.uxmate` into a `.uxmate` folder there, and write your own `workflows.json` beside it. Run `uxmate walk <id> --approve-actions --dir <that folder>`. Copy the pictures you use as evidence into the project's `.uxmate/shots/findings/`. The result and findings go in the project as usual.
 - **Agree on the actions first.** The person approved the steps on the board. Anything else you want to tap or type needs their yes. Collect the extra actions of all testers and ask once. If nobody answers, test only the approved steps, and use `blocked` for the rest.
 - **One walk at a time.** Each starts a new simulator with the app freshly installed, so nothing carries over from another tester.
 

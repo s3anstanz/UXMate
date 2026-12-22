@@ -23,6 +23,7 @@ Install Xcode with an iOS simulator runtime, then from the repository root:
 npm ci --prefix skills/uxmate/ios-tools
 node sample-ios/walk.mjs
 node sample-ios/explore.mjs
+node sample-ios/signin.mjs
 ```
 
 `walk.mjs` builds Tidy, creates a temporary UXMate project under `build`,
@@ -36,6 +37,11 @@ Last, it walks a step in a copy of the project, the way a tester does.
 two rows lead to one task detail, that destructive and unlabeled controls
 stay blocked, and that About Tidy needs a scroll. It then replays the
 proposed About workflow on a fresh simulator.
+
+`signin.mjs` starts Tidy with `--sign-in`, which shows a sign-in screen, and
+stands in for the person who signs in. It checks that every path is signed
+in and has pictures, that a workflow can still start signed out, and that
+the signed-in simulator is deleted.
 
 Each run creates and deletes its own simulator. The first run builds
 WebDriverAgent and can take several minutes. See
