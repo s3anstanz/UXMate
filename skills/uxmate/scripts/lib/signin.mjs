@@ -12,14 +12,34 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
 const snapshot = context => context.storageState({ indexedDB: true }).catch(() => context.storageState());
 const belongs = ({ domain }, hosts) => hosts.some(h => domain.startsWith('.') ? `.${h}`.endsWith(domain) : h === domain);
 
+/** A field of a stored record. Playwright writes one that JSON cannot hold as ['o', name, value, ...], or { o: [{ k, v }] } in older versions. */
+const fieldOf = (v, name, encoded) => {
+  if (!encoded) return v?.[name];
+  if (!Array.isArray(v)) return v?.o?.find?.(x => x.k === name)?.v;
+  for (let i = 1; i < v.length; i += 2) if (v[i] === name) return v[i + 1];
+};
+/** What identifies a record in its IndexedDB store: a key beside it, or fields inside it. */
+const keyOf = ({ keyPath, keyPathArray }, r) => {
+  if ('key' in r || 'keyEncoded' in r) return JSON.stringify(r.key ?? r.keyEncoded);
+  const encoded = 'valueEncoded' in r, parts = (keyPathArray ?? [keyPath]).map(p => String(p).split('.').reduce((v, name) => fieldOf(v, name, encoded), encoded ? r.valueEncoded : r.value));
+  return parts.includes(undefined) ? null : JSON.stringify(parts);
+};
+/** The same databases, stores and records as at sign-in, each record as it is now. */
+const renewedDatabases = (then, now = []) => then.map(db => ({ ...db, stores: db.stores.map(store => {
+  const later = now.find(d => d.name === db.name)?.stores.find(s => s.name === store.name), latest = new Map(later?.records.map(r => [keyOf(later, r), r]));
+  latest.delete(null);
+  return { ...store, records: store.records.map(r => latest.get(keyOf(store, r)) ?? r) };
+}) }));
+
 /**
  * Brings a sign-in up to date after a browser used it. Only stored values that were there at sign-in change,
- * so drafts and settings from one walk do not leak into the next.
+ * so drafts and settings from one walk do not leak into the next. Cookies are all taken, because an app may split its
+ * session over more of them when it renews it.
  */
 export function renewed(session, now) {
   const origins = session.state.origins.map(o => {
     const later = now.origins.find(n => n.origin === o.origin), latest = new Map(later?.localStorage.map(x => [x.name, x.value]));
-    return { ...o, localStorage: o.localStorage.map(x => ({ name: x.name, value: latest.get(x.name) ?? x.value })), ...(later?.indexedDB ? { indexedDB: later.indexedDB } : {}) };
+    return { ...o, localStorage: o.localStorage.map(x => ({ name: x.name, value: latest.get(x.name) ?? x.value })), ...(o.indexedDB ? { indexedDB: renewedDatabases(o.indexedDB, later?.indexedDB) } : {}) };
   });
   return { ...session, uses: session.uses + 1, state: { cookies: now.cookies.filter(c => belongs(c, session.kept)), origins } };
 }
