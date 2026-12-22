@@ -344,6 +344,18 @@ test('checks and findings land on their workflow, and the tab becomes the report
   assert.deepEqual(errors, []);
 });
 
+test('an audit that ends while Results is open becomes the report once it is closed', async t => {
+  const dir = await project(), { url } = await live(t, dir); approved(dir, 'a');
+  const { page } = await watch(t, url);
+  await page.getByRole('button', { name: 'Results' }).click(); await page.locator('#dialog').getByText('Testing so far').waitFor();
+  for (const lens of ['ux', 'happy', 'edge', 'accessibility', 'device']) result(dir, `a--${lens}`);
+  finish(dir);
+  await page.locator('#dock').getByText('The audit is finished').waitFor({ state: 'attached' }); await sleep(1500);
+  assert.doesNotMatch(page.url(), /report/);
+  await page.getByRole('button', { name: 'Close' }).click();
+  await page.waitForURL(/\/report\?.*#findings$/);
+});
+
 test('the end of the audit offers the report to someone who is looking at something else', async t => {
   const dir = await project(), { url } = await live(t, dir); approved(dir, 'a');
   const { page } = await watch(t, url);

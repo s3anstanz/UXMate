@@ -27,6 +27,8 @@ function strayed(to) {
   const v = rest(here(), aim()), on = Math.hypot(v.x - to.x, v.y - to.y) * to.s < 40;
   if (on !== following) { following = on; renderDock(); }
 }
+/** Whether the board on screen was last drawn from an audit still running. The pulse can hear of the end well before that. */
+let running = false;
 /** The end of the audit: this tab becomes the report. Someone who is looking at something else gets a button instead. */
 async function turnToReport() {
   if (!following || at.mode !== 'home') return;
@@ -58,7 +60,7 @@ function followAgain() { following = true; WF.length ? goHome() : goMap(); }
 
 /** Puts new data on the board. Screens that were there keep their place and move from it. */
 async function take(data) {
-  const before = B.testing, old = B.shots ?? {}, had = { flows: WF.length, live: !!B.live, report: !!B.live?.report, pages: pages.length, mode: at.mode }, next = data.shots ?? {};
+  const before = B.testing, old = B.shots ?? {}, had = { flows: WF.length, live: !!B.live, pages: pages.length, mode: at.mode }, next = data.shots ?? {};
   // A new picture under an old name replaces it only once it has loaded.
   await Promise.all(Object.keys(next).filter(src => pics.has(src) && old[src] !== next[src]).map(async src => {
     const was = pics.get(src); pics.delete(src); const ready = loadPic(src), now = pics.get(src); pics.set(src, was); await ready; pics.set(src, now);
@@ -94,7 +96,7 @@ async function take(data) {
   // Words only make way for screens that move, so a board where nothing moved does not flicker.
   for (const is of islands) if (scenes.has(is.id) && !is.cards.some(c => c.move)) { is.show = scenes.get(is.id).show; is.until = 0; }
   await settled; tell();
-  if (B.live?.report && had.live && !had.report) turnToReport();
+  if (B.live && !B.live.report) running = true; else if (B.live && running) { running = false; turnToReport(); }
 }
 
 async function pulse() {
@@ -111,6 +113,7 @@ async function pulse() {
 }
 function follow() {
   if (!B.follow) return;
+  running = !!B.live && !B.live.report;
   setInterval(pulse, 1000);
   for (const type of ['wheel', 'pointerdown', 'keydown']) addEventListener(type, () => { lastInput = performance.now(); }, { capture: true, passive: true });
   document.addEventListener('visibilitychange', () => { if (!document.hidden) pulse(); });
