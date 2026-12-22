@@ -6,10 +6,6 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## Unreleased
 
-### Added
-
-- Update UXMate with `uxmate update`. It finds the right install and keeps the browser and iPhone tools you added.
-
 ### Fixed
 
 - Workflows can pick an option from a dropdown.
