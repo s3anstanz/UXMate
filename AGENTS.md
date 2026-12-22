@@ -10,6 +10,12 @@ Commits carry no attribution of any kind:
 - No `Co-Authored-By` or `Co-authored-by` trailers.
 - No session links, such as `Claude-Session:` lines or links to an agent session.
 - No "Generated with" footers.
+- No agent as the author. GitHub adds a `Co-authored-by` line to a squash
+  merge for every commit author, so set `git config user.name` and
+  `user.email` to the person you are working for before the first commit.
+  If you do not know them, ask.
+
+The "Commit rules" check fails a pull request that breaks these.
 
 Pull request descriptions carry no attribution either, with one exception.
 When an agent wrote the pull request, its description ends with this footer,
@@ -61,9 +67,12 @@ Rules:
    If you did not run tests, say so and why.
 6. Optional **Notes:** follow-ups, known limits, or breaking changes.
 7. Wrap body lines at 72 characters. Write in plain sentences, no emoji.
-8. One logical change per commit. Do not mix a refactor with a behavior change.
+8. One logical change per pull request. Do not mix a refactor with a behavior
+   change. Commits inside a pull request can be as small as you like, because
+   merging squashes them into one.
+9. Split a pull request that a reviewer could not read in one sitting.
 
-Pull requests are squash-merged, so the PR title becomes the final commit
+Squash is the only way to merge, so the PR title becomes the final commit
 subject. Write the PR title with the same subject-line rules.
 
 ## Pull request overviews

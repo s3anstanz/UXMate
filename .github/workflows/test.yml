@@ -12,18 +12,12 @@ concurrency:
   group: tests-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
-# main requires the job names below before a pull request can merge.
+# main requires the jobs named "Tests (...)" before a pull request can merge.
 # Renaming one means updating that list too.
 jobs:
-  test:
-    name: Tests (${{ matrix.os }}, Node ${{ matrix.node }})
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { os: ubuntu-latest, node: 22 } # the oldest version UXMate supports
-          - { os: macos-latest, node: 24 }
-    runs-on: ${{ matrix.os }}
+  linux:
+    name: Tests (ubuntu-latest, Node 22) # the oldest version UXMate supports
+    runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -31,17 +25,16 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: ${{ matrix.node }}
+          node-version: 22
 
       # Stops a pull request that adds a package with a known security hole.
       - name: Dependency review
-        if: matrix.os == 'ubuntu-latest' && github.event_name == 'pull_request'
+        if: github.event_name == 'pull_request'
         uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5.0.1
 
       # What a new user does: install the skill with the README's command, then open and explore an app with it.
       # Runs before npm ci and the browser install so it starts from a machine with nothing set up.
       - name: Fresh install
-        if: matrix.os == 'ubuntu-latest'
         run: bash test/fresh-install.sh
         env:
           DISABLE_TELEMETRY: 1
@@ -49,3 +42,35 @@ jobs:
       - run: npm ci
       - run: npx playwright install --with-deps chromium
       - run: npm test
+
+  # macOS runners are slow, so three of them share the tests.
+  mac-part:
+    name: macOS part (${{ matrix.part }})
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [board-phones, board-other, rest]
+    runs-on: macos-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - run: .github/scripts/run-tests.sh ${{ matrix.part }}
+
+  # Always runs, because GitHub counts a skipped job as a pass.
+  mac:
+    name: Tests (macos-latest, Node 24)
+    needs: mac-part
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - run: '[ "$RESULT" = success ]'
+        env:
+          RESULT: ${{ needs.mac-part.result }}
