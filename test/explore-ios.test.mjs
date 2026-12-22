@@ -367,3 +367,14 @@ test('a custom tab bar is followed once, not again from every screen', async () 
   assert.ok(restarts <= 3, `the app was restarted ${restarts} times`);
   assert.ok(result.skipped.some((s) => /Followed from another screen/.test(s.reason)));
 });
+
+test('a button that shares its words and place with one on another screen is not taken for a tab', async () => {
+  const at = (name, y) => ({ ...button(name, ''), frame: [10, y, 80, 40] });
+  const x = setup({ navigation: ['Alpha', 'Beta'].map((name) => ({ name })) });
+  let on = 'Home';
+  Object.assign(x.driver, { start: async () => { on = 'Home'; }, restart: async () => { on = 'Home'; }, explore: async (a) => { on = a.name === 'Alpha' ? 'Alpha' : `Beta of ${on}`; },
+    tree: async () => [title(on), ...(on === 'Home' ? [at('Alpha', 700), at('Beta', 800)] : on === 'Alpha' ? [at('Beta', 800)] : [])] });
+  const { pages } = await x.run(), page = (name) => pages.find((p) => p.title === name);
+  assert.deepEqual(page('Beta of Home').path.map((h) => h.action.name), ['Beta']);
+  assert.deepEqual(page('Beta of Alpha').path.map((h) => h.action.name), ['Alpha', 'Beta']);
+});

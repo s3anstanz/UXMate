@@ -439,3 +439,15 @@ test('a tap can name the start of a label', async () => {
   await iosDriver(api, config, { approveActions: true, patience }).act({ type: 'click', name: 'Fence check*' });
   assert.deepEqual(taps, ['/element/fence/click']);
 });
+
+test('a picture is never of another screen than the one that was checked', async () => {
+  let shots = 0;
+  const bar = (label) => ({ type: 'NavigationBar', label, rect: { x: 0, y: 40, width: 393, height: 50 }, isVisible: '1' });
+  const api = { ...losesEdits(), source: async () => ({ type: 'Application', rect: { x: 0, y: 0, width: 393, height: 852 }, children: [bar(shots ? 'Other' : 'Home')] }),
+    call: async (path) => path === '/screenshot' ? (shots++, PNG.toString('base64')) : [] };
+  const driver = iosDriver(api, config, { patience });
+  await driver.start();
+  const file = join(tempDir(), 'shot.png');
+  await assert.rejects(driver.screenshot(file), /changed during capture/);
+  assert.equal(existsSync(file), false);
+});

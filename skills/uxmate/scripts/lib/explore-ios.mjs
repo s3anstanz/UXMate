@@ -89,6 +89,13 @@ function offers(tree, navigation, skip) {
   return actions;
 }
 
+/** Whether a control sits in a row of three or more like it at the bottom of the screen, outside anything that scrolls. */
+function inTabBar(c, tree) {
+  if (!c.frame || c.containers.some((k) => ['ScrollView', 'Table', 'CollectionView', 'Cell'].includes(k))) return false;
+  const bottom = Math.max(...tree.map((x) => (x.frame ? x.frame[1] + x.frame[3] : 0)));
+  const row = tree.filter((x) => x.role === c.role && x.frame?.[1] === c.frame[1] && x.frame[3] === c.frame[3]);
+  return row.length > 2 && c.frame[1] > bottom - 150;
+}
 /** What a person typed is not needed to tell screens apart, so it is not saved. */
 const unfilled = (tree) => tree.map(({ value, ...c }) => c); // eslint-disable-line no-unused-vars
 class Limit extends Error {}
@@ -203,7 +210,7 @@ export async function exploreIos(
     if (!stays || !current) return false;
     const { tree } = await observe();
     const found = findAll(tree, action);
-    return found.length === 1 && !skipReason(found[0], navigation) && !tree.some((c) => c.role === 'dialog');
+    return found.length === 1 && (found[0].role === 'tab' || inTabBar(found[0], tree)) && !skipReason(found[0], navigation) && !tree.some((c) => c.role === 'dialog');
   }
   function enqueue(view, page, path) {
     const local = [];
@@ -216,10 +223,10 @@ export async function exploreIos(
       ]);
       if (offered.has(key)) continue;
       offered.add(key);
-      // Many apps draw their own tab bar out of plain buttons. A control that stays put on every screen is followed once.
+      // Many apps draw their own tab bar out of plain buttons. It leads to the same places from every screen, so each is followed once.
       const c = !scroll && action.role !== 'tab' && findAll(view.tree, action)[0];
       let stays = action.role === 'tab';
-      if (c?.frame && !c.containers.some((k) => ['ScrollView', 'Table', 'CollectionView', 'Cell'].includes(k))) {
+      if (c && inTabBar(c, view.tree)) {
         const fixed = JSON.stringify([c.role, c.name, c.accessibilityIdentifier, c.frame]);
         if (offered.has(fixed)) {
           skip(page.url, 'Followed from another screen', c);
@@ -249,7 +256,7 @@ export async function exploreIos(
   }
   async function capture(view, path) {
     const screenshot = folder + '/' + String(pages.length + 1).padStart(3, '0') + '.png';
-    const captured = await driver.screenshot(join(stateDir(dir), screenshot));
+    const captured = await driver.screenshot(join(stateDir(dir), screenshot), { settling: true });
     // The picture may show details that came in after the first look.
     const after = await observe();
     if (after.viewport !== view.viewport) {
