@@ -176,6 +176,8 @@ dialog.sheet { margin: 12px 12px 12px auto; height: calc(100dvh - 24px); max-hei
 
 /* the race */
 #stage.racing #labels, #stage.racing .hand, #stage.racing #canvas { visibility: hidden; }
+/* The list is layered above the whole stage, so it would cover the left lane. */
+#stage.racing ~ #review-rail { display: none; }
 #race:empty { display: none; } #race { position: absolute; inset: var(--top) 0 var(--dock); z-index: 4; cursor: default; user-select: text; -webkit-user-select: text; background: var(--sky) var(--sea); }
 .race { height: 100%; display: grid; grid-template-rows: minmax(0, 1fr) auto; padding: 4px 14px 0; max-width: 1760px; margin: 0 auto; }
 .lanes { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; min-height: 0; }

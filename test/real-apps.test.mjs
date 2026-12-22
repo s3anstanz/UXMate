@@ -98,3 +98,16 @@ test('init leaves .gitignore alone when git already ignores .uxmate', () => {
   assert.deepEqual(initProject(dir, { baseUrl: url }), { gitignore: false });
   assert.equal(git('status', '--short'), '');
 });
+
+test('the workflow list does not cover the race', async t => {
+  const review = await startReview(projectWith([flow('w', { proposal })])), browser = await launchBrowser(process.cwd());
+  t.after(async () => { await browser.close(); await review.close(); });
+  for (const width of [1160, 1440, 1920]) {
+    const page = await browser.newPage({ viewport: { width, height: 900 }, reducedMotion: 'reduce' });
+    await page.goto(review.url); await page.locator('html[data-ready]').waitFor();
+    await page.locator('#labels .place').first().click(); await page.locator('#review-rail').waitFor(); await page.keyboard.press('r'); await page.locator('.race').waitFor();
+    const hidden = await page.evaluate(() => { const lane = document.querySelector('.lane').getBoundingClientRect(), rail = document.querySelector('#review-rail').getBoundingClientRect(); return Math.max(0, Math.round(rail.right - lane.left)); });
+    assert.equal(hidden, 0, `${hidden} px of the left lane is covered at ${width} wide`);
+    await page.keyboard.press('Escape'); await page.close();
+  }
+});
