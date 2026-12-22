@@ -173,7 +173,7 @@ export function readState(dir, name) {
   if (!existsSync(file)) throw new Error(`${name}.json does not exist yet in .uxmate/`);
   let data;
   try { data = JSON.parse(readFileSync(file, 'utf8')); }
-  catch (e) { throw new Error(`${name}.json is not valid JSON: ${e.message}`); }
+  catch (e) { throw new Error(`${name}.json is not valid JSON: ${e.message}`, { cause: e }); }
   const problems = validate(name, data);
   if (problems.length) throw new Error(`${name}.json has problems:\n- ${problems.join('\n- ')}`);
   return data;

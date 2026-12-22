@@ -198,7 +198,7 @@ function askFor(w) {
     h('div', { class: 'opts' }, w.proposal ? [opt('accept', 'Use it', 'U'), opt('retry', 'Try another', 'T'), opt('keep_current', 'Keep current', 'K')] : [opt('retry', 'Ask for a better flow', 'T'), opt('keep_current', 'Keep it and test it', 'K')]));
 }
 const also = w => w.proposal && D[w.id]?.proposal !== 'keep_current' && D[w.id]?.verdict === 'bad_ux' ? h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: D[w.id].testCurrent, onchange: e => { D[w.id].testCurrent = e.target.checked; save(); clearTimeout(later); renderDock(); } }), 'Also test the current one') : null;
-function progress(home) {
+function progress() {
   const left = WF.filter(w => !judged(D[w.id]));
   return h('div', { class: 'side' },
     at.problem ? h('p', { class: 'problem', role: 'alert' }, at.problem) :
@@ -265,7 +265,7 @@ function renderDock() {
       h('div', {}, h('p', { style: 'font-size:14px;margin-bottom:8px' }, 'Trace a workflow'), WF.length > 5 ? h('select', { 'aria-label': 'Trace a workflow', onchange: e => { at.lit = e.target.value || null; wake(); } }, h('option', { value: '' }, 'None'), WF.map(x => h('option', { value: x.id, selected: at.lit === x.id }, x.title)))
         : h('div', { class: 'opts' }, WF.map(x => h('button', { class: 'opt', 'aria-pressed': String(at.lit === x.id), onclick: () => { at.lit = at.lit === x.id ? null : x.id; renderDock(); wake(); } }, x.title)))), progress()];
   } else {
-    const t = todo(null) ?? (WF.length ? null : undefined), n = WF.reduce((a, x) => a + troubles(x), 0), wait = !t && openCall();
+    const t = todo(null) ?? (WF.length ? null : undefined), n = WF.reduce((a, x) => a + troubles(x), 0);
     const big = t === undefined ? h('button', { class: 'btn go big', onclick: openAdd }, 'Add a workflow', key('↵')) : t ? h('button', { class: 'btn go big', onclick: () => visit(t.id) }, `Review ${WF.some(x => judged(D[x.id])) ? 'next' : 'first'}: ${t.title}`, key('↵')) : h('button', { class: 'btn go big', onclick: () => reviewScope() }, 'Review test scope', key('↵'));
     kids = [h('div', {}, h('h1', {}, B.project), h('p', { class: 'goal' }, `How people use ${B.project}${device === 'phone' ? ' on a phone' : ''}: ${plural(WF.length, 'workflow')}, ${plural(n, 'rough spot')}.`), t === undefined ? null : h('button', { class: 'walk add', onclick: openAdd }, 'Add a workflow', key('A'))),
       h('div', {}, big), progress(true)];
@@ -326,7 +326,10 @@ function openList() {
   if (was) [...dialog.querySelector(`[data-wf="${CSS.escape(was[0])}"]`).querySelectorAll('button,input')][was[1]]?.focus({ preventScroll: true });
 }
 const _judge = judge, _choose = choose;
+// Wraps the two answers so the list of workflows, when it is open, shows them at once.
+// eslint-disable-next-line no-func-assign
 judge = function (v, id) { _judge(v, id); if (dialog.open) openList(); };
+// eslint-disable-next-line no-func-assign
 choose = function (p, id) { _choose(p, id); if (dialog.open) openList(); };
 function built(w) {
   const i = improvement(w.id); if (!i) return null;

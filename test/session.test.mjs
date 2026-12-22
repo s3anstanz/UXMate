@@ -219,7 +219,7 @@ test('choosing to continue signed out lets the audit go on', async t => {
   await fetch(at('skip'), { method: 'POST' });
   assert.equal(await state(), 'skipped');
 
-  await t.test('until the agent asks again, which brings the card back and waits', async t => {
+  await t.test('until the agent asks again, which brings the card back and waits', async () => {
     const asked = run(dir, 'login');
     await until(async () => await state() === 'needed');
     await sleep(1500);

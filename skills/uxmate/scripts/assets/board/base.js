@@ -12,7 +12,6 @@ const still = matchMedia('(prefers-reduced-motion: reduce)');
 const plural = (n, one, many = one + 's') => `${n} ${n === 1 ? one : many}`;
 const lerp = (a, b, t) => a + (b - a) * t, clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const dot = s => /[.!?…]$/.test(s.trim()) ? s.trim() : `${s.trim()}.`;
-const centre = b => b && (b.length > 2 ? [b[0] + b[2] / 2, b[1] + b[3] / 2] : b);
 
 // Everything from the audited app goes in as text, never as HTML.
 function h(tag, props = {}, ...kids) {

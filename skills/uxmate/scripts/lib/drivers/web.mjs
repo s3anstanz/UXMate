@@ -218,10 +218,10 @@ export async function openWeb(dir, config, { phone = false, signedOut = false, v
       if (refused.length > before) {
         if (isOffLimits(refused.at(-1), config)) throw offLimits(refused.at(-1));
         if (session) throw await wall(target);
-        throw new Error(`${refused.at(-1)} is not an allowed host. If it is the app's sign-in page, run "uxmate login" and ask the person to sign in`);
+        throw new Error(`${refused.at(-1)} is not an allowed host. If it is the app's sign-in page, run "uxmate login" and ask the person to sign in`, { cause: e });
       }
-      if (/ERR_CONNECTION|ERR_NAME|ERR_ADDRESS/.test(e.message)) throw new Error(`Could not reach ${target}. Is the app running?`);
-      throw new Error(`${target} did not load: ${e.message.split('\n')[0]}`);
+      if (/ERR_CONNECTION|ERR_NAME|ERR_ADDRESS/.test(e.message)) throw new Error(`Could not reach ${target}. Is the app running?`, { cause: e });
+      throw new Error(`${target} did not load: ${e.message.split('\n')[0]}`, { cause: e });
     }
     await settle();
     // A page can move itself to another address without loading it, so ask the page where it ended up.
