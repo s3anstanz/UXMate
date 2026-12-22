@@ -25,7 +25,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - Exploring an iPhone app scrolls a list that has a sideways row of filters or cards above or inside it.
 - Restarting the live page no longer ends the sign-in.
 - A detail that loads late no longer stops the exploration of an iPhone app.
-- Exploring an iPhone app follows a custom tab bar once, not again from every screen, and lists what it skipped by reason.
+- Exploring an iPhone app follows a custom tab bar once, switches tabs without starting the app again, and lists what it skipped by reason.
 - Workflows can pick an option from a dropdown.
 - Two testers who find the same problem no longer replace each other's finding, and the report lists a check whose finding is missing.
 - The board no longer shows "Improvement not checked yet" in the same run you accepted the improvement.

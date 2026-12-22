@@ -355,11 +355,12 @@ test('details that load late are not taken for another screen', async () => {
 test('a custom tab bar is followed once, not again from every screen', async () => {
   const at = (name, y, containers = []) => ({ ...button(name, ''), containers, frame: [10, y, 80, 40] }), bar = [at('Work', 800), at('Map', 800), at('Me', 800)];
   const x = setup({ navigation: ['Work', 'Map', 'Me', 'Open'].map((name) => ({ name })) });
-  let on = 'Work'; const tapped = [];
-  Object.assign(x.driver, { start: async () => { on = 'Work'; }, restart: async () => { on = 'Work'; }, explore: async (a) => { tapped.push(a.name); on = a.name === 'Open' ? `${on} detail` : a.name; },
+  let on = 'Work', restarts = 0; const tapped = [];
+  Object.assign(x.driver, { start: async () => { on = 'Work'; }, restart: async () => { on = 'Work'; restarts++; }, explore: async (a) => { tapped.push(a.name); on = a.name === 'Open' ? `${on} detail` : a.name; },
     tree: async () => [title(on), ...(/detail/.test(on) ? [] : [at('Open', 200, ['ScrollView'])]), ...bar] });
   const result = await x.run();
   assert.deepEqual(result.pages.map((p) => p.title).sort(), ['Map', 'Map detail', 'Me', 'Me detail', 'Work', 'Work detail']);
   assert.ok(result.actions < 20, `${result.actions} actions`);
+  assert.ok(restarts <= 3, `the app was restarted ${restarts} times`);
   assert.ok(result.skipped.some((s) => /Followed from another screen/.test(s.reason)));
 });

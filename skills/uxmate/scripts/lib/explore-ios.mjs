@@ -196,6 +196,13 @@ export async function exploreIos(
         throw Error('Replay reached a different destination');
     }
   }
+  /** Whether a control that stays on every screen can be used from here, without starting the app again. */
+  async function inReach({ action, stays }) {
+    if (!stays || !current) return false;
+    const { tree } = await observe();
+    const found = tree.filter((c) => matches(c, action));
+    return found.length === 1 && !skipReason(found[0], navigation) && !tree.some((c) => c.role === 'dialog');
+  }
   function enqueue(view, page, path) {
     const local = [];
     for (const action of offers(view.tree, navigation, (reason, c) => skip(page.url, reason, c))) {
@@ -209,6 +216,7 @@ export async function exploreIos(
       offered.add(key);
       // Many apps draw their own tab bar out of plain buttons. A control that stays put on every screen is followed once.
       const c = !scroll && action.role !== 'tab' && view.tree.find((x) => matches(x, action));
+      let stays = action.role === 'tab';
       if (c?.frame && !c.containers.some((k) => ['ScrollView', 'Table', 'CollectionView', 'Cell'].includes(k))) {
         const fixed = JSON.stringify([c.role, c.name, c.accessibilityIdentifier, c.frame]);
         if (offered.has(fixed)) {
@@ -216,6 +224,7 @@ export async function exploreIos(
           continue;
         }
         offered.add(fixed);
+        stays = true;
       }
       if (
         action.role === 'tab' &&
@@ -228,7 +237,7 @@ export async function exploreIos(
         skip(page.url, 'Depth limit', action);
         continue;
       }
-      const job = { parent: { page, path, viewport: view.viewport }, action };
+      const job = { parent: { page, path, viewport: view.viewport }, action, stays };
       // Use the current viewport while it is still verified. Defer alternative
       // branches to a fresh launch and guarded replay.
       if (path.length && (scroll || path.at(-1).action.type === 'swipe')) local.push(job);
@@ -291,10 +300,11 @@ export async function exploreIos(
     while (queue.length) {
       check();
       if (pages.length >= config.maxPages) throw new Limit('maxPages');
-      const { parent, action } = queue.shift();
+      const job = queue.shift(),
+        { parent, action } = job;
       const from = parent.page;
       try {
-        await restore(parent);
+        if (!(await inReach(job))) await restore(parent);
         const view = await advance(action);
         const hop = { action, url: view.url, viewport: view.viewport, title: view.title };
         const path = [...parent.path, hop];
