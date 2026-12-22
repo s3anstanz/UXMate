@@ -10,6 +10,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 - Update UXMate with `uxmate update`. It finds the right install and keeps the browser and iPhone tools you added.
 
+### Fixed
+
+- Workflows can pick an option from a dropdown.
+- Two testers who find the same problem no longer replace each other's finding, and the report lists a check whose finding is missing.
+- The board no longer shows "Improvement not checked yet" in the same run you accepted the improvement.
+
 ## 0.1.0 (2026-12-22)
 
 The first numbered release of UXMate, a UX audit and QA skill for coding agents.
