@@ -1,0 +1,71 @@
+// Things real apps do that the sample app does not: dialogs over pages with the same controls,
+// styled checkboxes, drawers that slide in, and links to other sites that hold a key.
+import { test, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { createServer } from 'node:http';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { crawl } from '../skills/uxmate/scripts/lib/crawl.mjs';
+import { launchBrowser, openWeb } from '../skills/uxmate/scripts/lib/drivers/web.mjs';
+import { startReview } from '../skills/uxmate/scripts/lib/review.mjs';
+import { initProject, readState } from '../skills/uxmate/scripts/lib/state.mjs';
+import { walkSteps } from '../skills/uxmate/scripts/lib/walk.mjs';
+import { flow, projectWith, proposal, tempProject } from './helpers.mjs';
+
+const CSS = `<style>.over{position:fixed;inset:0;background:#0006}.panel{position:fixed;right:0;top:0;width:420px;height:100%;background:#fff;padding:20px;box-sizing:border-box}
+label.card{position:relative;display:block;width:300px;padding:14px}label.card input{position:absolute;right:14px;top:16px}label.card span{position:absolute;inset:0;z-index:1}</style>`;
+const PAGES = {
+  '/': '<h1>Home</h1><a href="https://pay.example.com/invoice/123?s=SECRET">Invoice</a>',
+  '/dialog': `<h1>People</h1><label>Patient <input id=behind></label><button onclick="d.hidden=false">Create patient</button><p id=msg></p>
+    <div id=d hidden><div class=over></div><div class=panel role=dialog aria-label="New patient"><h2>New patient</h2><label>Patient * <input id=front></label>
+    <button onclick="d.hidden=true;msg.textContent='Patient created'">Create patient</button></div></div>`,
+  '/checkbox': `<h1>Roles</h1><label class=card><input type=checkbox onchange="msg.textContent=this.checked?'Clinician on':'off'"><b>Clinician</b><span></span></label><p id=msg></p>`,
+  '/slide': `<h1>List</h1><button onclick="open_()">Open</button><div id=d hidden class=panel role=dialog><h2>Drawer</h2></div>
+    <script>function open_(){d.hidden=false;const a=performance.now();(function f(n){const u=Math.min(1,(n-a)/600);d.style.transform='translateX('+420*(1-u)+'px)';u<1&&requestAnimationFrame(f)})(a)}</script>`,
+};
+let server, url;
+before(async () => {
+  server = createServer((q, r) => {
+    r.setHeader('content-type', 'text/html'); r.end(CSS + (PAGES[new URL(q.url, 'http://x').pathname] ?? ''));
+  });
+  await new Promise(done => server.listen(0, '127.0.0.1', done));
+  url = `http://127.0.0.1:${server.address().port}`;
+});
+after(() => { server.closeAllConnections(); server.close(); });
+
+const go = to => ({ type: 'goto', url: to }), click = (name, role = 'button') => ({ type: 'click', role, name });
+const steps = (...list) => list.map(([id, action, more], i) => ({ id, label: id, action, friction: [], next: list[i + 1] ? [{ to: list[i + 1][0], label: 'go' }] : [], ...more }));
+async function walked(list, extra) {
+  const dir = tempProject(url, { phone: false, ...extra });
+  return walkSteps(dir, readState(dir, 'config'), steps(...list), 'shots/w');
+}
+
+test('with a dialog open, a click lands in the dialog and not on the same button behind it', async () => {
+  const r = await walked([['list', go('/dialog')], ['form', click('Create patient')], ['save', click('Create patient'), { expect: { name: 'Patient created' } }]]);
+  assert.deepEqual(r.map(x => x.ok), [true, true, true], r[2].error);
+  assert.equal(r[2].checked[0].passed, true);
+});
+
+test('with a dialog open, typing fills the dialog even when the page behind has the closer name', async () => {
+  const dir = tempProject(url, { phone: false }), driver = await openWeb(dir, readState(dir, 'config'));
+  try {
+    await driver.goto('/dialog'); await driver.act(click('Create patient'));
+    await driver.act({ type: 'fill', role: 'textbox', name: 'Patient', value: 'Ada' });
+    assert.deepEqual(await driver.page.evaluate(() => [front.value, behind.value]), ['Ada', '']);
+  } finally { await driver.close(); }
+});
+
+test('a control covered by a dialog does not count as showing, and pins land on the one in front', async () => {
+  const at = { role: 'button', name: 'Create patient' };
+  const r = await walked([['list', go('/dialog')], ['form', click('Create patient'), { expect: { role: 'textbox', name: 'Patient' }, friction: [{ problem: 'x', at }] }]]);
+  assert.equal(r[1].checked[0].passed, false, 'the field named exactly "Patient" is behind the dialog');
+  assert.ok(r[1].boxes[0][0] > .6, `pin at ${r[1].boxes[0]}`);
+});
+
+test('a styled checkbox under its own label can be ticked', async () => {
+  const r = await walked([['roles', go('/checkbox')], ['tick', click('Clinician', 'checkbox'), { expect: { name: 'Clinician on' } }]]);
+  assert.equal(r[1].ok, true, r[1].error);
+  assert.equal(r[1].checked[0].passed, true);
+});

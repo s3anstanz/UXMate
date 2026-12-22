@@ -24,7 +24,7 @@ export function pathsThrough(steps) {
 
 /** Where something is, from 0 to 1. On a phone, the visible part of something that runs off the edge counts. */
 async function boxOf(driver, tree, at, { width, height }, phone) {
-  const frame = driver.settle ? await driver.where(at) : tree.find(c => c.name === at.name && (!at.role || c.role === at.role))?.frame ?? await driver.where?.(at);
+  const frame = driver.settle ? await driver.where(at) : (tree.find(c => !c.covered && c.name === at.name && (!at.role || c.role === at.role)) ?? tree.find(c => c.name === at.name && (!at.role || c.role === at.role)))?.frame ?? await driver.where?.(at);
   if (!frame) return undefined;
   let [x, y, w, h] = frame;
   if (phone) {
