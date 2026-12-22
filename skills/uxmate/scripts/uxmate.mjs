@@ -24,7 +24,7 @@ const HELP = `UXMate ${VERSION}
   uxmate init --url <address>            Set up .uxmate/ in this project (adds it to .gitignore)
        [--sign-in <address>]             Where the person signs in, if the app needs it
   uxmate init --ios --app <path> --bundle <id>  Set up a simulator build of an iPhone app
-       [--device <model>]                Such as "iPhone 16". Otherwise the newest this Mac can simulate
+       [--device <model>]                Such as "iPhone 16". Otherwise the newest without Pro, Plus or Air
   uxmate confirm-backend                 Confirm the current build uses test data
   uxmate walk <id> --approve-actions     Run reviewed iOS actions on a disposable simulator
   uxmate doctor                          Check that a browser can start

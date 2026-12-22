@@ -1,6 +1,6 @@
 // Run the public CLI against only the offline Tidy sample, in a fresh test project.
 import { execFileSync } from 'node:child_process';
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync, statSync } from 'node:fs';
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { join } from 'node:path';
@@ -115,4 +115,5 @@ const before = readFileSync(file('workflows'), 'utf8');
 writeFileSync(join(copy, '.uxmate/workflows.json'), JSON.stringify({ workflows: [{ ...approved, id: 'try', steps: [{ ...steps[0], next: [] }] }] }));
 execFileSync(process.execPath, [join(root, '../skills/uxmate/scripts/uxmate.mjs'), 'walk', 'try', '--approve-actions', '--dir', copy], { stdio: 'inherit' });
 assert.equal(readFileSync(file('workflows'), 'utf8'), before);
+rmSync(copy, { recursive: true });
 console.log('Verified that a tester can walk extra steps in a copy');

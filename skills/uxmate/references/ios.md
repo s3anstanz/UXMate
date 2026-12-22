@@ -11,7 +11,7 @@ UXMate explores read-only paths and records reviewed workflows on a simulator. P
    > 1. **Build:** the Tidy scheme, built for the simulator in Debug. Or give me the path of a simulator build.
    > 2. **Data:** that build talks to your staging server, not to live data.
    > 3. **Sign-in:** none needed.
-   > 4. **iPhone:** the newest one this Mac can simulate. Or name a model.
+   > 4. **iPhone:** iPhone 17, the one `uxmate setup-ios` named. Or name a model.
    > 5. **Focus:** the whole app. Or name an area, such as settings.
    > 6. **Limits:** while exploring I only tap controls that open screens. Before recording I show you every action first. Is anything off limits?
 
@@ -24,7 +24,7 @@ UXMate explores read-only paths and records reviewed workflows on a simulator. P
    xcodebuild -scheme Tidy -sdk iphonesimulator -configuration Debug -derivedDataPath build build
    ```
 
-4. Set up the audit from the app project. Leave out `--device` for the newest iPhone.
+4. Set up the audit from the app project. Leave out `--device` for the iPhone that `uxmate setup-ios` named.
 
    ```sh
    uxmate init --ios --app build/Build/Products/Debug-iphonesimulator/Tidy.app --bundle org.uxmate.sample.tidy --device "iPhone 16"
@@ -36,7 +36,7 @@ UXMate explores read-only paths and records reviewed workflows on a simulator. P
 
 If the app needs signing in, configure `login` steps with a test account (see `schemas.md`). The credentials must already be set as environment variables on this Mac. If they are not, audit what works without them, and say in the report what sign-in kept you from. Never ask for a password in chat.
 
-The pinned Appium is installed in the skill's `ios-tools` folder. To use another trusted copy, set `UXMATE_IOS_TOOLS` to its absolute path. The combination that has been tested is Xcode 27.3, iOS 27.3, iPhone 16 and Node 24.19.0.
+The pinned Appium is installed in the skill's `ios-tools` folder. To use another trusted copy, set `UXMATE_IOS_TOOLS` to its absolute path. The combination that has been tested is Xcode 27.3, iOS 27.3, iPhone 16 or 17, and Node 24.19.0.
 
 ## What changes in each stage
 
