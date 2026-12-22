@@ -5,17 +5,16 @@ others) and to people too. Follow them for every commit and pull request.
 
 ## Attribution
 
-Commits carry no attribution of any kind:
+Commit messages carry no attribution of any kind:
 
 - No `Co-Authored-By` or `Co-authored-by` trailers.
 - No session links, such as `Claude-Session:` lines or links to an agent session.
 - No "Generated with" footers.
-- No agent as the author. GitHub adds a `Co-authored-by` line to a squash
-  merge for every commit author, so set `git config user.name` and
-  `user.email` to the person you are working for before the first commit.
-  If you do not know them, ask.
 
 The "Commit rules" check fails a pull request that breaks these.
+
+These rules cover the message only. A person or an agent may be a commit's
+author or committer.
 
 Pull request descriptions carry no attribution either, with one exception.
 When an agent wrote the pull request, its description ends with this footer,
