@@ -18,6 +18,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 - `uxmate init --ios` works on Macs that cannot simulate an iPhone 16.
 - A fix request for an iPhone app now gives commands that work there.
+- Workflows can pick an option from a dropdown.
+- Two testers who find the same problem no longer replace each other's finding, and the report lists a check whose finding is missing.
+- The board no longer shows "Improvement not checked yet" in the same run you accepted the improvement.
 
 ## 0.1.0 (2026-12-22)
 

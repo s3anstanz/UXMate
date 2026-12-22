@@ -2,7 +2,7 @@ import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { startReview, submit, workflowHash, buildMap, fixRequest } from '../skills/uxmate/scripts/lib/review.mjs';
+import { boardData, startReview, submit, workflowHash, buildMap, fixRequest } from '../skills/uxmate/scripts/lib/review.mjs';
 import { launchBrowser } from '../skills/uxmate/scripts/lib/drivers/web.mjs';
 import { readState, writeState } from '../skills/uxmate/scripts/lib/state.mjs';
 import { flow, step, proposal, projectWith } from './helpers.mjs';
@@ -261,6 +261,14 @@ test('accepted improvements become a buildable backlog', () => {
   submit(dir, { action: 'approve', decisions: { a: { ...bad, proposal: 'accept' } } });
   const md = readFileSync(join(dir, '.uxmate', 'ux-backlog.md'), 'utf8');
   for (const s of ['Flow a', 'Too long', 'Step one', 'Step short', 'One page is enough', 'Longer form']) assert.ok(md.includes(s), s);
+});
+
+test('an accepted improvement shows on the board from the next run, when it can first be checked', () => {
+  const dir = projectWith([flow('a', { proposal })]);
+  submit(dir, { action: 'approve', decisions: { a: { ...bad, proposal: 'accept' } } });
+  assert.deepEqual(boardData(dir).improvements, []);
+  writeState(dir, 'memory', { ...readState(dir, 'memory'), run: 2 });
+  assert.deepEqual(boardData(dir).improvements.map(i => [i.workflowId, i.status]), [['a', 'accepted']]);
 });
 
 test('removing a step joins up the steps around it', () => {
