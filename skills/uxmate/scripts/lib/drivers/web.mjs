@@ -303,11 +303,15 @@ export async function openWeb(dir, config, { phone = false, signedOut = false, v
    * workspace switcher is named, the same control on this page must not name another workspace.
    */
   let moved = false, sawSignIn = false;
-  /** What a control says, and where it sits in the page. */
+  /**
+   * What a control says and where it sits. It is "known" by an id of its own, or by its styling in the header or a
+   * sidebar. Without either, another button could be in the same place on another page.
+   */
   const PLACE = el => {
     const path = [];
     for (let e = el; e.parentElement; e = e.parentElement) path.unshift(`${e.localName}:nth-child(${[...e.parentElement.children].indexOf(e) + 1})`);
-    return { path: `:root > ${path.join(' > ')}`, id: el.id, looks: el.className, says: el.getAttribute('aria-label') ?? el.textContent };
+    const own = el.id || el.dataset.testid;
+    return { known: Boolean(own || el.className && el.closest('header, nav, aside, [role=banner], [role=navigation], [role=complementary]')), path: `:root > ${path.join(' > ')}`, id: own, looks: el.className, says: el.getAttribute('aria-label') ?? el.textContent };
   };
   const inPlace = async () => {
     const { role, name } = config.mustShow;
@@ -319,7 +323,7 @@ export async function openWeb(dir, config, { phone = false, signedOut = false, v
     const renamed = async there => {
       if (!CONTROLS.includes(role)) return false;
       const was = await there.evaluate(PLACE).catch(() => null);
-      if (!was?.says.includes(name)) return false;
+      if (!was?.known || !was.says.includes(name)) return false;
       for (const end = Date.now() + 2000; ; await page.waitForTimeout(100)) {
         const twin = page.locator(was.path), now = await twin.count() === 1 && await twin.evaluate(PLACE).catch(() => null);
         if (!now || now.id !== was.id || now.looks !== was.looks || !now.says.trim() || now.says.includes(name)) return false;

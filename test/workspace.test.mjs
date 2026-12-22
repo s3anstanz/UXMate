@@ -33,6 +33,8 @@ before(async () => {
     if (pathname === '/in') { r.writeHead(303, { location: '/', 'set-cookie': 'in=1; Path=/' }); return r.end(); }
     if (pathname === '/private' && !/in=1/.test(cookie)) { r.writeHead(302, { location: '/login' }); return r.end(); }
     if (searchParams.has('team')) r.setHeader('set-cookie', `team=${team}; Path=/`);
+    if (pathname === '/bare') return r.end('<button>North shop</button><a href="/bare/new">Add</a>');
+    if (pathname === '/bare/new') return r.end('<button>New</button>');
     // Like many apps: some pages leave the workspace out, and phones hide it.
     r.end(`<!doctype html><meta name=viewport content="width=device-width"><title>Shop</title><style>@media (max-width: 600px) { #team { display: none } }</style>${pathname === '/plain' ? '' : `<button id=team>${team} shop</button>`}${BODY[pathname] ?? '<h1>Page</h1>'}`);
   });
@@ -72,6 +74,11 @@ test('a walk stops when a step moves it, and removes nothing there', async () =>
 test('a workspace that is part of the address is noticed, even though the first page still shows the right one', async () => {
   const [dir, config] = project();
   await assert.rejects(crawl(dir, { ...config, offLimits: ['?team='] }, { seeds: ['/South/people'] }), /no longer shows after .*\/South\/people/);
+});
+
+test('another button in the place of the workspace is not taken for a renamed one', async () => {
+  const [dir, config] = project({ baseUrl: `${url}/bare` });
+  assert.deepEqual(paths(await crawl(dir, config)), ['/bare', '/bare/new']);
 });
 
 test('a workflow about signing in is checked once it is in', async () => {
