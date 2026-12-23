@@ -73,3 +73,10 @@ test('a fix is about the same words on its own step, or on any step once its own
   const gray = { stepId: 'one', problem: 'Gray text' }, other = { stepId: 'two', problem: 'Gray text' };
   assert.deepEqual([isAbout(gray, gray, w), isAbout(gray, other, w), isAbout(gray, other, { steps: [w.steps[1]] })], [true, false, true]);
 });
+
+test('ideas from testing, and problems the agent could not fix, start as skipped, and ideas are not counted as skipped problems', () => {
+  const idea = { stepId: 'found-x', problem: 'Faint outline', idea: true }, problems = [extra, idea], names = given => { const s = standing(w, { problems, ...given }); return [s.fixes, s.skipped]; };
+  assert.deepEqual(names({}), [[extra], []]); assert.deepEqual(names({ pick: p => p.idea || undefined }), [[extra, idea], []]);
+  assert.deepEqual(names({ item: sent('done', { back: true, left: ['Extra screen'] }) }), [[], [extra]]);
+  assert.deepEqual(names({ item: sent('working', { fixes: [{ stepId: 'found-x', problem: 'Faint outline' }] }) }), [[idea], [extra]], 'the agent has it as it was sent');
+});

@@ -60,6 +60,7 @@ function flowIsland(w) {
     if (e.main || lanes.some((l, i) => i && l.from === e.from && l.items[0]?.id === e.to)) continue;
     is.cards.find(c => c.step.id === e.from)?.ors.push(`Or ${e.label || 'goes'}, ${order.indexOf(e.to) <= order.indexOf(e.from) ? 'back' : 'on'} to step ${number.get(e.to)}`);
   }
+  const found = foundNow(w); if (found.length) is.groups.push({ kind: 'found', cards: found.map(s => add(s, 'found', '')) });
   if (w.proposal) { let n = 0; is.groups.push({ kind: 'prop', cards: Layout.lanesOf(w.proposal.steps).lanes.flatMap(l => l.items).map(s => add(s, 'prop', `${++n}`)) }); }
   is.main = lanes[0]?.items.length ?? 0; is.sides = lanes.length - 1; is.propMain = is.cards.filter(c => c.kind === 'prop').length;
   return is;
@@ -148,7 +149,7 @@ function arrange(is) {
       const f = fs[i]; c.live = true;
       if (g.flat) Object.assign(c, { w: cell.w, h: 0 });
       c.rx = x0 + f.x / s + (cell.w - c.w) / 2; c.ry = y0 + (f.y + f.h) / s - c.h;
-      if (is.w && i && fs[i - 1].row === f.row) is.at.arrows.push([g.cards[i - 1], c]);
+      if (is.w && i && g.kind !== 'found' && fs[i - 1].row === f.row) is.at.arrows.push([g.cards[i - 1], c]);
     });
     if (g.kind !== 'side') return;
     const top = p.heads.find(hd => hd.g === gi), l = Math.min(...fs.map(f => f.x)), r = Math.max(...fs.map(f => f.x)) + p.k, b = Math.max(...fs.map(f => f.y + f.h + f.foot));
@@ -266,10 +267,10 @@ function addTray(is, add) {
   is.pic = h('span', { class: 'pic', 'aria-hidden': 'true' }); const el = is.place = h('button', { class: 'place', onclick: () => visit(is.id) }, is.pic, is.head);
   is.fill = () => {
     const i = improvement(is.id), n = troubles(w), stage = B.live ? 'check' : stageOf(w), out = stage === 'out', done = stage === 'ready' || stage === 'done', fixes = stage === 'ready' && !B.over ? chosen(w).length : 0;
-    const said = stage === 'working' ? doingNow(w) : stage === 'waiting' ? 'In line' : out ? 'Left out' : stage === 'done' ? 'Done' : w.added ? `Added by you, ready to ${COPY ? 'copy' : 'send'}` : reworded(w) ? `You changed the steps, ready to ${COPY ? 'copy' : 'send'}` : done ? B.settledBefore?.includes(is.id) && !X.ok[is.id] ? 'Checked last time' : `${B.over ? 'Checked' : COPY ? 'Ready to copy' : 'Ready to send'}${fixes ? `, ${plural(fixes, 'fix', 'fixes')}` : ''}` : lineOf(w)?.back ? n ? `Back from your agent, ${plural(n, 'problem')} left` : restepped(w) ? 'Back from your agent with new steps' : 'Back from your agent' : n ? plural(n, 'problem') : 'No problems found';
+    const said = stage === 'working' ? doingNow(w) : stage === 'waiting' ? 'In line' : out ? 'Left out' : stage === 'done' ? ideasIn(w) ? `Done, ${plural(ideasIn(w), 'idea')}` : 'Done' : w.added ? `Added by you, ready to ${COPY ? 'copy' : 'send'}` : reworded(w) ? `You changed the steps, ready to ${COPY ? 'copy' : 'send'}` : done ? B.settledBefore?.includes(is.id) && !X.ok[is.id] ? 'Checked last time' : `${B.over ? 'Checked' : COPY ? 'Ready to copy' : 'Ready to send'}${fixes ? `, ${plural(fixes, 'fix', 'fixes')}` : ''}` : lineOf(w)?.back ? n ? `Back from your agent, ${plural(n, 'problem')} left` : restepped(w) ? 'Back from your agent with new steps' : 'Back from your agent' : n ? plural(n, 'problem') : 'No problems found';
     const tests = B.live ? testsOn(w.id) : null, to = w.all.filter(s => s.screenshot || s.missed || s.phone || s.captureOmitted).length;
     const built = i && i.status !== 'accepted' ? `, ${BUILT[i.status].toLowerCase()}` : '', line = tests ? testLine(tests) : B.live && !to ? 'Not recorded yet' : B.live?.stage === 3 && to < w.all.length ? `${to} of ${plural(w.all.length, 'step')} recorded` : recordingNow() && !n ? 'Recorded' : `${said}${built}`;
-    const sev = stage === 'check' && !tests && n ? Layout.worst({ friction: w.all.flatMap(s => s.friction) }) : tests?.found.some(f => f.state === 'confirmed') ? 'high' : null;
+    const sev = stage === 'check' && !tests && n ? Layout.worst({ friction: [...w.all, ...w.found.filter(s => s.found === 'bug')].flatMap(s => s.friction) }) : tests?.found.some(f => f.state === 'confirmed') ? 'high' : null;
     const sig = `${line}${done}${sev}`; if (is.sig === sig) return; is.sig = sig;
     is.head.replaceChildren(h('b', {}, w.title), h('span', { class: done && !out ? 'said ok' : 'meta' }, done && !out ? icon('right') : sev ? h('i', { class: `sev ${sev}`, 'aria-hidden': 'true' }) : null, h('span', {}, line)));
     el.setAttribute('aria-label', `${w.title}. ${line}.`); forget(is.head);
@@ -281,6 +282,7 @@ function addHead(is, g, add) {
   const p = is.w?.proposal, title = (text, ...more) => h('div', { class: 'rule' }, h('h2', {}, text), more);
   const el = g.kind === 'side' ? h('div', { class: 'branch', 'aria-hidden': 'true' }, g.title) : g.kind === 'gap' || g.kind === 'loose' ? h('div', { class: 'rule' }, g.title)
     : g.kind === 'now' && is.main ? title('What people do today', h('small', {}, plural(is.main, 'step')), is.main > 1 ? h('button', { class: 'text', onclick: () => play(is.id) }, icon('play'), 'Play') : null)
+    : g.kind === 'found' ? title('What testing found', h('small', {}, `${g.cards.length}`))
     : g.kind === 'prop' ? h('div', { class: 'lead' }, title('A better way your agent suggests', h('small', {}, `${plural(is.propMain, 'step')} instead of ${is.main}`)), h('p', {}, p.rationale), p.tradeoffs.length ? h('p', { class: 't' }, `Trade-offs: ${dot(p.tradeoffs.join('. '))}`) : null) : null;
   if (!el) return;
   g.head = add(el, () => { const hd = is.at?.heads.get(g), o = is.on * is.show * (1 - is.near); return !hd || o < .02 ? null : { x: sx(hd.x), y: sy(hd.y), k: Math.min(1, cam.s / is.at.s), w: hd.w, o }; });
@@ -294,7 +296,7 @@ function addCard(is, c, add) {
       if (alive() < .5) { hit.tabIndex = -1; return is.on > .5 && c.a > .5 && c.live ? { x: 0, y: 0, w: 1, h: 1, o: 0, gone: true } : null; } hit.tabIndex = 0; return { x: sx(c.x), y: sy(c.y), w: c.w * cam.s, h: c.h * cam.s }; });
   }
   const then = c.kind === 'prop' ? c.step.next[0]?.label : c.then;
-  c.foot = c.step ? h('div', { class: 'foot', 'aria-hidden': 'true' }, h('div', { class: 'cap' }, h('span', { class: 'num' }, c.n), h('span', { class: 't' }, c.step.label)), then ? h('div', { class: 'then' }, `Then ${then}`) : null, differs(c) ? h('div', { class: 'diff' }, differs(c)) : null,
+  c.foot = c.step ? h('div', { class: 'foot', 'aria-hidden': 'true' }, h('div', { class: 'cap' }, c.n ? h('span', { class: 'num' }, c.n) : null, h('span', { class: 't' }, c.step.label)), then ? h('div', { class: 'then' }, `Then ${then}`) : null, differs(c) ? h('div', { class: 'diff' }, differs(c)) : null,
     phoneFacts(c.step).map(t => h('div', { class: 'or wide' }, t)), checkFacts(c.step).map(([t, unmet]) => h('div', { class: unmet ? 'or wide fact' : 'or fact' }, t)),
     c.ors.map(t => h('div', { class: 'or' }, t)))
     : h('div', { class: `foot ${c.kind}`, 'aria-hidden': c.kind === 'page' ? 'true' : null }, h('b', {}, c.name), c.sub ? h('small', {}, c.sub) : null);

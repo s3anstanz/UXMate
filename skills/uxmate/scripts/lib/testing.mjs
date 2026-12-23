@@ -13,6 +13,12 @@ function saved(dir, folder) {
   });
 }
 
+/** The first picture a tester left with a finding, and whether a phone took it. */
+function pictureOf({ evidence, device }) {
+  const screenshot = evidence?.find(e => /^shots\/.*\.png$/.test(e));
+  return { ...(screenshot ? { screenshot } : {}), phone: /phone|mobile/i.test(device ?? '') || /\/phone\//.test(screenshot ?? '') };
+}
+
 /** What testing has shown so far: for each tested workflow, its checks and the findings, newest first. */
 export function testing(dir) {
   if (!hasState(dir, 'assignments')) return {};
@@ -23,9 +29,9 @@ export function testing(dir) {
     const w = out[a.workflowId] ??= { checks: [], found: [] };
     w.checks.push({ name: LENS[a.lens], outcome: results.find(r => r.assignmentId === a.id)?.outcome ?? null });
     w.found.push(...findings.filter(f => f.assignmentId === a.id).map(f => ({
-      id: f.id, title: f.title, severity: f.severity, expected: f.expected, actual: f.actual, at: f.at, known: !!known(f),
+      id: f.id, title: f.title, severity: f.severity, steps: f.steps, expected: f.expected, actual: f.actual, at: f.at, known: !!known(f), ...pictureOf(f),
       // A bug counts once somebody other than its finder repeats it, exactly as in the report.
-      state: f.kind === 'ux' ? 'ux' : !f.reproduction ? 'checking' : doubt(f) ? 'unconfirmed' : 'confirmed',
+      state: f.kind === 'ux' ? 'ux' : !f.reproduction || f.reproduction.reproduced && doubt(f) ? 'checking' : doubt(f) ? 'unconfirmed' : 'confirmed',
     })));
   }
   for (const w of Object.values(out)) w.found.sort((a, b) => b.at - a.at);

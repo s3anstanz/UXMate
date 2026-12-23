@@ -88,19 +88,23 @@ const verdict = obj({ title: text, verdict: one('right', 'bad_ux', 'not_real'), 
 const improvement = obj({ workflowId: id, title: text, comment: str, rationale: text, checks: list(text), hash: text, acceptedRun: count, status: one('accepted', 'built', 'partly_built', 'not_built', 'regressed') });
 /** What the person changed about a workflow, and one they added. */
 const edit = obj({ 'title?': str, 'goal?': str, 'steps?': list(obj({ 'id?': str, label: str })) }), addition = obj({ id, title: text, 'goal?': str, steps: list(str) });
+const seenFinding = obj({ id, title: text, state: one('confirmed', 'checking', 'ux'), severity, steps: list(str), expected: text, actual: text, 'screenshot?': text, phone: bool });
 /** One workflow in the line. */
 const sent = {
   id, sentAt: text, state: one('waiting', 'working', 'done'),
   // "test" says whether to test it. Without that the steps are recorded, and the person looks at it again.
   test: bool, 'assigned?': bool, steps: list(str), 'decision?': decision, notes: str,
-  fixes: list(obj({ stepId: id, problem: text, 'comment?': str })), skipped: list(problemAt),
+  // A fix for something a tester found keeps a copy of it, because the next round of testing moves the finding away.
+  fixes: list(obj({ stepId: id, problem: text, 'comment?': str, 'finding?': seenFinding })), skipped: list(problemAt),
   // What the person chose and wrote on the board, so taking it back brings that back too.
   'marks?': obj({ picks: map(bool), comments: map(str) }),
   // What the memory held about it before it was sent, for the same reason.
   'had?': obj({ 'verdict?': verdict, 'accurate?': text, improvements: list(improvement) }),
   // The workflow before the person changed its steps or name, with what they changed, or the one they added.
   'was?': workflow, 'became?': workflow, 'edit?': edit, 'added?': addition,
-  'fixed?': list(text), 'left?': list(text), 'back?': bool, 'note?': str,
+  'fixed?': list(text), 'left?': list(text), 'back?': bool,
+  // Findings that were fixed but not tested again yet, because the steps changed.
+  'recheck?': list(seenFinding), 'note?': str,
 };
 const schemas = {
   config: obj({

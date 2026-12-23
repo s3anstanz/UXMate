@@ -2,7 +2,7 @@ import { readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { closeLine, dropOutdated, forget, isFinished, lineNow, loadLine, openLine, takeBack, takeNext } from './line.mjs';
 import { loadMemory } from './memory.mjs';
-import { boardData, decisionsNow, describeItem, send, serveBoard, withdraw } from './review.mjs';
+import { accepted, boardData, decisionsNow, describeItem, send, serveBoard, withdraw } from './review.mjs';
 import { hasState, readState, stateDir, writeState } from './state.mjs';
 import { testing } from './testing.mjs';
 
@@ -41,6 +41,7 @@ export function reviewRoutes(dir) {
       for (const name of ['workflows', 'memory', 'approval']) if (hasState(dir, name)) readState(dir, name);
       const item = takeBack(dir, id), { marks, decision, edit, added, before } = item; return { marks, decision, edit, added, before, hash: withdraw(dir, item) };
     }),
+    'POST /settle': take(({ id, skipped }) => accepted(dir, id, skipped)),
     'POST /finish': take(data => { if (data.workflows?.length) send(dir, data); dropOutdated(dir); closeLine(dir); }),
     'POST /save': take(({ run, state }) => {
       const savedAt = new Date().toISOString();
