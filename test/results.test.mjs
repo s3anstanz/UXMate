@@ -421,8 +421,9 @@ test('a finding shows its phone picture on every phone the walk recorded, and so
   const board = p.frameLocator('#board');
   await board.locator('html[data-ready]').waitFor();
   await board.getByRole('button', { name: /^Phone/ }).click();
-  await board.locator('select.model').waitFor(); // the menu appears once the phone pictures have loaded
-  assert.deepEqual((await board.locator('select.model option').allTextContents()).map((n) => n.replace(/ [·⚠].*/, '')), names);
+  const phoneButtons = board.locator('#top [data-phone]');
+  await phoneButtons.first().waitFor(); // each phone has a button once the phone pictures have loaded
+  assert.deepEqual(await phoneButtons.evaluateAll((all) => all.map((b) => b.getAttribute('aria-label').replace(/,.*/, ''))), names);
 });
 
 test('an iPhone audit names the simulator it used, and its requests say how to test a new build', async (t) => {

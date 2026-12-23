@@ -49,7 +49,9 @@ kbd { font: 500 12px/1 -apple-system, "Segoe UI", system-ui, sans-serif; min-wid
 #top .left { padding: 0; gap: 8px; border-radius: 0; } #top .left > .glass { height: 46px; border-radius: 23px; padding: 4px; display: flex; }
 #top .sizes { display: flex; gap: 2px; }
 #top .size { padding: 0 12px; gap: 7px; } #top .size[aria-pressed=true] { background: var(--fill); font-weight: 600; } .size svg.i { width: 17px; height: 17px; } .more-there { min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; display: grid; place-items: center; font-size: 11.5px; line-height: 1; font-weight: 700; background: var(--medium); color: #1d1206; }
-/* Which phone: the pressed Phone button turns into a menu of phones. */
+#top .size .handset { width: var(--w); height: var(--h); border: 1.6px solid; border-radius: 3.5px; flex: none; }
+[data-device=phone] .screen.handset { border-radius: 13.7% / 6.3%; box-shadow: 0 0 0 6px #1c1c1e, 0 14px 34px var(--shade); }
+/* Which phone: the pressed Phone button turns into a button for each phone, or a menu of phones where there is less room. */
 #top .picked { display: flex; align-items: center; gap: 4px; padding: 0 0 0 12px; border-radius: 19px; background: var(--fill); }
 #top .model { appearance: none; font: inherit; font-size: 14px; font-weight: 600; color: inherit; background: transparent; border: 0; border-radius: 19px; align-self: stretch; padding: 0 28px 0 4px; max-width: 230px; text-overflow: ellipsis; cursor: pointer;
   background-image: linear-gradient(45deg, transparent 50%, currentColor 50%), linear-gradient(135deg, currentColor 50%, transparent 50%); background-position: right 15px center, right 10px center; background-size: 5px 5px; background-repeat: no-repeat; }

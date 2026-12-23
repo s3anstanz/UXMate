@@ -29,7 +29,7 @@ function createRace({ h, host, lanes, title, notes, shotUrl, aspect, still, oncl
   function fit() {
     for (const v of views) {
       const room = v.el.querySelector('.room').getBoundingClientRect(), w = Math.min(room.width, room.height * aspect);
-      v.screen.style.width = `${w}px`; v.screen.style.height = `${w / aspect}px`; v.screen.style.setProperty('--u', `${w / aspect / 100}px`);
+      v.screen.style.width = `${w}px`; v.screen.style.height = `${w / aspect}px`; v.screen.classList.toggle('handset', aspect < .5); v.screen.style.setProperty('--u', `${w / aspect / 100}px`);
     }
   }
   // Where the control that leads to the next screen is, from 0 to 1.

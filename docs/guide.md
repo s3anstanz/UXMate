@@ -49,7 +49,7 @@ The skill uses no tools specific to one assistant, and a test checks that it sta
 
 ## Review workflows and send feedback
 
-Start with **Overview** or **All screens**. Open a workflow to confirm its steps, correct them or exclude it. Rate the experience separately. Switch between **Desktop** and **Phone** to see the same workflow at each size. **View phone issue** takes you to the affected step. You can leave a comment without rating anything.
+Start with **Overview** or **All screens**. Open a workflow to confirm its steps, correct them or exclude it. Rate the experience separately. Switch between **Desktop** and **Phone** to see the same workflow at each size. On a phone, every screen sits inside the phone you choose, such as iPhone 18 Pro or iPhone SE, and a warning sign marks the phones a page is too wide for. The time, address and bars around a web page are drawn, not captured. **View phone issue** takes you to the affected step. You can leave a comment without rating anything.
 
 - **Save comment** stores your comment in the project. **Edit comment** lets you revise it. **Save review** saves the whole board to `.uxmate/review-draft.json`. Run `uxmate review` again to resume the same run and workflow version.
 - Every flagged problem has **Add to fixes** (key F) and **Agent notes**. Add to fixes keeps the problem for your agent: sending or approving the review writes one fix request per problem to `.uxmate/fixes.md`. Agent notes shows that request, so you can copy it to any agent right away.
