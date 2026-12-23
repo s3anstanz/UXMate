@@ -72,7 +72,7 @@ function leaveOut(id = at.wf) {
   const edited = X.edits[id];
   change(id, 'left out', () => { delete X.ok[id]; delete X.edits[id]; decide(id, { verdict: 'not_real', comment: comment(id), accurate: false, testCurrent: false }); });
   if (edited) rebuild();
-  say(`${w.title}: left out`); redraw(); refit();
+  say(`${w.title}: left out`); redraw(); if (!at.walking) enter({ ms: 360 });
 }
 /** Screens are drawn from the edited steps, so they are built again when edits are dropped or come back. */
 function rebuild() { if (dialog.open) { reshape = true; refresh(); } else relayout(); }
