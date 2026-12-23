@@ -33,7 +33,10 @@ function reckon(w) {
 /** Something about a workflow changed. If it was checked already, its answer follows. */
 function touch(id) {
   const w = byId.get(id);
-  if (w && !w.added && settled(D[id]) && D[id].verdict !== 'not_real') { X.ok[id] = true; D[id] = reckon(w); }
+  if (w && !w.added && settled(D[id]) && D[id].verdict !== 'not_real') {
+    if (!X.ok[id]) for (const p of problemsOf(w)) X.picks[p.spot] = wanted(p); // Answering one problem again leaves the others as they were.
+    X.ok[id] = true; D[id] = reckon(w);
+  }
   save(); redraw();
 }
 function pick(p, on) { if (shut()) return; X.picks[p.spot] = on; say(`${p.f.problem}: ${on ? 'fix it' : 'skip'}`); touch(p.w.id); }
@@ -126,7 +129,7 @@ function problemRow(p, open) {
 function betterRow(w) {
   const way = wayOf(w), is = island(w.id), row = (title, sub, act, options) => h('section', { class: 'problem idea' }, act ? h('button', { class: 'what', 'data-k': 'better', onclick: act }, h('i', { 'aria-hidden': 'true' }), h('span', {}, h('b', {}, title), h('small', {}, sub))) : h('div', { class: 'what' }, h('i', { 'aria-hidden': 'true' }), h('span', {}, h('b', {}, title), h('small', {}, sub))), shut() ? null : seg(title, 'way', options));
   const opt = (v, t, yes) => [t, way === v, () => choose(v, w.id), yes];
-  if (w.proposal) return row('Use the better way?', `${plural(is.propMain, 'step')} instead of ${is.main}`, showBetter, [opt('accept', 'Use it', true), opt('keep_current', 'Keep today’s'), opt('retry', 'Try another')]);
+  if (w.proposal) return row('Use the better way?', `${plural(is.propMain, 'step')} instead of ${is.main}`, () => showBetter(w.id), [opt('accept', 'Use it', true), opt('keep_current', 'Keep today’s'), opt('retry', 'Try another')]);
   return way === 'retry' ? row('Suggest a better way', 'Your agent draws one for you to compare', null, [opt('retry', 'Yes', true), opt('keep_current', 'No')]) : null;
 }
 /** How wide the list is beside the screens. */
@@ -174,7 +177,7 @@ async function seePhone(w) {
 /** Back to every step, at the size the person was using. */
 function showAll() { giveBack(); return goRoute(at.wf); }
 /** Scrolls to the better way, if it is not all in view. */
-function showBetter() { const is = now(); goRoute(at.wf); const g = is.groups.find(g => g.kind === 'prop'), top = is.at.heads.get(g); if (top && !is.at.fits) fly(rest(is.at, { x: cam.x, y: top.y + (H / 2 - room().y) / is.at.s })); }
+function showBetter(id) { if (dialog.open) dialog.close(); if (id !== at.wf) giveBack(); goRoute(id); const is = now(), g = is.groups.find(g => g.kind === 'prop'), top = is.at.heads.get(g); if (top && !is.at.fits) fly(rest(is.at, { x: cam.x, y: top.y + (H / 2 - room().y) / is.at.s })); }
 
 function openAgentNotes(p) {
   const text = requestFor(p), copy = copyButton('Copy', () => text);

@@ -701,3 +701,24 @@ test('the text list leads to the end too', async t => {
   await pressButton(list, 'See what you are sending');
   await page.locator('#page').getByText('5 checks, starting right away').waitFor();
 });
+
+test('changing one answer from an earlier round leaves the other skipped problems skipped', async t => {
+  const small = { problem: 'Gray text', why: 'Hard to read', severity: 'low' };
+  const { page, review } = await board(t, [flow('a', { steps: [step('one', [], { ...shot('one'), friction: [...friction, small] })] }), flow('b')], { setup: dir => submit(dir, { action: 'feedback', decisions: { a: right } }) }), list = listOf(page);
+  const skip = problem => list.getByRole('group', { name: `What to do about: ${problem}` }).getByRole('button', { name: 'Skip' }).getAttribute('aria-pressed');
+  await visit(page, /Flow a/);
+  assert.deepEqual([await skip('Extra screen'), await skip('Gray text')], ['true', 'true']);
+  await list.getByRole('group', { name: 'What to do about: Extra screen' }).getByRole('button', { name: 'Fix it' }).click();
+  assert.deepEqual([await skip('Extra screen'), await skip('Gray text')], ['false', 'true']);
+  await visit(page, /Flow b/); await pressButton(page.locator('#dock'), 'Yes, next');
+  await sendIt(page);
+  assert.deepEqual((await review.done).fixes.map(f => f.problem), ['Extra screen']);
+});
+
+test('a better way in the text list opens on its own workflow', async t => {
+  const { page, errors } = await board(t, [flow('a'), flow('b', { proposal })]), better = () => page.getByRole('dialog').getByRole('button', { name: /^Use the better way/ });
+  await page.keyboard.press('l'); await better().click(); await onTop(page, 'Flow b');
+  assert.equal(await page.getByRole('dialog').count(), 0);
+  await visit(page, /Flow a/); await page.keyboard.press('l'); await better().click(); await onTop(page, 'Flow b');
+  assert.deepEqual(errors, []);
+});
