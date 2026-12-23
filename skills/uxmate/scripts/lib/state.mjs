@@ -13,7 +13,7 @@ const text = is(v => typeof v === 'string' && v.trim() !== '', 'non-empty text')
 const id = is(v => typeof v === 'string' && ID.test(v), 'an id (letters, numbers, - and _)');
 const num = is(v => Number.isFinite(v), 'a number');
 const count = is(v => Number.isInteger(v) && v > 0, 'a whole number above 0');
-const area = is(v => typeof v === 'string' && /^\/[^/]/.test(v), 'a path such as "/admin"');
+const area = is(v => typeof v === 'string' && /^(\/[^/]|\?[^=&]+)/.test(v), 'a path such as "/admin", or a query such as "?team="');
 const bool = is(v => typeof v === 'boolean', 'true or false');
 const any = () => {};
 const one = (...xs) => is(v => xs.includes(v), `one of: ${xs.join(', ')}`);
@@ -46,13 +46,15 @@ const destination = (v, at, out) => {
   if (isObj(v) && !v.name && !v.accessibilityIdentifier) out.push(`${at} needs a label or identifier`);
 };
 // "expect" is what a step should show once its action is done: one outcome or a list. The walk fills in "checked", one per outcome.
-const outcomeShape = obj({ ...locator, 'url?': str, 'absent?': bool });
+const outcomeShape = obj({ ...locator, 'url?': str, 'absent?': bool, 'on?': bool, 'value?': str });
 const outcome = (v, at, out) => {
   outcomeShape(v, at, out);
   if (!isObj(v)) return;
   const named = v.name !== undefined || v.accessibilityIdentifier !== undefined;
   if (named === (v.url !== undefined)) out.push(`${at} needs a name or a url, not both`);
-  for (const k of Object.keys(v)) if (![...Object.keys(locator).map(k => k.replace('?', '')), 'url', 'absent'].includes(k)) out.push(`${at}: "${k}" is not used. Use role, name, url, absent`);
+  for (const k of Object.keys(v)) if (![...Object.keys(locator).map(k => k.replace('?', '')), 'url', 'absent', 'on', 'value'].includes(k)) out.push(`${at}: "${k}" is not used. Use role, name, url, absent, on, value`);
+  if (v.on !== undefined && (v.absent || v.url !== undefined)) out.push(`${at}: "on" is for a switch that shows, so it cannot go with absent or url`);
+  if (v.value !== undefined && (v.absent || v.url !== undefined || v.on !== undefined)) out.push(`${at}: "value" is for a text field that shows, so it cannot go with absent, on or url`);
 };
 const outcomes = (v, at, out) => Array.isArray(v) ? list(outcome)(v, at, out) : outcome(v, at, out);
 const checked = list(obj({ passed: bool, 'saw?': str }));
@@ -83,7 +85,7 @@ const schemas = {
   config: obj({
     platform: one('web', 'ios'), 'baseUrl?': str, allowedHosts: list(str), allowDestructive: bool, 'allowCleanup?': bool, 'phone?': bool, 'phones?': list(text),
     // Parts of the app to leave alone, as paths. "setup" is what was agreed, or assumed, before the audit began.
-    'offLimits?': list(area), 'setup?': obj({ 'focus?': str, 'limits?': str, 'assumed?': list(text) }),
+    'offLimits?': list(area), 'mustShow?': obj({ 'role?': str, name: text }), 'setup?': obj({ 'focus?': str, 'limits?': str, 'assumed?': list(text) }),
     maxPages: count, maxPerRoute: count, maxWorkflows: count, 'login?': list(action), 'signInUrl?': text,
     'ios?': obj({ bundleId: text, appPath: text, device: text, testBackendConfirmed: bool,
       'navigation?': list(destination), 'maxActions?': count, 'maxDepth?': count, 'maxDurationSeconds?': count,
@@ -92,8 +94,9 @@ const schemas = {
   }),
   // Where the live page is, and when this audit began. The run is the one it opened on.
   live: obj({ since: num, run: count, 'port?': count, 'token?': text, 'skipSignIn?': bool }),
-  // Where the process that holds the sign-in answers. The sign-in itself is never written down.
-  signin: obj({ port: count, token: text }),
+  // Where the process that holds the sign-in answers. The sign-in itself is never written down. For an iPhone app it is
+  // on a simulator, named here so that it is deleted even if that process was stopped.
+  signin: obj({ port: count, token: text, 'phone?': text }),
   inventory: obj({ items: list(obj({ id, kind: one('route', 'screen', 'component', 'form', 'role', 'state'), name: text, 'path?': str, source: text })) }),
   exploration: obj({
     pages: list(obj({ url: text, title: str, 'screenshot?': str, 'captureOmitted?': text, 'path?': nativePath,
@@ -106,6 +109,8 @@ const schemas = {
   // "ranBy" says who did this research. "separate" is true only for an agent that saw no other researcher's work.
   proposals: obj({ persona: text, ranBy: obj({ agent: text, separate: bool }), workflows: list(workflow) }),
   workflows: obj({ workflows: list(workflow) }),
+  // Short walks an agent uses to look around. The person never sees them.
+  looks: obj({ workflows: list(workflow) }),
   'review-draft': obj({ base: text, run: count, savedAt: text, state: obj({
     decisions: map(decision), drafts: map(str), accurate: map(bool), comments: map(str),
     edits: map(obj({ title: str, goal: str, steps: list(obj({ 'id?': str, label: str })) })),
@@ -139,7 +144,7 @@ function checkSteps(steps, at, out) {
   for (const s of steps) for (const n of s.next) if (!ids.includes(n.to)) out.push(`${at} step "${s.id}" leads to "${n.to}", which does not exist`);
 }
 function checkMeaning(kind, data, out) {
-  if (kind === 'workflows' || kind === 'proposals') {
+  if (['workflows', 'looks', 'proposals'].includes(kind)) {
     for (const d of duplicates(data.workflows.map(w => w.id))) out.push(`workflow id "${d}" is repeated`);
     for (const w of data.workflows) {
       checkSteps(w.steps, w.id, out);

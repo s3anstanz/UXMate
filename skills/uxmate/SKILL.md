@@ -1,6 +1,6 @@
 ---
 name: uxmate
-description: Maps a web app from its code and the running product, shows the key user workflows as visual storyboards a person can judge ("accurate", "feels good", "flag friction", "exclude"), proposes better flows, then sends simulated users and QA agents to test what was approved. Use when someone asks to audit an app's UX, map or review user flows or journeys, run end-to-end or exploratory QA, find usability problems, prepare a fix request, recheck one bug, or check whether UX improvements were built.
+description: Maps a web app, or a native iPhone app in the simulator, from its code and the running product, shows the key user workflows as visual storyboards a person can judge ("accurate", "feels good", "flag friction", "exclude"), proposes better flows, then sends simulated users and QA agents to test what was approved. Use when someone asks to audit an app's UX, map or review user flows or journeys, run end-to-end or exploratory QA, find usability problems, prepare a fix request, recheck one bug, or check whether UX improvements were built.
 ---
 
 # UXMate
@@ -19,9 +19,11 @@ You run a UX audit and QA campaign in five stages. A person decides what is righ
 6. **Do not change the app.** You find and propose. Building a fix is a separate request.
 7. **Say what you did not check.** Never claim complete coverage, real user research, or accessibility compliance.
 
-## Recording an iOS workflow
+## Auditing an iPhone app
 
-For a native iPhone simulator build, follow `references/ios.md`. Confirm the test environment with the person and obtain approval for the specific actions before recording. After `uxmate init --ios`, run `uxmate live` so the person can watch. Use `uxmate crawl` with reviewed read-only navigation mappings. Inspect skipped controls and the generated `proposals/ios.json` before merging candidates into workflows. Skip browser setup and the second viewport for this path.
+A native iPhone app is audited on a simulator, on a Mac. The five stages, the rules above and the board are the same as for the web. Read `references/ios.md` before anything else: "Before you start" replaces the web setup below, and "What changes in each stage" says how to do each stage here. `uxmate auto` is for web apps only.
+
+Never tap, type or launch in the app before the person has agreed to those actions. `--approve-actions` states that they did.
 
 ## Before you start a web audit
 
@@ -50,6 +52,7 @@ For a native iPhone simulator build, follow `references/ios.md`. Confirm the tes
    | Phone only | Record with `uxmate walk --all --only phone`. |
    | One area | Write it in `setup.focus`. Map the whole app, but only define workflows in that area. Mark the rest `unreached` with the reason "Outside the agreed focus". |
    | Something is off limits | Put its paths in `offLimits`, such as `["/admin"]`. `uxmate` then refuses to open them. Describe anything that is not a path in `setup.limits`. |
+   | The app has several accounts or workspaces | Put the name of the right one, as the app shows it, in `mustShow`, such as `{ "role": "button", "name": "North clinic" }`. `uxmate` then stops if it is ever somewhere else. Put links that switch in `offLimits`, such as `"?team="`. |
    | No test records | Write it in `setup.limits`. End each workflow before the step that saves or sends, and say so in the report. |
    | Remove test records afterwards | Set `"allowCleanup": true` and give each workflow that creates something a `cleanup`. |
 
@@ -59,6 +62,7 @@ For a native iPhone simulator build, follow `references/ios.md`. Confirm the tes
    - Without a live page, `uxmate login` opens Chrome directly. Ask them to sign in there.
    - `uxmate login`, `uxmate crawl` and `uxmate walk` wait up to 90 seconds for them. If a command says they have not signed in yet, do other work and run it again.
    - Never ask for an email, a password, environment variables or permission to visit the sign-in site. Signing in to the app in another browser, including yours, does not sign in `uxmate`.
+   - The app may open in another workspace than the one agreed. Check before you go on. If it is the wrong one, ask the person to switch.
    - The sign-in is held in memory for this audit only. Never read it, print it or write it anywhere.
    - If nobody is at the computer you run on, use `login` steps with a test account whose `$UXMATE_EMAIL` and `$UXMATE_PASSWORD` are already set (see `references/schemas.md`). If they are not set, audit what is public and say in the report what sign-in kept you from.
 5. Read `references/harnesses.md` to choose between parallel and one-at-a-time work.
@@ -109,7 +113,7 @@ Repeat until they approve. Do not argue with a verdict. If evidence contradicts 
 2. Read `references/testers.md`. Give each assignment to a tester, then give every bug to a different tester to reproduce.
 3. Run `uxmate report`. `report.html` holds the workflow board and the findings in one file. Tell the person the confirmed bugs first, then UX findings, then what was not tested.
 4. Save useful flows as tests in the project's own test style, if they want them.
-5. Run `uxmate finish`. The next run will show what changed, what was fixed, and whether accepted improvements were built.
+5. Run `uxmate finish`. It moves the report to the folder it names, so give the person that path. The next run will show what changed, what was fixed, and whether accepted improvements were built.
 
 ## After an audit
 
@@ -117,3 +121,7 @@ Repeat until they approve. Do not argue with a verdict. If evidence contradicts 
 - When asked to recheck one open bug, read its handoff first. Obtain approval through stage 4 for the current workflows. Instead of assigning the full audit, run `uxmate recheck issue-1`. It assigns one test. It does not run the test for you.
 - Follow the recheck instructions in `references/testers.md`. Record the observed values after replaying the original steps on the affected device. If the builder also tested it, disclose the self-check. Use blocked when the original conditions cannot be restored. Keep unrelated discoveries separate.
 - Run `uxmate report` then `uxmate finish`. Describe the result as partial coverage. The last full board baseline is preserved.
+
+## Updating UXMate
+
+When someone asks to update UXMate, or sends `/uxmate update`, run `uxmate update` and tell them what it printed. Do not start an audit. If one is under way, finish it first. Never update without being asked.

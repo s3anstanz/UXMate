@@ -3,9 +3,11 @@ import { chmodSync, existsSync, rmSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { join } from 'node:path';
 import { launchBrowser } from './drivers/web.mjs';
+import { verifiedBuild } from './drivers/ios-build.mjs';
+import { isBooted, newPhone, removePhone, showPhone, SIGN_IN_PHONE, simctl } from './drivers/simulator.mjs';
 import { firstShot, serving } from './live.mjs';
 import { asksToSignIn, isAllowed, isSignInAddress } from './safety.mjs';
-import { readState, stateDir, writeState } from './state.mjs';
+import { hasState, readState, stateDir, writeState } from './state.mjs';
 
 const MINUTE = 60000;
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -119,21 +121,60 @@ async function signInWindow(dir, config, { launch, wait, confirmed, stopped, tel
 }
 
 /**
+ * Opens the app on a simulator of its own, where the person signs in by hand. Nothing here can tell that they are in, so
+ * they say so. The simulator is then turned off and kept, and every walk works on a copy of it.
+ */
+async function signInPhone(dir, { ios }, { sim = simctl, show = showPhone, verify = verifiedBuild, wait, confirmed, stopped, check, keep }) {
+  check('starting');
+  const build = verify(dir, ios), phone = await newPhone(SIGN_IN_PHONE, ios, sim);
+  let session = null;
+  try {
+    keep(phone);
+    await sim('install', phone, build.app);
+    await sim('launch', phone, build.bundleId, ...(ios.resetStrategy === 'fixture' ? ios.fixtureArguments ?? [] : []));
+    await show(phone);
+    check(false);
+    confirmed(); // an answer from before the app was open does not count
+    for (const end = Date.now() + wait; !confirmed(); await sleep(500)) {
+      if (stopped()) return null;
+      if (Date.now() > end) throw new Error('Nobody finished signing in.');
+      if (!await isBooted(phone, sim)) throw new Error('The simulator was closed before you were signed in.');
+    }
+    check(true);
+    await sim('io', phone, 'screenshot', firstShot(dir)).catch(() => {}); // for the live page
+    await sim('terminate', phone, build.bundleId).catch(() => {}); // it may have been closed by hand
+    await sim('shutdown', phone); // only a simulator that is off can be copied
+    session = { id: randomBytes(8).toString('hex'), uses: 0, phone };
+    return session;
+  } finally {
+    check(false);
+    if (!session) { await removePhone(phone, sim).catch(() => {}); keep(undefined); }
+  }
+}
+
+/**
  * Runs in a background process: opens the window, then holds the sign-in in memory. It ends, and the sign-in with it,
  * when the audit finishes, a new one begins, or nothing has used it for a while and no page is open.
  */
-export async function serveSignIn(dir, { launch = launchBrowser, wait = 10 * MINUTE, idle = 30 * MINUTE } = {}) {
+export async function serveSignIn(dir, { launch = launchBrowser, phone = {}, wait = 10 * MINUTE, idle = 30 * MINUTE } = {}) {
   const token = randomBytes(24).toString('base64url'), file = join(stateDir(dir), 'signin.json');
-  let session = null, busy = null, checking = false, problem = '', sure = false, over = false, used = Date.now(), close;
+  // A process that was stopped could not clean up. Its simulator is still signed in, so it goes before a new one is made.
+  const left = hasState(dir, 'signin') ? readState(dir, 'signin').phone : undefined;
+  let session = left ? { phone: left } : null, busy = null, checking = false, problem = '', sure = false, over = false, used = Date.now(), close;
   const ended = new Promise(r => { close = () => { over = true; r(); }; });
   let opened = '', restart = false;
+  const save = kept => { writeState(dir, 'signin', { port: server.address().port, token, ...(kept ? { phone: kept } : {}) }); chmodSync(file, 0o600); };
+  const keep = kept => { if (existsSync(stateDir(dir))) save(kept); };
+  /** A sign-in on a simulator is only gone once that simulator is. */
+  const forget = async old => { if (old?.phone) { await removePhone(old.phone, phone.sim).catch(() => {}); keep(undefined); } };
   const open = () => {
     const at = readState(dir, 'config').signInUrl;
     // A different address closes the window that is open and starts again there.
     if (busy) { restart ||= at !== opened; return; }
     opened = at; restart = false;
-    session = null; problem = ''; sure = false;
-    busy = signInWindow(dir, readState(dir, 'config'), { tell: text => { problem = text; }, check: on => { checking = on; }, launch, wait, stopped: () => over || restart, confirmed: () => { const was = sure; sure = false; return was; } })
+    const old = session; session = null; problem = ''; sure = false;
+    const config = readState(dir, 'config'), ask = config.platform === 'ios' ? signInPhone : signInWindow;
+    busy = forget(old).then(() => ask(dir, config, { ...phone, keep, tell: text => { problem = text; }, check: on => { checking = on; }, launch, wait, stopped: () => over || restart, confirmed: () => { const was = sure; sure = false; return was; } }))
       .then(s => { session = s; problem = ''; used = Date.now(); }, e => { problem = e.message.split('\n')[0]; }).finally(() => { busy = null; if (restart && !over) open(); });
   };
   const routes = {
@@ -158,15 +199,17 @@ export async function serveSignIn(dir, { launch = launchBrowser, wait = 10 * MIN
     } catch { if (!res.writableEnded) send(500, {}); }
   });
   await new Promise((r, j) => { server.once('error', j); server.listen(0, '127.0.0.1', r); });
-  writeState(dir, 'signin', { port: server.address().port, token }); chmodSync(file, 0o600);
+  save(left);
   open();
   const watch = setInterval(async () => {
     if (!existsSync(stateDir(dir))) return close();
-    if (!busy && Date.now() - used > idle && !await serving(dir)) close();
-  }, Math.min(5000, idle));
+    // An open page counts as use, so the sign-in outlasts the moment in which the page restarts.
+    if (await serving(dir)) used = Date.now();
+    else if (!busy && Date.now() - used > idle) close();
+  }, Math.min(5000, idle / 3));
   await ended;
   clearInterval(watch);
-  await busy; session = null;
+  await busy; await forget(session); session = null;
   try { if (readState(dir, 'signin').token === token) rmSync(file, { force: true }); } catch { /* already gone */ }
   await new Promise(r => { server.close(r); server.closeIdleConnections(); setTimeout(() => server.closeAllConnections(), 300).unref(); });
 }

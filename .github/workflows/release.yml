@@ -35,6 +35,7 @@ jobs:
         id: version
         env:
           BRANCH: ${{ github.event.workflow_run.head_branch }}
+          SHA: ${{ github.event.workflow_run.head_sha }}
           GH_TOKEN: ${{ github.token }}
         run: |
           version=$(node -p "require('./package.json').version")
@@ -47,6 +48,14 @@ jobs:
           [[ $version == *-* ]] && prerelease=true
           if [ "$BRANCH" = dev ] && [ "$prerelease" = false ]; then
             echo "dev is at $version, which is not a pre-release. Releases come from main."
+            echo "publish=false" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          # GitHub refuses to tag a commit that changes a workflow file unless a branch or tag already points at it,
+          # so only the commit at the tip of its branch is released. If the branch has moved on, the newer commit's
+          # tests finish later and release this version from there.
+          head=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/$BRANCH" --jq .object.sha)
+          if [ "$head" != "$SHA" ]; then
+            echo "$BRANCH has moved on to $head. Its own test run will publish v$version."
             echo "publish=false" >> "$GITHUB_OUTPUT"; exit 0
           fi
           if gh release view "v$version" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
@@ -67,4 +76,4 @@ jobs:
           flags=()
           [ "$PRERELEASE" = true ] && flags+=(--prerelease)
           gh release create "v$VERSION" --repo "$GITHUB_REPOSITORY" --target "$SHA" \
-            --title "UXMate $VERSION" --notes-file "$RUNNER_TEMP/notes.md" "${flags[@]}"
+            --title "v$VERSION" --notes-file "$RUNNER_TEMP/notes.md" "${flags[@]}"

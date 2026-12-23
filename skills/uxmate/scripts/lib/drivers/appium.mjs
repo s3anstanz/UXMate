@@ -1,16 +1,18 @@
-import { execFileSync, spawn } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { setTimeout as sleep } from 'node:timers/promises';
+import { preparePhone, removePhone, simctl } from './simulator.mjs';
 
-const sim = (...args) =>
-  execFileSync('xcrun', ['simctl', ...args], {
-    encoding: 'utf8',
-    timeout: 180000,
-    maxBuffer: 16e6,
-  }).trim();
+/** The pinned Appium install that drives the simulator. */
+export const toolsFolder = () =>
+  resolve(process.env.UXMATE_IOS_TOOLS || fileURLToPath(new URL('../../../ios-tools', import.meta.url)));
+const appium = () => join(toolsFolder(), 'node_modules/.bin/appium');
+export const hasTools = () =>
+  existsSync(appium()) && existsSync(join(toolsFolder(), 'node_modules/appium-xcuitest-driver'));
+
 async function port() {
   const socket = createServer();
   await new Promise((done, reject) => socket.once('error', reject).listen(0, '127.0.0.1', done));
@@ -53,53 +55,38 @@ export function sessionApi(request, id) {
   };
 }
 
-// Each path owns a fresh simulator. Never select a device by its display name.
-export async function startSession(build, ios, recheck) {
-  const tools = resolve(
-    process.env.UXMATE_IOS_TOOLS ||
-      fileURLToPath(new URL('../../../ios-tools', import.meta.url)),
-  );
-  const executable = join(tools, 'node_modules/.bin/appium');
-  if (!existsSync(executable) || !existsSync(join(tools, 'node_modules/appium-xcuitest-driver')))
-    throw Error(
-      'Install Appium and XCUITest with npm ci --prefix skills/uxmate/ios-tools or set UXMATE_IOS_TOOLS',
-    );
-  const runtimes = JSON.parse(sim('list', '-j', 'runtimes'))
-    .runtimes.filter((r) => r.isAvailable && r.identifier.includes('.iOS-'))
-    .sort((a, b) => b.version.localeCompare(a.version, 'en', { numeric: true }));
-  const runtime = runtimes.find((r) =>
-    r.supportedDeviceTypes?.some((t) => t.name === ios.device && t.productFamily === 'iPhone'),
-  );
-  if (!runtime) throw Error('No installed simulator runtime supports ' + ios.device);
-  const type = runtime.supportedDeviceTypes.find((t) => t.name === ios.device);
+let stopping = false;
+
+// Each path owns a simulator: a new one, or a copy of the one the person signed in on.
+export async function startSession(build, ios, recheck, signedIn) {
+  const tools = toolsFolder(), executable = appium();
+  if (stopping) throw Error('The run was stopped');
+  if (!hasTools()) throw Error('Appium is not installed. Run "uxmate setup-ios" to see how to add it');
   const address = 'http://127.0.0.1:' + (await port());
   const request = transport(address);
-  let server, id, udid;
+  let server, id, udid, preparing;
+  // Someone who cancels a run must not be left with a simulator and Appium that nothing uses any more.
+  const stop = async (signal) => {
+    stopping = true; // so the run does not go on with a new simulator meanwhile
+    udid ??= await preparing?.catch(() => undefined);
+    await close().catch(() => {});
+    process.exit(signal === 'SIGINT' ? 130 : 143);
+  };
+  const signals = ['SIGINT', 'SIGTERM'];
   async function close() {
     if (id) await request('/session/' + id, undefined, 'DELETE', 30000).catch(() => {});
     server?.kill();
-    if (udid) {
-      try {
-        sim('shutdown', udid);
-      } catch {
-        /* may still be powered off */
-      }
-      sim('delete', udid);
+    try {
+      if (udid) await removePhone(udid);
       udid = undefined;
+    } finally {
+      for (const signal of signals) process.off(signal, stop);
     }
   }
   try {
-    const created = sim('create', 'UXMate Walk', type.identifier, runtime.identifier);
-    if (!/^[a-f0-9-]{36}$/i.test(created)) throw Error('Invalid simulator identifier');
-    udid = created;
-    const devices = JSON.parse(sim('list', '-j', 'devices')).devices[runtime.identifier];
-    if (
-      !devices?.some(
-        (d) => d.udid === udid && d.isAvailable && d.deviceTypeIdentifier === type.identifier,
-      )
-    )
-      throw Error('Could not verify the new simulator');
-    sim('bootstatus', udid, '-b');
+    for (const signal of signals) process.once(signal, stop);
+    preparing = preparePhone(build, ios, signedIn);
+    udid = await preparing;
     server = spawn(
       executable,
       ['--address', '127.0.0.1', '--port', new URL(address).port, '--log-level', 'error'],
@@ -120,10 +107,11 @@ export async function startSession(build, ios, recheck) {
       platformName: 'iOS',
       'appium:automationName': 'XCUITest',
       'appium:udid': udid,
-      'appium:app': build.app,
+      // A copy already has the app. Appium would clear a sign-in if it installed or reset it.
+      ...(signedIn ? { 'appium:noReset': true } : { 'appium:app': build.app }),
       'appium:bundleId': build.bundleId,
       'appium:autoLaunch': false,
-      'appium:fullReset': ios.resetStrategy === 'reinstall',
+      'appium:fullReset': !signedIn && ios.resetStrategy === 'reinstall',
       'appium:wdaLocalPort': await port(),
       'appium:mjpegServerPort': await port(),
       'appium:derivedDataPath': join(tools, 'node_modules/.cache/WDA'),
@@ -135,10 +123,10 @@ export async function startSession(build, ios, recheck) {
     return {
       ...sessionApi(request, id),
       close,
-      reinstall() {
+      async reinstall() {
         recheck();
-        sim('uninstall', udid, build.bundleId);
-        sim('install', udid, build.app);
+        await simctl('uninstall', udid, build.bundleId);
+        await simctl('install', udid, build.app);
       },
     };
   } catch (error) {

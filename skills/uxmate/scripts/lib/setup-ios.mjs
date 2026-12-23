@@ -1,6 +1,6 @@
 import { execFile } from 'node:child_process';
+import { hasTools, toolsFolder } from './drivers/appium.mjs';
 
-const DEVICE = 'UXMate iPhone';
 const DOWNLOAD_GB = 9; // The iOS 27.3 runtime takes about this much once installed.
 
 export const runProgram = (command, args) => new Promise(done => {
@@ -10,10 +10,24 @@ export const runProgram = (command, args) => new Promise(done => {
 const parse = text => { try { return JSON.parse(text); } catch { return {}; } };
 const byVersion = (a, b) => a.localeCompare(b, 'en', { numeric: true });
 
+/** The installed iOS versions, oldest first. */
+const installedRuntimes = async run => (parse((await run('xcrun', ['simctl', 'list', '-j', 'runtimes'])).out).runtimes ?? [])
+  .filter(r => r.isAvailable && r.identifier && (r.platform === 'iOS' || /iOS/.test(r.identifier))).sort((a, b) => byVersion(a.version, b.version));
+const phonesOn = runtime => (runtime?.supportedDeviceTypes ?? []).filter(t => t.productFamily === 'iPhone').map(t => t.name).sort(byVersion);
+/** The newest plain iPhone, such as "iPhone 17", on the newest iOS version. */
+const newestPhone = runtimes => { const phones = phonesOn(runtimes.at(-1)); return phones.filter(n => /^iPhone \d+$/.test(n)).at(-1) ?? phones.at(-1); };
+
+/** The iPhone model to audit on: the one asked for, if an installed iOS version has it, or the newest plain one. */
+export async function choosePhone(wanted, run = runProgram) {
+  const runtimes = await installedRuntimes(run), all = [...new Set(runtimes.flatMap(phonesOn))].sort(byVersion);
+  if (!all.length) throw new Error('No iPhone simulator is installed. Run "uxmate setup-ios" to see what is missing.');
+  if (wanted && !all.includes(wanted)) throw new Error(`This Mac cannot simulate "${wanted}". Choose one of: ${all.join(', ')}`);
+  return wanted ?? newestPhone(runtimes);
+}
+
 /** Looks at each requirement in order and explains the first one that is missing. Changes nothing. */
-export async function checkIos(run = runProgram, platform = process.platform) {
+export async function checkIos(run = runProgram, platform = process.platform, installed = hasTools) {
   const checks = [];
-  let udid;
   const pass = (id, detail) => checks.push({ id, ok: true, detail });
   const stop = (id, detail, fix) => { checks.push({ id, ok: false, detail, fix }); return { ready: false, checks }; };
 
@@ -38,8 +52,7 @@ export async function checkIos(run = runProgram, platform = process.platform) {
   }
   pass('first-launch', 'Xcode is set up');
 
-  const runtimes = (parse((await run('xcrun', ['simctl', 'list', '-j', 'runtimes'])).out).runtimes ?? [])
-    .filter(r => r.isAvailable && r.identifier && (r.platform === 'iOS' || /iOS/.test(r.identifier))).sort((a, b) => byVersion(a.version, b.version));
+  const runtimes = await installedRuntimes(run);
   const runtime = runtimes.at(-1);
   if (!runtime) {
     const free = Math.floor(Number((await run('df', ['-k', '/'])).out.trim().split('\n').at(-1).split(/\s+/)[3]) / 1048576);
@@ -48,29 +61,24 @@ export async function checkIos(run = runProgram, platform = process.platform) {
   }
   pass('runtime', `iOS ${runtime.version} is installed`);
 
-  const all = Object.values(parse((await run('xcrun', ['simctl', 'list', '-j', 'devices'])).out).devices ?? {}).flat();
-  const device = all.find(d => d.name === DEVICE && d.isAvailable);
-  if (!device) {
-    const phones = (runtime.supportedDeviceTypes ?? []).filter(t => t.productFamily === 'iPhone');
-    const plain = phones.filter(t => /^iPhone \d+$/.test(t.name)).sort((a, b) => byVersion(a.name, b.name));
-    const type = plain.at(-1) ?? phones.at(-1);
-    if (!type) return stop('device', 'No iPhone model works with this iOS version', { needs: 'person', explain: 'Open Xcode, then Settings, then Components, and reinstall the iOS simulator.' });
-    return stop('device', 'There is no simulator for UXMate yet', { needs: 'nothing', command: ['xcrun', 'simctl', 'create', DEVICE, type.identifier, runtime.identifier], explain: `Create a separate ${type.name} simulator, so yours are left alone.` });
-  }
-  pass('device', `${DEVICE} exists`);
-  udid = device.udid;
+  const phone = newestPhone(runtimes);
+  if (!phone) return stop('phone', 'No iPhone model works with this iOS version', { needs: 'person', explain: 'Open Xcode, then Settings, then Components, and reinstall the iOS simulator.' });
+  pass('phone', `${phone} can be simulated`);
 
-  if (device.state !== 'Booted') return { ...stop('booted', 'The simulator is off', { needs: 'nothing', command: ['xcrun', 'simctl', 'bootstatus', udid, '-b'], explain: 'Start the simulator and wait until it is ready.' }), udid };
-  pass('booted', 'The simulator is running');
-  return { ready: true, checks, udid };
+  if (!installed()) {
+    const folder = toolsFolder();
+    return stop('tools', 'Appium, which operates the simulator, is not installed', { needs: 'approval', command: ['npm', 'ci', '--prefix', folder], explain: `Install Appium with npm. It takes about 150 MB, all inside ${folder}` });
+  }
+  pass('tools', 'Appium is installed');
+  return { ready: true, checks, phone };
 }
 
-/** Performs safe steps until everything is ready or a person is needed. */
-export async function fixNext(run = runProgram, platform = process.platform, { yes = false, onStep = () => {} } = {}) {
+/** Performs approved installs until everything is ready or a person is needed. */
+export async function fixNext(run = runProgram, platform = process.platform, { yes = false, onStep = () => {}, hasTools: installed = hasTools } = {}) {
   for (const done = new Set(); ;) {
-    const result = await checkIos(run, platform);
+    const result = await checkIos(run, platform, installed);
     const step = result.checks.at(-1);
-    if (result.ready || step.fix.needs === 'person' || (step.fix.needs === 'approval' && !yes)) return result;
+    if (result.ready || step.fix.needs === 'person' || !yes) return result;
     if (done.has(step.id)) throw new Error(`"${step.fix.explain}" finished, but did not work. ${step.detail}.`);
     done.add(step.id);
     onStep(step.fix.explain);

@@ -25,7 +25,6 @@ test('the changelog has release notes for the current version', () => {
   assert.equal(r.status, 0, r.stderr);
   assert.ok(r.stdout.trim().length > 0);
   assert.doesNotMatch(r.stdout, /^## /m, 'the notes stop at the next version');
-  assert.match(readFileSync(new URL('../CHANGELOG.md', import.meta.url), 'utf8'), /^## Unreleased$/m);
 });
 
 test('a version without release notes cannot be released', () => {

@@ -289,6 +289,25 @@ test('driver checks live controls again and scrolls only the resolved list', asy
   assert.deepEqual(calls, [['scroll', { elementId: 'list-id', direction: 'down', distance: 0.65 }]]);
 });
 
+test('a row that scrolls sideways does not stop the list under it, or around it, from being scrolled', async () => {
+  const { iosDriver } = await import('../skills/uxmate/scripts/lib/drivers/ios.mjs');
+  const at = (type, y, height, children = []) => ({ type, label: '', rect: { x: 0, y, width: 390, height }, isVisible: '1', children });
+  const chips = at('ScrollView', 100, 50), text = { ...at('StaticText', 300, 20), label: 'Work' }, rects = { chips: chips.rect, list: { x: 0, y: 150, width: 390, height: 650 } };
+  for (const children of [[chips, at('ScrollView', 150, 650, [text])], [at('ScrollView', 150, 650, [chips, text])]]) {
+    const calls = [], api = {
+      mobile: async (name, params) => name === 'activeAppInfo' ? { bundleId: 'offline' } : void calls.push(params),
+      source: async () => ({ type: 'Application', rect: { x: 0, y: 0, width: 390, height: 844 }, children }),
+      call: async path => path === '/elements' ? ['chips', 'list'].map(id => ({ 'element-6066-11e4-a52e-4f735466cecf': id })) : rects[path.split('/')[2]],
+    };
+    const driver = iosDriver(api, { ios: { bundleId: 'offline' } });
+    await driver.explore({ type: 'swipe', value: 'up', container: 'ScrollView' });
+    assert.equal(calls[0].elementId, 'list');
+    const { run, driver: fake } = setup({ navigation: [] }), tree = await driver.tree();
+    fake.tree = async () => tree; fake.explore = async () => {};
+    assert.deepEqual((await run()).skipped.map(s => s.reason).filter(r => /scroll/i.test(r)), ['End of scroll or repeated content']);
+  }
+});
+
 test('a changed destination stops a proposed walk before further taps', async () => {
   const x = setup();
   await x.run();
@@ -299,4 +318,125 @@ test('a changed destination stops a proposed walk before further taps', async ()
   const result = await walk(x.dir, about.id, { open: x.open, approveActions: true });
   assert.match(result.steps[1].error, /Unexpected native screen/);
   assert.deepEqual(x.events, ['launch', 'Settings', 'close']);
+});
+
+test('a screen without a heading is named after its largest text near the top, which does not change what screen it is', () => {
+  const at = (name, y, h) => c('text', name, '', { frame: [10, y, 100, h] });
+  const work = [at('9 forms', 60, 14), at('Work', 90, 34), at('A very big number', 700, 60)];
+  assert.equal(screenOf(work).title, 'Work');
+  assert.equal(screenOf(work).url, screenOf(work.map(x => ({ ...x, frame: undefined }))).url);
+  assert.equal(screenOf([c('image', 'Logo')]).title, 'Untitled screen');
+  const bar = c('heading', '', 'RNSScreen', { type: 'NavigationBar' });
+  assert.equal(screenOf([bar, ...work]).title, 'Work');
+  assert.equal(screenOf([bar]).title, 'RNSScreen');
+});
+
+test('scrolling a screen without a heading does not make it another screen', async () => {
+  const { driver, run } = setup({ navigation: [] });
+  const at = (name, id) => c('text', name, id, { frame: [10, 60, 100, 20] });
+  let down = false;
+  Object.assign(driver, { start: async () => { down = false; }, restart: async () => { down = false; }, explore: async () => { down = true; }, tree: async () => [scroll, down ? at('Overdue', 'overdue') : at('Work', 'work')] });
+  const result = await run();
+  assert.deepEqual(result.skipped.filter(s => /changed the destination/.test(s.reason)), []);
+  assert.equal(result.pages[0].scrolls.length, 1);
+});
+
+test('details that load late are not taken for another screen', async () => {
+  const x = setup({ navigation: [{ accessibilityIdentifier: 'task.1' }] }), first = x.driver.tree;
+  // The count comes in while the first picture is taken, and again a moment after every restart.
+  let looks = 0, taken = false;
+  const restart = x.driver.restart; x.driver.restart = async () => { looks = 0; await restart(); };
+  x.driver.settle = async () => { looks++; };
+  x.driver.screenshot = async (file) => { taken = true; writeFileSync(file, PNG); return true; };
+  x.driver.tree = async () => { const tree = await first(); return tree === home ? [...home, c('text', taken && looks !== 0 || taken && !x.events.includes('reset') ? '3 forms' : '0 forms', 'count')] : tree; };
+  const result = await x.run();
+  assert.ok(result.pages[0].controls.some((c) => c.name === '3 forms'));
+  assert.equal(result.failedPaths, 0);
+  assert.ok(result.pages.some((p) => p.title === 'Task'));
+});
+
+test('a custom tab bar is followed once, not again from every screen', async () => {
+  const at = (name, y, containers = []) => ({ ...button(name, ''), containers, frame: [10, y, 80, 40] }), bar = [at('Work', 800), at('Map', 800), at('Me', 800)];
+  const x = setup({ navigation: ['Work', 'Map', 'Me', 'Open'].map((name) => ({ name })) });
+  let on = 'Work', restarts = 0; const tapped = [];
+  Object.assign(x.driver, { start: async () => { on = 'Work'; }, restart: async () => { on = 'Work'; restarts++; }, explore: async (a) => { tapped.push(a.name); on = a.name === 'Open' ? `${on} detail` : a.name; },
+    tree: async () => [title(on), ...(/detail/.test(on) ? [] : [at('Open', 200, ['ScrollView'])]), ...bar] });
+  const result = await x.run();
+  assert.deepEqual(result.pages.map((p) => p.title).sort(), ['Map', 'Map detail', 'Me', 'Me detail', 'Work', 'Work detail']);
+  assert.ok(result.actions < 20, `${result.actions} actions`);
+  assert.ok(restarts <= 3, `the app was restarted ${restarts} times`);
+  assert.ok(result.skipped.some((s) => /Followed from another screen/.test(s.reason)));
+});
+
+test('a row of buttons at the top of a short screen is not taken for a tab bar', async () => {
+  const row = (...names) => names.map((name, i) => ({ ...button(name, ''), frame: [10 + 90 * i, 100, 80, 40] }));
+  const x = setup({ navigation: ['Alpha', 'Beta'].map((name) => ({ name })) });
+  let on = 'Home';
+  const reset = async () => { on = 'Home'; };
+  Object.assign(x.driver, { start: reset, restart: reset, explore: async (a) => { on = a.name === 'Alpha' ? 'Alpha' : `Beta of ${on}`; },
+    tree: async () => [title(on), ...(/Beta/.test(on) ? [] : row('Alpha', 'Beta', 'Gamma'))] });
+  const { pages } = await x.run();
+  assert.deepEqual(pages.find((p) => p.title === 'Beta of Home')?.path.map((h) => h.action.name), ['Beta']);
+});
+
+test('a button that shares its words and place with one on another screen is not taken for a tab', async () => {
+  const at = (name, y) => ({ ...button(name, ''), frame: [10, y, 80, 40] });
+  const x = setup({ navigation: ['Alpha', 'Beta'].map((name) => ({ name })) });
+  let on = 'Home';
+  Object.assign(x.driver, { start: async () => { on = 'Home'; }, restart: async () => { on = 'Home'; }, explore: async (a) => { on = a.name === 'Alpha' ? 'Alpha' : `Beta of ${on}`; },
+    tree: async () => [title(on), ...(on === 'Home' ? [at('Alpha', 700), at('Beta', 800)] : on === 'Alpha' ? [at('Beta', 800)] : [])] });
+  const { pages } = await x.run(), page = (name) => pages.find((p) => p.title === name);
+  assert.deepEqual(page('Beta of Home').path.map((h) => h.action.name), ['Beta']);
+  assert.deepEqual(page('Beta of Alpha').path.map((h) => h.action.name), ['Alpha', 'Beta']);
+});
+
+test('a row that finishes loading while a scrolled list is photographed is followed by its final name', async () => {
+  const x = setup({ navigation: [{ name: 'Ready row' }] });
+  let on = 'top', loaded = false;
+  const reset = async () => { on = 'top'; };
+  Object.assign(x.driver, { start: reset, restart: reset, explore: async (a) => { on = a.type === 'swipe' ? 'bottom' : a.name; },
+    screenshot: async (file) => { if (on === 'bottom') loaded = true; writeFileSync(file, PNG); },
+    tree: async () => on === 'Ready row' ? [title('Row')] : [title('List'), scroll, on === 'top' ? c('text', 'Intro') : item(loaded ? 'Ready row' : 'Loading row', '')] });
+  const { pages, failedPaths } = await x.run();
+  assert.equal(failedPaths, 0);
+  assert.ok(pages[0].scrolls[0].controls.some((k) => k.name === 'Ready row'));
+  assert.ok(pages.some((p) => p.title === 'Row'));
+});
+
+test('segments of a screen are not taken for the tabs of the app', async () => {
+  const segment = (name) => c('tab', name, '', { containers: ['SegmentedControl'] });
+  const x = setup({ navigation: ['Alpha', 'Beta'].map((name) => ({ name })) });
+  let on = 'Home';
+  const reset = async () => { on = 'Home'; };
+  Object.assign(x.driver, { start: reset, restart: reset, explore: async (a) => { on = a.name === 'Alpha' ? 'Alpha' : `Beta of ${on}`; },
+    tree: async () => [title(on), ...(on === 'Home' ? [segment('Alpha'), segment('Beta')] : on === 'Alpha' ? [segment('Beta')] : [])] });
+  const { pages } = await x.run(), pathTo = (name) => pages.find((p) => p.title === name)?.path.map((h) => h.action.name);
+  assert.deepEqual(pathTo('Beta of Home'), ['Beta']);
+  assert.deepEqual(pathTo('Beta of Alpha'), ['Alpha', 'Beta']);
+});
+
+test('a starting screen that had not finished loading at first is replaced by the one later launches agree on', async () => {
+  const x = setup({ navigation: ['Site A', 'Site B'].map((name) => ({ name })) });
+  let on = 'Work', launches = 0;
+  const reset = async () => { on = 'Work'; launches++; };
+  Object.assign(x.driver, { start: reset, restart: reset, explore: async (a) => { on = a.name; },
+    tree: async () => on === 'Work' ? [title('Work'), launches > 1 ? c('text', '3 forms', 'count') : c('text', 'Error loading', 'late'), item('Site A', ''), item('Site B', '')] : [title(on)] });
+  const { pages, failedPaths } = await x.run();
+  assert.equal(failedPaths, 0);
+  assert.deepEqual(pages.map((p) => p.title).sort(), ['Site A', 'Site B', 'Work']);
+  // The saved page is of that screen too, so it matches what a replay expects.
+  assert.ok(pages[0].controls.some((k) => k.name === '3 forms'));
+  assert.equal(pages[0].url, screenOf(await (reset(), x.driver.tree())).url);
+});
+
+test('a list whose details load later is still the same step on the way to its rows', async () => {
+  const x = setup({ navigation: ['In progress', 'Site A', 'Site B'].map((name) => ({ name })) });
+  let on = 'Work', visits = 0;
+  const reset = async () => { on = 'Work'; };
+  Object.assign(x.driver, { start: reset, restart: reset, explore: async (a) => { on = a.name; if (on === 'In progress') visits++; },
+    tree: async () => on === 'Work' ? [title('Work'), button('In progress', '')]
+      : on === 'In progress' ? [title(on), item('Site A', ''), item('Site B', ''), item(visits > 1 ? '3 forms' : 'Loading', '')] : [title(on)] });
+  const { pages, failedPaths } = await x.run();
+  assert.equal(failedPaths, 0);
+  assert.deepEqual(pages.map((p) => p.title).sort(), ['In progress', 'Site A', 'Site B', 'Work']);
 });

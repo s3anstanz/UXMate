@@ -55,6 +55,8 @@ export function report(dir, { issueIds } = {}) {
     else if (result.outcome === 'blocked') untested.push({ ...a, reason: result.notes.trim() || 'Blocked' });
     else if (a.lens === 'recheck' && result.outcome === 'passed' && !result.notes.trim()) {
       untested.push({ ...a, reason: 'Missing recheck observation in notes' });
+    } else if (result.outcome === 'issues' && !['recheck', 'verify'].includes(a.lens) && !findings.some(f => f.assignmentId === a.id)) {
+      untested.push({ ...a, reason: 'It reported issues, but its finding is missing. Another finding with the same id may have replaced it' });
     } else completed.set(a.id, result);
   }
   if (target && findings.length && completed.get(assignments[0].id)?.outcome === 'passed') {

@@ -37,8 +37,15 @@ final class Tasks: ObservableObject {
 @main
 struct Tidy: App {
     @StateObject private var tasks = Tasks()
+    @AppStorage("locked") private var locked = ProcessInfo.processInfo.arguments.contains("--sign-in")
+    @AppStorage("signedIn") private var signedIn = false
+    init() {
+        // Remembered, because only the first launch gets the arguments.
+        if ProcessInfo.processInfo.arguments.contains("--sign-in") { UserDefaults.standard.set(true, forKey: "locked") }
+    }
     var body: some Scene {
         WindowGroup {
+            if locked && !signedIn { SignIn(signedIn: $signedIn) } else {
             TabView {
                 Inbox().tabItem { Label("Tasks", systemImage: "checklist") }
                 NavigationStack {
@@ -80,10 +87,23 @@ struct Tidy: App {
                     }.navigationTitle("Settings")
                 }.tabItem { Label("Settings", systemImage: "gear") }
             }.environmentObject(tasks).tint(.indigo)
+            }
         }
     }
     @State private var selected: Item?
     @State private var showAlert = false
+}
+
+/// Shown after a launch with --sign-in, until someone signs in. Any password works.
+struct SignIn: View {
+    @Binding var signedIn: Bool
+    @State private var password = ""
+    var body: some View {
+        Form {
+            SecureField("Password", text: $password).accessibilityIdentifier("signin.password")
+            Button("Sign in") { signedIn = true }.disabled(password.isEmpty)
+        }
+    }
 }
 
 struct Inbox: View {
@@ -116,6 +136,7 @@ struct Inbox: View {
 
 struct Detail: View {
     let item: Item
+    @EnvironmentObject var tasks: Tasks
     @State private var editing = false
     @State private var title = ""
     var body: some View {
@@ -127,13 +148,19 @@ struct Detail: View {
         .onAppear { title = item.title }
         .navigationTitle("Task")
         .sheet(isPresented: $editing) {
-            EditTask(title: $title)
+            EditTask(title: $title) { saved in
+                // Planted fault: the normal build updates the preview only.
+                #if FIXED
+                if let i = tasks.items.firstIndex(where: { $0.id == item.id }) { tasks.items[i].title = saved }
+                #endif
+            }
         }
     }
 }
 
 struct EditTask: View {
     @Binding var title: String
+    let save: (String) -> Void
     @State private var draft = ""
     @Environment(\.dismiss) private var dismiss
     var body: some View {
@@ -141,8 +168,8 @@ struct EditTask: View {
             Form {
                 TextField("Title", text: $draft).accessibilityIdentifier("edit.title")
                 Button("Save") {
-                    // Planted fault: update the preview only.
                     title = draft
+                    save(draft)
                     dismiss()
                 }.accessibilityIdentifier("edit.save")
             }.navigationTitle("Edit task").onAppear { draft = title }

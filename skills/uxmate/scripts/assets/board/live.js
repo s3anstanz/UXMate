@@ -127,7 +127,7 @@ function waitingRoom() {
   if (!el.firstChild) el.append(...[0, 1, 2].map(i => h('div', { class: 'column' }, i === 1 ? h('div', { class: 'frame first' }) : [0, 1, 2].map(n => h('div', { class: 'frame', style: `--d:${(i ? 3 + n : n) * .3}s` })))));
   el.classList.toggle('still', stuck());
   const first = el.querySelector('.first');
-  if (B.live.first && first.dataset.at !== String(B.live.first)) { first.dataset.at = B.live.first; first.classList.remove('in'); first.replaceChildren(); const img = h('img', { alt: `The first screen of ${B.project}`, onload: () => first.classList.add('in'), onerror: () => img.remove() }); img.src = `${link('first')}&at=${B.live.first}`; first.append(img); }
+  if (B.live.first && first.dataset.at !== String(B.live.first)) { first.dataset.at = B.live.first; first.classList.remove('in'); first.replaceChildren(); const img = h('img', { alt: `The first screen of ${B.project}`, onload: () => { if (B.ios) { first.style.setProperty('--shape', img.naturalWidth / img.naturalHeight); first.classList.toggle('island', hasIsland(img.naturalWidth)); first.classList.toggle('square', img.naturalWidth > img.naturalHeight / 2); } first.classList.add('in'); }, onerror: () => img.remove() }); img.src = `${link('first')}&at=${B.live.first}`; first.append(img); }
 }
 
 const WHILE = ['Your first screen shows while the code is read.', 'Screens land here as they are reached.', 'Three researchers each look at different evidence.', 'Every step is performed in the app and photographed.', 'The board opens for review again when this is done.', 'A bug counts once a second tester repeats it.', 'The report holds this board and everything that was found.'];
@@ -150,9 +150,9 @@ function buildGate() {
   el.behind = h('div', { class: 'behind' }); el.badge = h('div', { class: 'badge', 'aria-hidden': 'true' }, svg);
   el.title = h('h2', {}); el.text = h('p', { role: 'status' }); el.oops = h('p', { class: 'oops', role: 'alert' });
   el.go = h('button', { class: 'btn go big', type: 'submit' }); el.other = h('button', { class: 'quiet', type: 'button', onclick: () => el.instead() });
-  const open = async e => { e.preventDefault(); if (el.go.hidden) return; el.go.disabled = true; const said = await tellServer('signin', { url: el.field.value }); el.go.disabled = false; el.oops.textContent = said; if (!said) wanted = false; };
-  el.box = h('form', { class: 'gate', onsubmit: open }, h('div', { class: 'bar' }, h('i', { 'aria-hidden': 'true' }), h('i', { 'aria-hidden': 'true' }), h('i', { 'aria-hidden': 'true' }), h('label', { for: 'where' }, h('span', {}, 'Sign-in page'), el.field)),
-    h('div', { class: 'view' }, el.behind, h('div', { class: 'ask-in' }, el.badge, el.title, el.text, el.oops, el.go, el.other, h('p', { class: 'small' }, 'UXMate never sees your password, and forgets the sign-in when this audit ends.'))));
+  const open = async e => { e.preventDefault(); if (el.go.hidden) return; el.go.disabled = true; const s = B.live.signIn, said = await (s.phone && s.state === 'open' ? tellServer('signedin') : tellServer('signin', { url: el.field.value })); el.go.disabled = false; el.oops.textContent = said; if (!said) wanted = false; };
+  el.box = h('form', { class: 'gate', onsubmit: open }, h('div', { class: 'bar' }, h('i', { 'aria-hidden': 'true' }), h('i', { 'aria-hidden': 'true' }), h('i', { 'aria-hidden': 'true' }), B.live.signIn.phone ? h('span', { class: 'phone-name' }, B.live.signIn.phone) : h('label', { for: 'where' }, h('span', {}, 'Sign-in page'), el.field)),
+    h('div', { class: 'view' }, el.behind, h('div', { class: 'ask-in' }, el.badge, el.title, el.text, el.oops, el.go, el.other, h('p', { class: 'small' }, B.live.signIn.phone ? 'UXMate never sees your password, and deletes this simulator when the audit ends.' : 'UXMate never sees your password, and forgets the sign-in when this audit ends.'))));
   $('#signin').append(el.box);
   return el;
 }
@@ -170,16 +170,17 @@ function signInCard() {
   const on = !!B.live && (wantsSignIn() || welcome); document.body.classList.toggle('signing', on); room.hidden = !on;
   if (!on) { if (gate) { gate.box.remove(); gate = null; } return; }
   const fresh = !gate; gate ??= buildGate(); putBehind(gate);
-  const mode = welcome ? 'in' : s.state === 'open' ? s.checking ? 'checking' : 'open' : 'ask', sig = [mode, s.problem, s.url, wanted].join();
+  const mode = welcome ? 'in' : s.state === 'open' ? s.checking === 'starting' ? 'starting' : s.checking ? 'checking' : 'open' : 'ask', sig = [mode, s.problem, s.url, wanted].join();
   if (gate.sig === sig) return; gate.sig = sig;
   const { box, field, path, title, text, oops, go, other } = gate, busy = mode !== 'ask';
   box.dataset.mode = mode; path.setAttribute('d', mode === 'in' ? TICK : KEY);
-  if (fresh || busy) field.value = s.url; field.readOnly = busy;
-  title.textContent = { ask: `Sign in to ${B.project}`, open: 'Over to Chrome', checking: 'Almost there', in: 'You\u2019re in' }[mode];
-  text.textContent = { ask: 'Do it once, the way you always do. The audit then sees your app as you see it.', open: 'Finish in the window that just opened. It closes by itself.', checking: 'Checking that your app lets UXMate in.', in: 'The audit carries on from here.' }[mode];
+  if (fresh || busy) field.value = s.url ?? ''; field.readOnly = busy;
+  title.textContent = { ask: `Sign in to ${B.project}`, starting: 'Starting the simulator', open: s.phone ? 'Over to the simulator' : 'Over to Chrome', checking: 'Almost there', in: 'You\u2019re in' }[mode];
+  text.textContent = { ask: 'Do it once, the way you always do. The audit then sees your app as you see it.', starting: 'Your app opens on it in a minute or so.', open: s.phone ? `Sign in on the one named “${s.phone}”, then come back here.` : 'Finish in the window that just opened. It closes by itself.', checking: s.phone ? 'Saving the sign-in for this audit.' : 'Checking that your app lets UXMate in.', in: 'The audit carries on from here.' }[mode];
   oops.textContent = mode === 'in' ? '' : s.problem;
-  go.textContent = s.problem ? 'Try again in Chrome' : 'Sign in with Chrome'; go.hidden = busy;
-  other.hidden = mode === 'in' || mode === 'checking';
+  const inPhone = mode === 'open' && s.phone;
+  go.textContent = inPhone ? 'I\u2019m signed in' : s.phone ? s.problem ? 'Try again' : 'Open the simulator' : s.problem ? 'Try again in Chrome' : 'Sign in with Chrome'; go.hidden = busy && !inPhone;
+  other.hidden = ['in', 'checking', 'starting'].includes(mode) || !!inPhone;
   other.textContent = busy ? 'I\u2019m in, but the window is still open' : wanted ? 'Not now' : 'Continue without signing in';
   gate.instead = () => busy ? tellServer('signedin') : wanted ? (wanted = false, signInCard(), showLive()) : tellServer('skip');
 }

@@ -2,7 +2,7 @@ import { createRequire } from 'node:module';
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { asksToSignIn, isAllowed, isOffLimits, isSignInAddress, resolveValue } from '../safety.mjs';
+import { asksToSignIn, isAllowed, isOffLimits, isRiskyName, isSignInAddress, resolveValue } from '../safety.mjs';
 import { expireSession, readSession, renewSession } from '../session.mjs';
 
 const SCRIPTS = fileURLToPath(new URL('../..', import.meta.url)).replace(/[\\/]$/, '');
@@ -60,7 +60,7 @@ const PAGE_CONTROLS = () => {
     });
 };
 
-const WAIT_MS = 15000, CHECK_MS = 5000, COVERED_MS = 1000, STILL_MS = 3000;
+const WAIT_MS = 15000, CHECK_MS = 5000, COVERED_MS = 1000, STILL_MS = 3000, DATA_MS = 8000, QUIET_MS = 150;
 /** The desktop window that pages are explored and recorded in. */
 export const DESKTOP = { width: 1280, height: 800 };
 
@@ -85,6 +85,15 @@ const REACH = el => {
   const there = land();
   for (const [p, top, left] of held) p.scrollTo({ top, left, behavior: 'instant' });
   return there;
+};
+/**
+ * Whether an open dialog lies over some words. Words on the page behind it are drawn, but are not what the person
+ * sees. A notice that lets clicks through is on top even though a click would land on the dialog.
+ */
+const BEHIND = el => {
+  if (getComputedStyle(el).pointerEvents === 'none') return false;
+  const r = el.getBoundingClientRect(), over = el.getRootNode().elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)?.closest('dialog, [role=dialog], [role=alertdialog], [aria-modal=true]');
+  return Boolean(over) && !over.contains(el);
 };
 const TOGGLES = ['checkbox', 'radio', 'switch'], CONTROLS = ['button', 'link', 'textbox', 'combobox', 'tab', 'menuitem', ...TOGGLES];
 const described = ({ role, name, url, absent }) => {
@@ -124,7 +133,7 @@ export async function openWeb(dir, config, { phone = false, signedOut = false, v
   const session = signedOut ? null : await readSession(dir, config);
   // The app may pass through its sign-in site on the way in, as it did when the person signed in.
   const mayOpen = url => !isOffLimits(url, config) && (isAllowed(url, config) || Boolean(session?.through.includes(new URL(url).host)));
-  const offLimits = url => new Error(`${url} is off limits: the person asked to leave it alone`);
+  const offLimits = url => new Error(`${url} is off limits for this audit`);
   const browser = await launchBrowser(dir);
   const context = await browser.newContext({ viewport: { width: viewport.width, height: viewport.height }, serviceWorkers: 'block', ...(session ? { storageState: session.state } : {}), ...(phone ? { isMobile: true, hasTouch: true, deviceScaleFactor: 2 } : {}) });
   const refused = [];
@@ -157,10 +166,36 @@ export async function openWeb(dir, config, { phone = false, signedOut = false, v
 
   // "networkidle" resolves after 500 ms of quiet. Track that so it is not blamed on the app.
   let waited = 0;
-  const settle = async () => {
+  // It happens once for each page that loads, so it says nothing about data a click asks for later on the same page.
+  // Follow those requests here, by when they started.
+  const net = await context.newCDPSession(page), asking = new Map();
+  net.on('Network.requestWillBeSent', e => { if (['XHR', 'Fetch'].includes(e.type)) asking.set(e.requestId, Date.now()); });
+  for (const over of ['Network.loadingFinished', 'Network.loadingFailed']) net.on(over, e => asking.delete(e.requestId));
+  // A stream of events stays open for good, so it is never waited for.
+  net.on('Network.responseReceived', e => { if (e.response.mimeType === 'text/event-stream') asking.delete(e.requestId); });
+  // A page that is left takes its requests with it.
+  net.on('Page.frameNavigated', e => { if (!e.frame.parentId) asking.clear(); });
+  await Promise.all([net.send('Network.enable'), net.send('Page.enable')]);
+  // The browser reports what a click asked for before it answers this, however busy the computer is.
+  const caughtUp = () => net.send('Runtime.evaluate', { expression: '0' }).catch(() => {});
+  /** Waits for the page to load, and for the data asked for since `since`. Connections from before then do not count. */
+  const settle = async since => {
     const began = Date.now();
     const idle = await page.waitForLoadState('networkidle', { timeout: 3000 }).then(() => true, () => false);
     waited += idle ? Math.min(500, Date.now() - began) : Date.now() - began;
+    await caughtUp();
+    const open = () => [...asking].filter(([, at]) => at >= since).map(([id]) => id), end = Date.now() + DATA_MS;
+    // Data often asks for more data, so it has to stay quiet for a moment.
+    // A turn can take longer than that moment on a busy page, so look at what is open before the time.
+    let quiet = Date.now();
+    while (Date.now() < end) {
+      if (open().length) quiet = Date.now();
+      else if (Date.now() - quiet >= QUIET_MS) break;
+      await page.waitForTimeout(25); await caughtUp();
+    }
+    waited += Math.min(QUIET_MS, Date.now() - quiet);
+    // Whatever is still open is probably meant to stay open, so do not wait for it again.
+    for (const id of open()) asking.delete(id);
   };
   // A click or key press can start loading a page just after it returns. Wait for that page, so
   // the next thing read is the new page and not the one being left.
@@ -212,7 +247,7 @@ export async function openWeb(dir, config, { phone = false, signedOut = false, v
     const target = new URL(url, config.baseUrl).href;
     if (!isAllowed(target, config)) throw new Error(`${target} is not an allowed host`);
     if (isOffLimits(target, config)) throw offLimits(target);
-    const before = refused.length;
+    const before = refused.length, began = Date.now();
     try { await openPage(target); }
     catch (e) {
       if (refused.length > before) {
@@ -223,7 +258,7 @@ export async function openWeb(dir, config, { phone = false, signedOut = false, v
       if (/ERR_CONNECTION|ERR_NAME|ERR_ADDRESS/.test(e.message)) throw new Error(`Could not reach ${target}. Is the app running?`, { cause: e });
       throw new Error(`${target} did not load: ${e.message.split('\n')[0]}`, { cause: e });
     }
-    await settle();
+    await settle(began);
     // A page can move itself to another address without loading it, so ask the page where it ended up.
     // A move between hash routes can take a moment to reach page.url().
     const landed = await page.evaluate(() => location.href).catch(() => page.url());
@@ -239,7 +274,9 @@ export async function openWeb(dir, config, { phone = false, signedOut = false, v
     const target = page.getByRole(role ?? 'button', name === undefined ? {} : { name, exact: true });
     const loose = page.getByRole(role ?? 'button', { name });
     // Password and unusual fields have no textbox role, so fall back to their label.
-    const options = [target, loose, ...(name ? [page.getByLabel(name, { exact: true }), page.getByPlaceholder(name, { exact: true })] : [])];
+    const options = [target, loose, ...(name ? [page.getByLabel(name, { exact: true }), page.getByPlaceholder(name, { exact: true })] : []),
+      // A dropdown is a field too, for a step that does not say which kind it fills.
+      ...(name && role === 'textbox' ? [page.getByRole('combobox', { name, exact: true })] : [])];
     const began = Date.now(), end = began + 5000;
     do {
       // A page behind a dialog keeps its controls, often with the same names, so prefer one a click would reach.
@@ -256,6 +293,23 @@ export async function openWeb(dir, config, { phone = false, signedOut = false, v
     throw new Error(`No visible ${role ?? 'button'} named "${name ?? ''}" on ${page.url()}`);
   };
 
+  /** Picks an option of a dropdown by its words, or by its value. Options can load late, so it allows a few seconds. */
+  const choose = async (el, action) => {
+    const plain = s => s.trim().replace(/\s+/g, ' '), wanted = plain(resolveValue(action.value)), end = Date.now() + 5000;
+    for (;;) {
+      const options = (await el.evaluate(s => [...s.options].map(o => ({ label: o.label, value: o.value, off: o.disabled || Boolean(o.parentElement.disabled) }))))
+        .map((o, index) => ({ ...o, label: plain(o.label), index })).filter(o => !o.off);
+      const option = options.find(o => o.label === wanted) ?? options.find(o => o.value === wanted);
+      if (option) {
+        // Some dropdowns act as soon as an option is picked, so one that deletes is held back like a button that does.
+        if (isRiskyName(option.label) && !config.allowDestructive) throw new Error(`Refused "${option.label}": set allowDestructive in config.json to permit it`);
+        return void await el.selectOption({ index: option.index });
+      }
+      if (Date.now() >= end) throw new Error(`The dropdown "${action.name ?? ''}" has no option "${action.value}" to pick. It has: ${options.map(o => o.label).join(', ') || 'none'}`);
+      await page.waitForTimeout(100);
+    }
+  };
+
   /** Whether something is on screen now: a control or heading by role, plain words, or the page's address. */
   const holds = async ({ role, name, url }) => {
     if (url !== undefined) return page.url().startsWith(new URL(url, config.baseUrl).href);
@@ -263,7 +317,8 @@ export async function openWeb(dir, config, { phone = false, signedOut = false, v
     for (const el of await found.all().catch(() => [])) {
       if (!await el.isVisible().catch(() => false)) continue;
       // A control behind an open dialog is drawn but cannot be used, so it does not count as showing.
-      if (!CONTROLS.includes(role) || await el.evaluate(REACH).catch(() => 'covered') !== 'covered') return true;
+      // Nor do words that a dialog lies over.
+      if (CONTROLS.includes(role) ? await el.evaluate(REACH).catch(() => 'covered') !== 'covered' : !await el.evaluate(BEHIND).catch(() => true)) return true;
     }
     return false;
   };
@@ -275,6 +330,58 @@ export async function openWeb(dir, config, { phone = false, signedOut = false, v
       if (Date.now() >= end) return false;
       await page.waitForTimeout(100);
     }
+  };
+
+  /**
+   * Whether the account or workspace named by "mustShow" is still the one in use. Being behind a dialog is fine here.
+   * Some pages, and most phones, never show it. The app's first page then decides, in a desktop-size tab of its own.
+   * A workspace can also be part of the address, which that tab would not notice. So when a control such as a
+   * workspace switcher is named, the same control on this page must not name another workspace.
+   */
+  let moved = false, sawSignIn = false;
+  /**
+   * How to find the same control on another page: by an id of its own, or by its place and styling in the header or a
+   * sidebar. Nothing when it has neither, because another button could then be in the same place.
+   */
+  const SAME = el => {
+    if (el.id) return `#${CSS.escape(el.id)}`;
+    if (el.dataset.testid) return `[data-testid="${CSS.escape(el.dataset.testid)}"]`;
+    if (!el.classList.length || !el.closest('header, nav, aside, [role=banner], [role=navigation], [role=complementary]')) return null;
+    const path = [];
+    for (let e = el; e.parentElement; e = e.parentElement) path.unshift(`${e.localName}:nth-child(${[...e.parentElement.children].indexOf(e) + 1})`);
+    return `:root > ${path.join(' > ')}${[...el.classList].map(c => `.${CSS.escape(c)}`).join('')}`;
+  };
+  const inPlace = async () => {
+    const { role, name } = config.mustShow;
+    const shows = async at => {
+      const found = role && role !== 'text' ? at.getByRole(role, { name, exact: true, includeHidden: true }) : at.getByText(name, { exact: true });
+      for (const el of await found.all().catch(() => [])) if (await el.isVisible().catch(() => false)) return el;
+    };
+    /** Whether the control seen on the first page names something else here. The page gets a moment to fill it in. */
+    const renamed = async there => {
+      if (!CONTROLS.includes(role)) return false;
+      const same = await there.evaluate(SAME).catch(() => null);
+      if (!same) return false;
+      const named = async what => await page.locator(same).and(page.getByRole(role, { name: what, exact: true, includeHidden: true })).count() > 0;
+      for (const end = Date.now() + 2000; ; await page.waitForTimeout(100)) {
+        if (!await named(/\S/) || await named(name)) return false;
+        if (Date.now() >= end) return true;
+      }
+    };
+    if (await shows(page)) return true;
+    const seen = refused.length, kept = logs, tab = await context.newPage();
+    logs = { consoleErrors: [], failedRequests: [] };
+    try {
+      await tab.setViewportSize(DESKTOP);
+      await tab.goto(config.baseUrl, { waitUntil: 'load', timeout: 20000 }).catch(() => {});
+      for (const end = Date.now() + CHECK_MS; ; await tab.waitForTimeout(100)) {
+        const there = await shows(tab);
+        if (there) return !await renamed(there);
+        // A workflow about signing in may not be signed in yet.
+        if (signedOut && await asksToSignIn(tab, config)) return true;
+        if (Date.now() >= end) return false;
+      }
+    } finally { refused.length = seen; logs = kept; await tab.close().catch(() => {}); }
   };
 
   // A page with no phone layout is laid out wider than the phone and shrunk to fit, so ask the page.
@@ -292,10 +399,21 @@ export async function openWeb(dir, config, { phone = false, signedOut = false, v
       catch (e) { walled ||= Boolean(e.walled) || refused.length > before && !isOffLimits(refused.at(-1), config); expired = Boolean(session) && walled; throw e; }
     },
     goto,
+    /** Stops the audit when it is not in the account or workspace that "mustShow" names. `by` is what may have moved it. */
+    async stayed(by) {
+      // A workflow about signing in starts signed out, so there is no workspace until it leaves the sign-in page.
+      if (!config.mustShow || signedOut && (!sawSignIn || await asksToSignIn(page, config)) || await inPlace()) return;
+      moved = true;
+      const { name } = config.mustShow, query = by && URL.canParse(by) && [...new URL(by).searchParams.keys()][0];
+      throw Object.assign(new Error(by
+        ? `Stopped: "${name}" no longer shows after ${by}, so it may have moved to another account or workspace. ${query ? `If so, add "?${query}=" to` : 'If so, leave it out, or add its path to'} "offLimits" in config.json. Check that the app is back in the right place, then run this again.`
+        : `Stopped: "${name}" does not show in the app. This may be another account or workspace. Ask the person to switch to the right one, or correct "mustShow" in config.json.`), { moved: true });
+    },
     /** Performs one action. Returns how long the app took in ms, and where the control was (0 to 1). */
     async act(action) {
       const before = refused.length, asked = moves.asked, from = page.url();
-      const presses = ['click', 'press'].includes(action.type), asking = session && presses && await asksToSignIn(page, config).catch(() => false), began = Date.now();
+      let presses = ['click', 'press'].includes(action.type);
+      const asking = session && presses && await asksToSignIn(page, config).catch(() => false), began = Date.now();
       waited = 0;
       let box;
       const locate = async target => {
@@ -310,7 +428,12 @@ export async function openWeb(dir, config, { phone = false, signedOut = false, v
         // A styled checkbox sits under its own label. A person clicks the label, so click there too.
         await el.click({ force: TOGGLES.includes(action.role) && await el.evaluate(REACH) === 'label' });
       }
-      else if (action.type === 'fill') await (await locate({ role: 'textbox', ...action })).fill(resolveValue(action.value));
+      else if (action.type === 'fill') {
+        const el = await locate({ role: 'textbox', ...action });
+        // Picking an option can open a page, as a click can.
+        if (await el.evaluate(e => e.tagName === 'SELECT')) { presses = true; await choose(el, action); }
+        else await el.fill(resolveValue(action.value));
+      }
       else if (action.type === 'press') await page.keyboard.press(action.value);
       else if (action.type === 'swipe') await page.mouse.wheel(0, action.value === 'down' ? -600 : 600);
       else if (action.type === 'wait') {
@@ -319,7 +442,7 @@ export async function openWeb(dir, config, { phone = false, signedOut = false, v
       else throw new Error(`Unknown action "${action.type}"`);
       if (presses) await arrive(asked);
       await page.waitForLoadState('load').catch(() => {});
-      await settle();
+      await settle(began);
       const ms = Math.max(1, Date.now() - began - waited), elsewhere = refused[before];
       // An app that changes pages without loading them only shows its new address afterwards.
       const barred = [...refused.slice(before), page.url()].find(u => isOffLimits(u, config));
@@ -328,6 +451,7 @@ export async function openWeb(dir, config, { phone = false, signedOut = false, v
       if (strayed()) throw await wall(page.url());
       // A page to change a password looks like a sign-in page too, so check that the sign-in still works.
       if (session && presses && (!asking || route(page.url()) !== route(from)) && await asksToSignIn(page, config) && await lapsed()) throw askedAgain();
+      if (signedOut) sawSignIn ||= await asksToSignIn(page, config).catch(() => false);
       return { ms, box };
     },
     /** Checks an expected outcome, allowing it a few seconds to appear. */
@@ -365,6 +489,7 @@ export async function openWeb(dir, config, { phone = false, signedOut = false, v
     async close() {
       try {
         if (expired) await expireSession(dir, session);
+        else if (moved) { /* keep the sign-in as it was before the move */ }
         else if (session && isAllowed(page.url(), config) && !isSignInAddress(page.url(), config)) await renewSession(dir, session, await context.storageState({ indexedDB: true }).catch(() => context.storageState()));
       } catch { /* the page is gone, so keep the sign-in as it was */ }
       await browser.close();

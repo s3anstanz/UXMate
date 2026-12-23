@@ -88,3 +88,18 @@ test('findings cannot hide blocked or missing results', () => {
     assert.match(readFileSync(join(dir, '.uxmate', 'report.' + ext), 'utf8'), /Stopped at checkout/);
   }
 });
+
+test('a check that reported issues but left no finding is listed, because another tester may have replaced its file', () => {
+  const dir = projectWith([flow('a')]);
+  submit(dir, { action: 'approve', decisions: { a: d('right') } });
+  assign(dir);
+  for (const lens of ['ux', 'happy']) writeState(dir, `results/a--${lens}`, { assignmentId: `a--${lens}`, by: `qa-${lens}`, outcome: 'issues', notes: '' });
+  // Both testers called their finding "focus", so the second file replaced the first.
+  writeState(dir, 'findings/focus', finding('focus', { kind: 'ux', assignmentId: 'a--ux' }));
+  writeState(dir, 'findings/focus', finding('focus', confirmed));
+  const lost = report(dir).untested.find(a => a.lens === 'ux');
+  assert.match(lost.reason, /finding.*missing/i);
+  assert.ok(!report(dir).untested.some(a => a.lens === 'happy'));
+  writeState(dir, 'findings/a--ux--focus', finding('a--ux--focus', { kind: 'ux', assignmentId: 'a--ux' }));
+  assert.ok(!report(dir).untested.some(a => a.lens === 'ux'));
+});

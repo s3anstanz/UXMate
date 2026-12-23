@@ -14,7 +14,7 @@
 
 ## Changelog
 
-<!-- The line this adds under "Unreleased" in CHANGELOG.md, or "Not user-facing". -->
+<!-- The line a user should read in the next release's notes, or "Not user-facing". Do not edit CHANGELOG.md: the release pull request collects these lines. -->
 
 ## Testing
 
