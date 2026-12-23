@@ -221,15 +221,18 @@ export async function walkSteps(dir, config, steps, shotFolder, { open, approveA
 
 const put = (o, key, value) => { if (value === undefined || value === null) delete o[key]; else o[key] = value; };
 
-/** Records a workflow on a desktop and on each phone in the config. `options.screens` can ask for just desktop or just phones. */
+/**
+ * Records a workflow on a desktop and on each phone in the config. `options.screens` can ask for just desktop or just phones.
+ * `options.from` is "looks" for a short walk that only looks around, which the live page and the board leave out.
+ */
 export async function walk(dir, workflowId, options = {}) {
-  const report = reporter(dir, 'walk');
+  const report = reporter(dir, options.from === 'looks' ? 'look' : 'walk');
   try { return await record(dir, workflowId, options, report); } finally { report.end(); }
 }
 
-async function record(dir, workflowId, { screens = ['desktop', 'phone'], ...options }, report) {
+async function record(dir, workflowId, { screens = ['desktop', 'phone'], from = 'workflows', ...options }, report) {
   const config = readState(dir, 'config'), out = {};
-  const state = readState(dir, 'workflows');
+  const state = readState(dir, from);
   const workflow = state.workflows.find(w => w.id === workflowId);
   if (!workflow) throw new Error(`No workflow "${workflowId}". Available: ${state.workflows.map(w => w.id).join(', ')}`);
   const ios = config.platform === 'ios';
@@ -255,9 +258,9 @@ async function record(dir, workflowId, { screens = ['desktop', 'phone'], ...opti
   /** The earlier pictures are gone by the time a walk stops, so what it did record is saved before the error goes on. */
   const kept = async (walking, keep) => {
     try { const steps = await walking; steps.forEach(keep); return steps; }
-    catch (e) { if (e.steps) { e.steps.forEach(keep); writeState(dir, 'workflows', state); } throw e; }
+    catch (e) { if (e.steps) { e.steps.forEach(keep); writeState(dir, from, state); } throw e; }
   };
-  const folder = ios ? `shots/${workflowId}/ios-${Date.now()}` : `shots/${workflowId}`, root = join(stateDir(dir), folder);
+  const own = from === 'looks' ? `shots/looks/${workflowId}` : `shots/${workflowId}`, folder = ios ? `${own}/ios-${Date.now()}` : own, root = join(stateDir(dir), folder);
   if (screens.includes('desktop')) {
     if (!ios && existsSync(root)) for (const f of readdirSync(root)) if (f !== 'phone' && f !== 'phones') rmSync(join(root, f), { recursive: true, force: true });
     out.desktopNotes = {};
@@ -305,7 +308,7 @@ async function record(dir, workflowId, { screens = ['desktop', 'phone'], ...opti
       else out.otherPhones.push({ device, steps: results, notes });
     }
   }
-  writeState(dir, 'workflows', state);
+  writeState(dir, from, state);
   out.outcomes = {};
   if (out.steps) out.outcomes.desktop = outcomes(workflow.steps, out.steps);
   if (out.phone) out.outcomes.phone = outcomes(workflow.steps, out.phone);

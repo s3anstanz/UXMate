@@ -12,4 +12,12 @@ Read all three proposals only after they are finished.
 
 Drop anything listed as rejected in `uxmate memory`, unless it truly changed. Reuse ids from earlier runs.
 
-Write titles the way a user would say them: "Create a task", not "Task creation flow". Keep step labels under about seven words.
+## Names
+
+Work each title out from what the last step leaves behind, then the goal, then the words the app uses.
+
+- Start with what the user does and name the thing: "Create a task", not "Task creation flow", "Tasks page" or "create-task".
+- Use one word for each thing across the board, and two to six words in all. Keep step labels under about seven words.
+- Do not promise more than the recording shows.
+
+`uxmate validate workflows` lists names that look like ids, screens or notes to yourself. Fix them before anyone sees the board.

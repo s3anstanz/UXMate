@@ -78,6 +78,8 @@ export function progress(dir, startedRun = loadMemory(dir).run) {
   }
   const shows = ['exploration', 'workflows'].filter(n => fresh(n) || n === 'exploration' && running.crawl);
   const showing = (stage, doing, more) => at(stage, doing, { shows, running, ...more });
+  // Workflows can be there already, written early or being recorded, while the app is still being explored.
+  if (running.crawl && !running.crawl.stopped) return showing(1, exploring(running.crawl));
   if (fresh('workflows')) {
     const { workflows } = readState(dir, 'workflows'), approval = fresh('approval') ? readState(dir, 'approval') : null;
     if (approval?.status === 'changes_requested') return showing(4, walks.length ? recording(walks) : 'Working on your feedback');
