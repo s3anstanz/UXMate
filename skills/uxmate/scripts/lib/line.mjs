@@ -132,6 +132,16 @@ export function dropOutdated(dir) {
 /** Each workflow in the line, as it is now. One that is no longer in the audit is left out. */
 export const lineNow = (dir, workflows) => loadLine(dir).items.flatMap(i => { const w = workflows.find(w => w.id === i.id); return w ? [asOfNow(i, w)] : []; });
 
+/** What testing found so far, with the findings that were worked on but not tested again. Those are still open, though their test was moved away. */
+export function testedSoFar(dir) {
+  const tests = testing(dir);
+  for (const { id, recheck = [] } of loadLine(dir).items.filter(i => i.state === 'done')) for (const f of recheck) {
+    const { found } = tests[id] ??= { checks: [], found: [] };
+    if (!found.some(x => x.title === f.title)) found.push({ ...f, again: true });
+  }
+  return tests;
+}
+
 /** Gives a workflow back to the person, with what became of each fix they asked for. */
 export function finishItem(dir, id, note = '') {
   const item = loadLine(dir).items.find(i => i.id === id && i.state === 'working');

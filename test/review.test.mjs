@@ -1,6 +1,6 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { boardData, send, submit, workflowHash, buildMap, fixRequest, writeReviewMarkdown } from '../skills/uxmate/scripts/lib/review.mjs';
 import { loadMemory } from '../skills/uxmate/scripts/lib/memory.mjs';
@@ -1002,6 +1002,15 @@ test('a note on something testing found stays when the workflow changes', async 
   await visit(page, /Flow a/); await list.getByRole('button', { name: /^A negative value/ }).click(); await list.getByRole('textbox').fill('Only for refunds'); await pressButton(list, 'Confirm');
   const state = readState(dir, 'workflows'); state.workflows[0].steps[0].friction = []; writeState(dir, 'workflows', state);
   await list.getByText('Extra screen').waitFor({ state: 'detached' }); await list.getByText('Only for refunds').waitFor();
+});
+
+test('a bug whose fix could not be tested stays in the list, and can be sent again', async t => {
+  const seen = { id: 'a--ux--minus', title: 'A negative value is accepted', state: 'confirmed', severity: 'high', steps: ['Type -5'], expected: 'A message', actual: 'It is saved', phone: false };
+  const setup = dir => { testedOnce({ fixes: [{ stepId: 'found-a--ux--minus', problem: seen.title, finding: seen }], recheck: [seen] })(dir); for (const f of ['minus', 'outline']) rmSync(join(dir, '.uxmate', 'findings', `a--ux--${f}.json`)); };
+  const { page, dir } = await board(t, [flow('a', { steps: [step('one', [], shot('one'))] }), flow('b')], { setup }), dock = page.locator('#dock');
+  await visit(page, /Flow a/); await listOf(page).getByRole('button', { name: /^A negative value is accepted.*not tested again yet/ }).waitFor();
+  await dock.getByText('If you send it again, your agent will fix 1 problem and test it.').waitFor();
+  await sendNow(page); await dock.getByRole('heading', { name: /^Sent/ }).waitFor(); assert.deepEqual(loadLine(dir).items[0].fixes.map(f => f.finding.title), [seen.title]);
 });
 
 test('a bug that only one tester saw says so on a workflow that is back', async t => {

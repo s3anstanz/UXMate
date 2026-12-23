@@ -10,20 +10,19 @@ import { PHONE, phonesFor } from './drivers/web.mjs';
 import { compareFlows } from './compare.mjs';
 import { isVerified } from './evidence.mjs';
 import { carriedDecisions, loadMemory, markedAccurate, remember } from './memory.mjs';
-import { forget, isSent, joinLine, lineNow, loadLine, settle, settleLine } from './line.mjs';
+import { forget, isSent, joinLine, lineNow, loadLine, settle, settleLine, testedSoFar } from './line.mjs';
 import { isSettled, isTested, pathOf, standing } from './standing.mjs';
 import { screenshot } from './results.mjs';
 import { hasState, listState, readState, stateDir, workflowHash, writeState } from './state.mjs';
-import { testing } from './testing.mjs';
 
 export { workflowHash };
 export const LENSES = ['ux', 'happy', 'edge', 'accessibility', 'device'];
 
 /** What a tester found, in the shape of a step with one problem, so the board and the fix requests treat both alike. */
 export function foundStep(f) {
-  const { id, title, state, severity, steps, expected, actual, screenshot, phone } = f, shot = screenshot ? { screenshot } : { missed: 'The tester left no picture' };
+  const { id, title, state, severity, steps, expected, actual, screenshot, phone, again } = f, shot = screenshot ? { screenshot } : { missed: 'The tester left no picture' };
   return { id: `found-${id}`, label: title, found: state === 'ux' ? 'idea' : 'bug', next: [], ...(phone ? { phone: shot } : shot),
-    friction: [{ problem: title, why: actual, severity, expected, steps, verified: true, ...(state === 'checking' ? { once: true } : {}), ...(phone ? { only: 'phone' } : {}) }] };
+    friction: [{ problem: title, why: actual, severity, expected, steps, verified: true, ...(state === 'checking' ? { once: true } : {}), ...(again ? { again } : {}), ...(phone ? { only: 'phone' } : {}) }] };
 }
 
 /** A fix request for one flagged problem, ready to paste into any coding agent. The board shows the same text under "What your agent gets". */
@@ -147,7 +146,7 @@ const labelsOf = w => JSON.stringify(w.steps.map(s => s.label));
  * so nobody answers something that changed since. Workflows they left out are recorded, and the rest join the line.
  */
 export function send(dir, { run, workflows = [], added = [], notes = '' }) {
-  const state = readState(dir, 'workflows'), line = loadLine(dir), tests = testing(dir), items = [], now = {}, accurate = {}, out = [], memory = loadMemory(dir);
+  const state = readState(dir, 'workflows'), line = loadLine(dir), tests = testedSoFar(dir), items = [], now = {}, accurate = {}, out = [], memory = loadMemory(dir);
   if (run !== loadMemory(dir).run) throw new Error('This audit is over. Reload the page to see the latest one.');
   if (!workflows.length && !added.length) throw new Error('There is nothing to send yet.');
   for (const { id, hash, decision: given, edit, fixes = [], skipped: skips = [], notes = '', marks } of workflows) {
@@ -375,7 +374,7 @@ export function boardCopy(dir) {
   // Once a person's review has led to testing, there is no review left to finish. A first round had none, so it still asks for one.
   const over = hasState(dir, 'assignments') && !(hasState(dir, 'approval') && readState(dir, 'approval').firstRound);
   // There is no line here, so what came of it is told as decisions.
-  const data = { ...boardData(dir), decisions: decisionsNow(dir), over, testing: testing(dir), tested: over ? [...new Set(readState(dir, 'assignments').assignments.map(a => a.workflowId))] : [] }, shots = {};
+  const data = { ...boardData(dir), decisions: decisionsNow(dir), over, testing: testedSoFar(dir), tested: over ? [...new Set(readState(dir, 'assignments').assignments.map(a => a.workflowId))] : [] }, shots = {};
   const collect = v => {
     if (!v || typeof v !== 'object') return;
     if (typeof v.screenshot === 'string' && !(v.screenshot in shots)) {

@@ -1,10 +1,9 @@
 import { readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
-import { closeLine, dropOutdated, forget, isFinished, lineNow, loadLine, openLine, takeBack, takeNext } from './line.mjs';
+import { closeLine, dropOutdated, forget, isFinished, lineNow, loadLine, openLine, takeBack, takeNext, testedSoFar } from './line.mjs';
 import { loadMemory } from './memory.mjs';
 import { accepted, boardData, decisionsNow, describeItem, send, serveBoard, withdraw } from './review.mjs';
 import { hasState, readState, stateDir, writeState } from './state.mjs';
-import { testing } from './testing.mjs';
 
 // The review: the board while a person can answer on it, and the agent works on what they sent.
 
@@ -18,7 +17,7 @@ export function roundOf(dir) {
 }
 export function reviewData(dir) {
   const board = boardData(dir);
-  return { ...board, live: null, follow: true, round: roundOf(dir), line: lineNow(dir, board.workflows), testing: testing(dir) };
+  return { ...board, live: null, follow: true, round: roundOf(dir), line: lineNow(dir, board.workflows), testing: testedSoFar(dir) };
 }
 
 /** The answers the board can give. Each comes back with a reason when it cannot be taken. */

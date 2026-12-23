@@ -364,7 +364,9 @@ test('a bug is not called fixed while the check that found it is blocked', () =>
   const jobs = assignSent(dir, 'a'), own = jobs.filter(j => j.lens === 'ux'), rest = jobs.filter(j => j.lens !== 'ux'); assert.ok(own.length && rest.length);
   pass(dir, rest); pass(dir, own, 'blocked');
   let done = finishItem(dir, 'a'); assert.deepEqual([done.fixed, done.back, done.recheck.map(f => f.title)], [[], true, ['Lost value']]);
-  sendOne(dir, 'a'); nextStep(dir); assignSent(dir, 'a'); pass(dir, rest, 'blocked'); pass(dir, own);
+  const open = reviewData(dir).testing.a.found; assert.deepEqual(open.map(f => [f.title, f.again]), [['Lost value', true]], 'the person still sees it');
+  sendOne(dir, 'a', right, { fixes: [lost] }); assert.deepEqual(nextStep(dir).fixes.map(f => f.problem), ['Lost value'], 'and can ask for it again');
+  assert.equal(reviewData(dir).testing.a.found.length, 0); assignSent(dir, 'a'); pass(dir, rest, 'blocked'); pass(dir, own);
   done = finishItem(dir, 'a'); assert.deepEqual([done.fixed, done.back, done.recheck], [['Lost value'], false, undefined], 'a blocked check of another kind changes nothing');
 });
 
