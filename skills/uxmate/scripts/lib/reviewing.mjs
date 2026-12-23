@@ -13,7 +13,7 @@ const changedAt = path => { try { return statSync(path).mtimeMs; } catch { retur
 /** Changes whenever the agent, or another tab, has put something new on the board. */
 export function roundOf(dir) {
   const root = stateDir(dir), inside = f => { try { return readdirSync(join(root, f)).map(n => `${n}${changedAt(join(root, f, n))}`); } catch { return []; } };
-  return [...['line', 'workflows', 'exploration', 'assignments'].map(n => changedAt(join(root, `${n}.json`))), ...inside('results'), ...inside('findings')].join();
+  return [...['line', 'workflows', 'exploration', 'assignments'].map(n => changedAt(join(root, `${n}.json`))), ...inside('results'), ...inside('findings'), ...inside('pending')].join();
 }
 export function reviewData(dir) {
   const board = boardData(dir);

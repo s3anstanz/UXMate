@@ -96,19 +96,30 @@ const isUnbuilt = (item, w) => item.decision?.proposal === 'accept' && !!w.propo
 /** Whether the agent may test a workflow. Building the better way changes the steps, as agreed, until the checks for them are handed out. */
 export const sameSteps = (item, w) => !item.assigned && item.decision?.proposal === 'accept' && !w.proposal || samePath(item, w);
 
-/** Moves what testers recorded on a workflow so far out of the way. Its checks stay listed, so without new results the report calls it untested. */
+/**
+ * Makes room for a new round of testing on a workflow. Its checks stay listed, so without new results the report calls it untested.
+ * What testers found stays open in "pending" until a test settles it, so a check that is blocked never makes a finding disappear.
+ */
 export function setAside(dir, { id, sentAt }) {
-  const jobs = hasState(dir, 'assignments') ? readState(dir, 'assignments').assignments : [], old = new Set(jobs.filter(a => a.workflowId === id).map(a => a.id)), root = stateDir(dir);
-  for (const folder of ['results', 'findings']) for (const x of listState(dir, folder)) if (old.has(x.assignmentId)) {
-    const name = `${folder === 'results' ? x.assignmentId : x.id}.json`, to = join(root, 'earlier', sentAt.replace(/\D/g, ''), folder);
-    mkdirSync(to, { recursive: true }); if (existsSync(join(root, folder, name))) renameSync(join(root, folder, name), join(to, name));
-  }
+  const old = checksOf(dir, id), earlier = join('earlier', sentAt.replace(/\D/g, ''));
+  for (const x of listState(dir, 'results')) if (old.has(x.assignmentId)) move(dir, 'results', x.assignmentId, join(earlier, 'results'));
+  for (const x of listState(dir, 'findings')) if (old.has(x.assignmentId)) move(dir, 'findings', x.id, 'pending');
+}
+const checksOf = (dir, id) => new Set((hasState(dir, 'assignments') ? readState(dir, 'assignments').assignments : []).filter(a => a.workflowId === id).map(a => a.id));
+function move(dir, from, name, to) {
+  const root = stateDir(dir), file = join(root, from, `${name}.json`);
+  mkdirSync(join(root, to), { recursive: true }); if (existsSync(file)) renameSync(file, join(root, to, `${name}.json`));
+}
+/** Findings of earlier rounds that a test has settled, or that no longer matter, are only kept to look up. */
+function putAway(dir, { id, sentAt }, settled = () => true) {
+  const old = checksOf(dir, id);
+  for (const f of listState(dir, 'pending')) if (old.has(f.assignmentId) && settled(f)) move(dir, 'pending', f.id, join('earlier', sentAt.replace(/\D/g, ''), 'findings'));
 }
 
 /** Takes everything testing found on a workflow out of this audit, along with its checks. */
 export function forget(dir, id) {
   const item = loadLine(dir).items.find(i => i.id === id) ?? { id, sentAt: new Date().toISOString() };
-  setAside(dir, item);
+  setAside(dir, item); putAway(dir, item);
   if (hasState(dir, 'assignments')) {
     const all = readState(dir, 'assignments'), rest = all.assignments.filter(a => a.workflowId !== id);
     if (!rest.length) rmSync(join(stateDir(dir), 'assignments.json')); else if (rest.length < all.assignments.length) writeState(dir, 'assignments', { ...all, assignments: rest });
@@ -132,15 +143,15 @@ export function dropOutdated(dir) {
 /** Each workflow in the line, as it is now. One that is no longer in the audit is left out. */
 export const lineNow = (dir, workflows) => loadLine(dir).items.flatMap(i => { const w = workflows.find(w => w.id === i.id); return w ? [asOfNow(i, w)] : []; });
 
-/** What testing found so far, with the findings that were worked on but not tested again. Those are still open, though their test was moved away. */
+/** What testing found so far. While the agent has a workflow, only what this round finds shows. */
 export function testedSoFar(dir) {
-  const tests = testing(dir);
-  for (const { id, recheck = [] } of loadLine(dir).items.filter(i => i.state === 'done')) for (const f of recheck) {
-    const { found } = tests[id] ??= { checks: [], found: [] };
-    if (!found.some(x => x.title === f.title)) found.push({ ...f, again: true });
-  }
+  const tests = testing(dir), line = loadLine(dir);
+  for (const [id, w] of Object.entries(tests)) if (isSent(line, id)) w.found = w.found.filter(f => !f.again);
   return tests;
 }
+const isBug = f => ['confirmed', 'checking'].includes(f.state), leaves = (item, f, w) => wasSkipped(item, { stepId: `found-${f.id}`, problem: f.title }, w);
+/** Bugs of earlier rounds that are still open, though the person did not ask for them this time. */
+export const stillOpen = (dir, item, w) => (testing(dir)[item.id]?.found ?? []).filter(f => isBug(f) && !leaves(item, f, w) && !item.fixes.some(x => x.problem === f.title));
 
 /** Gives a workflow back to the person, with what became of each fix they asked for. */
 export function finishItem(dir, id, note = '') {
@@ -149,13 +160,13 @@ export function finishItem(dir, id, note = '') {
   const w = readState(dir, 'workflows').workflows.find(w => w.id === id);
   if (!w) throw new Error(`No workflow "${id}"`);
   // What the testers of this round confirmed counts like a problem on a step. An idea alone brings nothing back.
-  const { found = [], checks = [] } = item.assigned ? testing(dir)[id] ?? {} : {}, of = state => found.filter(f => f.state === state).map(f => f.title);
+  const { found: all = [], checks = [] } = testing(dir)[id] ?? {}, found = item.assigned ? all.filter(f => !f.again) : [], old = all.filter(f => !found.includes(f)), of = state => found.filter(f => f.state === state).map(f => f.title);
   const once = of('checking'), titles = new Set([...of('confirmed'), ...once, ...of('ux')]), still = f => titles.has(f.problem) || listed(w).some(p => isAbout(f, p, w));
   const testable = item.test && sameSteps(item, w);
-  // Only the kind of check that found something can show that it is gone. While that check is blocked, the finding stays on the list to repeat.
+  // Only the kind of check that found something can show that it is gone. While that check is blocked, the finding stays open.
   const repeated = f => { const own = checks.filter(c => c.name === f.check); return testable && checks.length > 0 && (titles.has(f.title) || (own.length ? own : checks).every(c => c.outcome && c.outcome !== 'blocked')); };
-  const again = [...item.recheck ?? [], ...item.fixes.flatMap(f => f.finding ?? [])], asked = [...item.fixes, ...(item.recheck ?? []).map(f => ({ problem: f.title, finding: f }))].filter(f => !f.finding || repeated(f.finding));
-  const waiting = again.filter((f, i) => !repeated(f) && again.findIndex(x => x.title === f.title) === i);
+  const asked = [...item.fixes.filter(f => !f.finding || repeated(f.finding)), ...old.filter(f => isBug(f) && !leaves(item, f, w) && repeated(f)).map(f => ({ problem: f.title }))];
+  const waiting = old.some(f => !repeated(f) && (isBug(f) && !leaves(item, f, w) || item.fixes.some(x => x.finding?.title === f.title)));
   const left = [...new Set(asked.filter(still).map(f => f.problem))], fixed = [...new Set(asked.filter(f => !still(f)).map(f => f.problem))].filter(p => !left.includes(p));
   if (once.length && !note.trim()) throw new Error(`Only one tester has seen: ${once.join('; ')}. Have another tester repeat it first, with notes and evidence, as references/testers.md says. If no other agent can, say so with --note "...". The person then sees that only one tester saw it.`);
   if (left.length && !note.trim()) throw new Error(`Still listed as a problem: ${left.join('; ')}. If it is fixed, walk the workflow again and remove it from workflows.json, or test it again and remove the finding. If not, say why with --note "...".`);
@@ -167,11 +178,11 @@ export function finishItem(dir, id, note = '') {
     if (open.length) throw new Error(`No result yet for ${open.map(j => j.id).join(', ')}. Use "blocked" for one that cannot be tested.`);
   }
   // Results from other steps, or from before the fixes, say nothing about the workflow as it is now.
-  if (!testable) setAside(dir, item);
+  if (!testable) setAside(dir, item); else putAway(dir, item, f => repeated(old.find(x => x.id === f.id) ?? f));
   // The person looks again at anything new: a better way they asked for, steps they changed, or a problem they did not already skip.
-  const back = !testable || waiting.length > 0 || item.decision?.proposal === 'retry' || left.length > 0 || isUnbuilt(item, w) || isNew(item, w) || [...of('confirmed'), ...once].some(problem => !wasSkipped(item, { problem }, w));
+  const back = !testable || waiting || item.decision?.proposal === 'retry' || left.length > 0 || isUnbuilt(item, w) || isNew(item, w) || [...of('confirmed'), ...once].some(problem => !wasSkipped(item, { problem }, w));
   dropOutdated(dir);
-  return change(dir, line => { const mine = line.items.find(i => i.id === id); delete mine.recheck; Object.assign(mine, { state: 'done', ...(waiting.length ? { recheck: waiting } : {}), assigned: testable, ...(testable ? { steps: pathOf(w) } : {}), fixed, left, back, ...(note.trim() ? { note: note.trim() } : {}) }); return mine; });
+  return change(dir, line => { const mine = line.items.find(i => i.id === id); Object.assign(mine, { state: 'done', assigned: testable, ...(testable ? { steps: pathOf(w) } : {}), fixed, left, back, ...(note.trim() ? { note: note.trim() } : {}) }); return mine; });
 }
 
 /** Notes that the checks of a workflow were handed out, and for which steps. */

@@ -23,7 +23,7 @@ const troubled = id => flow(id, { steps: [step('one', [], { friction: [extra, wo
 const find = (dir, id) => readState(dir, 'workflows').workflows.find(w => w.id === id);
 const change = (dir, id, fn) => { const s = readState(dir, 'workflows'); fn(s.workflows.find(w => w.id === id)); writeState(dir, 'workflows', s); };
 /** Sends one workflow the way the board does. */
-const sendOne = (dir, id, decision = right, more = {}) => { openLine(dir); return send(dir, { run: loadMemory(dir).run, workflows: [{ id, hash: workflowHash([find(dir, id)]), decision, ...more }], notes: id }); };
+const sendOne = (dir, id, decision = right, more = {}) => { openLine(dir); return send(dir, { run: loadMemory(dir).run, workflows: [{ id, hash: workflowHash([find(dir, id)]), sentAt: loadLine(dir).items.find(i => i.id === id)?.sentAt, decision, ...more }], notes: id }); };
 const pass = (dir, jobs, outcome = 'passed') => jobs.forEach(j => writeState(dir, `results/${j.id}`, { assignmentId: j.id, by: 'qa-1', outcome, notes: 'ok' }));
 const fix = p => ({ fixes: [{ stepId: 'one', problem: p.problem }] });
 
@@ -321,6 +321,8 @@ test('an answer in chat to a workflow that came back counts, and one the agent h
 
 const bug = (dir, rest = {}) => writeState(dir, 'findings/a--ux--bug', { id: 'a--ux--bug', assignmentId: 'a--ux', kind: 'bug', title: 'Lost value', severity: 'low', steps: ['Look'], expected: 'x', actual: 'y', evidence: ['seen'], foundBy: 't1', ...rest });
 const again = { reproduction: { by: 't2', reproduced: true, notes: 'again' } }, lost = { stepId: 'found-a--ux--bug', problem: 'Lost value' };
+/** Bugs in the report that no test has settled yet. */
+const open = dir => report(dir).bugs.map(f => f.title);
 /** The version and round of a workflow that is on screen now. */
 const onScreen = dir => ({ hash: workflowHash([find(dir, 'a')]), sentAt: loadLine(dir).items.find(i => i.id === 'a').sentAt });
 const yesDone = (dir, skipped = [], seen = onScreen(dir)) => accepted(dir, 'a', skipped, seen);
@@ -338,7 +340,7 @@ test('a bug fixed in a round without a test is not called fixed until one shows 
   const dir = projectWith([flow('a')]); sentAgain(dir); change(dir, 'a', w => { w.steps[0].label = 'New name'; });
   let done = finishItem(dir, 'a'); assert.deepEqual([done.fixed, done.left, done.back], [[], [], true]);
   sendOne(dir, 'a'); const next = nextStep(dir); assert.deepEqual(next.recheck, [{ title: 'Lost value', steps: ['Look'], expected: 'x', actual: 'y' }]); assert.match(next.todo.join(), /under "recheck"/);
-  pass(dir, assignSent(dir, 'a')); done = finishItem(dir, 'a'); assert.deepEqual([done.fixed, done.back, done.recheck], [['Lost value'], false, undefined]);
+  pass(dir, assignSent(dir, 'a')); done = finishItem(dir, 'a'); assert.deepEqual([done.fixed, done.back, open(dir)], [['Lost value'], false, []]);
 });
 
 test('a skipped bug stays skipped in a later round, also after one without a test', () => {
@@ -356,24 +358,38 @@ for (const way of ['retry', 'accept']) test(`saying a workflow is done ends an o
 
 test('a bug is not called fixed when none of the checks could be done', () => {
   const dir = projectWith([flow('a')]); sentAgain(dir); pass(dir, assignSent(dir, 'a'), 'blocked');
-  const { fixed, back, recheck } = finishItem(dir, 'a'); assert.deepEqual([fixed, back, recheck.map(f => f.title)], [[], true, ['Lost value']]);
+  const { fixed, back } = finishItem(dir, 'a'); assert.deepEqual([fixed, back, open(dir)], [[], true, ['Lost value']]);
 });
 
 test('a bug is not called fixed while the check that found it is blocked', () => {
   const dir = projectWith([flow('a')]); sentAgain(dir);
   const jobs = assignSent(dir, 'a'), own = jobs.filter(j => j.lens === 'ux'), rest = jobs.filter(j => j.lens !== 'ux'); assert.ok(own.length && rest.length);
   pass(dir, rest); pass(dir, own, 'blocked');
-  let done = finishItem(dir, 'a'); assert.deepEqual([done.fixed, done.back, done.recheck.map(f => f.title)], [[], true, ['Lost value']]);
-  const open = reviewData(dir).testing.a.found; assert.deepEqual(open.map(f => [f.title, f.again]), [['Lost value', true]], 'the person still sees it');
+  let done = finishItem(dir, 'a'); assert.deepEqual([done.fixed, done.back, open(dir)], [[], true, ['Lost value']]);
+  assert.deepEqual(reviewData(dir).testing.a.found.map(f => [f.title, f.again]), [['Lost value', true]], 'the person still sees it');
   sendOne(dir, 'a', right, { fixes: [lost] }); assert.deepEqual(nextStep(dir).fixes.map(f => f.problem), ['Lost value'], 'and can ask for it again');
   assert.equal(reviewData(dir).testing.a.found.length, 0); assignSent(dir, 'a'); pass(dir, rest, 'blocked'); pass(dir, own);
-  done = finishItem(dir, 'a'); assert.deepEqual([done.fixed, done.back, done.recheck], [['Lost value'], false, undefined], 'a blocked check of another kind changes nothing');
+  done = finishItem(dir, 'a'); assert.deepEqual([done.fixed, done.back, open(dir)], [['Lost value'], false, []], 'a blocked check of another kind changes nothing');
 });
 
 test('a bug whose fix was not tested needs no new test once the person skips it', () => {
   const dir = projectWith([flow('a')]); sentAgain(dir); pass(dir, assignSent(dir, 'a'), 'blocked'); finishItem(dir, 'a'); yesDone(dir, [lost]);
   sendOne(dir, 'a', right, { skipped: [lost] }); assert.equal(nextStep(dir).recheck, undefined);
-  pass(dir, assignSent(dir, 'a'), 'blocked'); const { back, recheck } = finishItem(dir, 'a'); assert.deepEqual([back, recheck], [false, undefined]);
+  pass(dir, assignSent(dir, 'a'), 'blocked'); assert.equal(finishItem(dir, 'a').back, false); assert.deepEqual(open(dir), ['Lost value'], 'though it is not gone');
+});
+
+test('a bug whose fix was not tested stays in the report, and the next audit repeats it', () => {
+  const dir = projectWith([flow('a')]); sentAgain(dir); pass(dir, assignSent(dir, 'a'), 'blocked'); finishItem(dir, 'a');
+  assert.deepEqual(open(dir), ['Lost value']); assert.match(readFileSync(join(dir, '.uxmate', 'report.md'), 'utf8'), /### Lost value[^#]*Not tested again yet/);
+  finish(dir); const [issue] = loadMemory(dir).issues; assert.deepEqual([issue.title, issue.status, issue.workflowId], ['Lost value', 'open', 'a']);
+  assert.ok(existsSync(join(dir, '.uxmate', 'runs', '1', 'findings', `${issue.findingId}.json`))); assert.ok(!existsSync(join(dir, '.uxmate', 'pending')));
+});
+
+test('a request from a tab that shows an earlier round is refused', async () => {
+  const dir = projectWith([flow('a')]); sendOne(dir, 'a'); nextStep(dir); pass(dir, assignSent(dir, 'a')); bug(dir, again); finishItem(dir, 'a'); const old = onScreen(dir);
+  await new Promise(r => setTimeout(r, 5));
+  sendOne(dir, 'a', right, { fixes: [lost] }); nextStep(dir); pass(dir, assignSent(dir, 'a')); finishItem(dir, 'a');
+  assert.throws(() => sendOne(dir, 'a', right, { fixes: [lost], ...old }), /changed while you were looking/); assert.equal(loadLine(dir).items[0].state, 'done');
 });
 
 test('"Yes, done" counts only for the round and the version that were on screen', async () => {

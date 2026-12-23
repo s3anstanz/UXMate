@@ -320,7 +320,7 @@ function renderPage() {
 const ofFlow = (all, id) => Object.fromEntries(Object.entries(all).filter(([spot]) => spot === id || spot.startsWith(`${id}/`)));
 /** What the agent needs to know about one workflow. "marks" is for the board, if the person takes it back. */
 const parcel = w => ({
-  id: w.id, hash: B.hashes[w.id], notes: reviewText([w]), ...(X.edits[w.id] ? { edit: X.edits[w.id] } : {}), ...(isSettled(said(w.id)) ? { decision: { ...said(w.id), comment: comment(w.id) } } : {}),
+  id: w.id, hash: B.hashes[w.id], sentAt: lineOf(w)?.sentAt, notes: reviewText([w]), ...(X.edits[w.id] ? { edit: X.edits[w.id] } : {}), ...(isSettled(said(w.id)) ? { decision: { ...said(w.id), comment: comment(w.id) } } : {}),
   fixes: fixList([w]).map(p => ({ stepId: p.s.id, problem: p.f.problem, comment: noteFor(p) })), skipped: standOf(w).skipped.map(({ stepId, problem }) => ({ stepId, problem })), marks: { picks: Object.fromEntries(problemsOf(w).map(p => [p.spot, wanted(p)])), comments: ofFlow(X.comments, w.id) },
 });
 /** Sends these workflows, and the ones left out, which need nothing more. Resolves to whether they were taken. */

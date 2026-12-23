@@ -10,8 +10,8 @@ import { PHONE, phonesFor } from './drivers/web.mjs';
 import { compareFlows } from './compare.mjs';
 import { isVerified } from './evidence.mjs';
 import { carriedDecisions, loadMemory, markedAccurate, remember } from './memory.mjs';
-import { forget, isSent, joinLine, lineNow, loadLine, settle, settleLine, testedSoFar } from './line.mjs';
-import { isSettled, isTested, pathOf, standing, wasSkipped } from './standing.mjs';
+import { forget, isSent, joinLine, lineNow, loadLine, settle, settleLine, stillOpen, testedSoFar } from './line.mjs';
+import { isSettled, isTested, pathOf, standing } from './standing.mjs';
 import { screenshot } from './results.mjs';
 import { hasState, listState, readState, stateDir, workflowHash, writeState } from './state.mjs';
 
@@ -149,14 +149,15 @@ export function send(dir, { run, workflows = [], added = [], notes = '' }) {
   const state = readState(dir, 'workflows'), line = loadLine(dir), tests = testedSoFar(dir), items = [], now = {}, accurate = {}, out = [], memory = loadMemory(dir);
   if (run !== loadMemory(dir).run) throw new Error('This audit is over. Reload the page to see the latest one.');
   if (!workflows.length && !added.length) throw new Error('There is nothing to send yet.');
-  for (const { id, hash, decision: given, edit, fixes = [], skipped: skips = [], notes = '', marks } of workflows) {
+  for (const { id, hash, sentAt, decision: given, edit, fixes = [], skipped: skips = [], notes = '', marks } of workflows) {
     const w = state.workflows.find(w => w.id === id), was = structuredClone(w), decision = given && { ...given }; if (decision) delete decision.skipped;
-    if (!w || hash !== workflowHash([w])) throw new Error(`“${w?.title ?? id}” changed while you were looking at it. Reload the page to see the new version.`);
-    if (isSent(line, id)) throw new Error(`“${w.title}” was already sent.`);
+    if (w && isSent(line, id)) throw new Error(`“${w.title}” was already sent.`);
+    const last = line.items.find(i => i.id === id);
+    if (!w || hash !== workflowHash([w]) || sentAt !== last?.sentAt) throw new Error(`“${w?.title ?? id}” changed while you were looking at it. Reload the page to see the new version.`);
     if (!edit?.steps && !isSettled(decision)) throw new Error(`“${w.title}” still needs an answer.`);
     if (decision?.proposal === 'accept' && !w.proposal) throw new Error(`"${w.title}" has no proposal to accept`);
     // A finding that was skipped before stays skipped, also while no test shows it.
-    const before = line.items.find(i => i.id === id)?.skipped ?? memory.verdicts[id]?.skipped ?? [], shown = p => [...fixes, ...skips].some(x => x.problem === p.problem);
+    const before = last?.skipped ?? memory.verdicts[id]?.skipped ?? [], shown = p => [...fixes, ...skips].some(x => x.problem === p.problem);
     const skipped = [...skips, ...before.filter(p => p.stepId.startsWith('found-') && !shown(p))], labels = labelsOf(w);
     if (edit?.title?.trim()) w.title = edit.title.trim();
     if (edit?.goal?.trim()) w.goal = edit.goal.trim();
@@ -165,9 +166,7 @@ export function send(dir, { run, workflows = [], added = [], notes = '' }) {
     const redo = labels !== labelsOf(w);
     if (redo) accurate[id] = false; else now[id] = skipped.length ? { ...decision, skipped } : decision;
     if (decision?.verdict === 'not_real') { out.push(id); continue; }
-    // A finding they chose to leave needs no new test. Ideas are left unless they ask for them.
-    const recheck = line.items.find(i => i.id === id)?.recheck?.filter(f => f.state !== 'ux' && !wasSkipped({ skipped }, { stepId: foundStep(f).id, problem: f.title }, w));
-    items.push({ id, ...(recheck?.length ? { recheck } : {}), test: !redo && isTested(decision), steps: pathOf(w), ...(redo ? {} : { decision }), ...(marks ? { marks } : {}), ...(edit ? { was, became: structuredClone(w), edit } : {}), had: { ...(memory.verdicts[id] ? { verdict: memory.verdicts[id] } : {}), ...(memory.accurate?.[id] ? { accurate: memory.accurate[id] } : {}), improvements: memory.improvements.filter(i => i.workflowId === id) }, notes, skipped,
+    items.push({ id, test: !redo && isTested(decision), steps: pathOf(w), ...(redo ? {} : { decision }), ...(marks ? { marks } : {}), ...(edit ? { was, became: structuredClone(w), edit } : {}), had: { ...(memory.verdicts[id] ? { verdict: memory.verdicts[id] } : {}), ...(memory.accurate?.[id] ? { accurate: memory.accurate[id] } : {}), improvements: memory.improvements.filter(i => i.workflowId === id) }, notes, skipped,
       fixes: redo ? [] : findFixes([w], fixes.map(f => ({ ...f, workflowId: id, finding: tests[id]?.found.find(x => foundStep(x).id === f.stepId) }))).map(({ s, f, note, finding }) => ({ stepId: s.id, problem: f.problem, ...(note ? { comment: note } : {}), ...(finding ? { finding: copyOf(finding) } : {}) })) });
   }
   for (const a of added) {
@@ -177,7 +176,7 @@ export function send(dir, { run, workflows = [], added = [], notes = '' }) {
     state.workflows.push(w); items.push({ id, test: false, steps: pathOf(w), notes: a.notes ?? '', fixes: [], skipped: [], added: { id: a.id ?? id, title: a.title, ...(a.goal ? { goal: a.goal } : {}), steps: a.steps } });
   }
   // Everything that can fail comes before the first change, so a send is taken whole or not at all.
-  if (out.length) try { for (const folder of ['results', 'findings']) listState(dir, folder); } catch { throw new Error('Your agent is saving something right now. Try again in a moment.'); }
+  if (out.length) try { for (const folder of ['results', 'findings', 'pending']) listState(dir, folder); } catch { throw new Error('Your agent is saving something right now. Try again in a moment.'); }
   if (added.length || workflows.some(w => w.edit)) writeState(dir, 'workflows', state);
   const ids = approvedIds(dir);
   remember(dir, state.workflows, now, accurate);
@@ -221,17 +220,17 @@ export function describeItem(dir, item) {
   if (!w) throw new Error(`"${item.id}" was sent, but it is no longer in workflows.json.`);
   const asked = findFixes([w], item.fixes.map(f => ({ ...f, workflowId: w.id })));
   writeFixes(dir, asked, item.decision ? { [w.id]: item.decision } : {});
-  const way = item.decision?.proposal;
+  const way = item.decision?.proposal, open = item.test ? stillOpen(dir, item, w) : [];
   return {
     workflow: w.id, title: w.title, notes: item.notes, comment: item.decision?.comment ?? '', fixes: asked.map(({ s, f, note }) => ({ step: s.id, problem: f.problem, severity: f.severity, ...(note ? { comment: note } : {}) })),
-    ...(item.recheck && item.test ? { recheck: item.recheck.map(({ title, steps, expected, actual }) => ({ title, steps, expected, actual })) } : {}),
+    ...(open.length ? { recheck: open.map(({ title, steps, expected, actual }) => ({ title, steps, expected, actual })) } : {}),
     todo: [
       asked.length && 'Fix each problem in .uxmate/fixes.md. Sending it was the go-ahead to change the code for these, and for nothing else.',
       asked.some(a => a.finding) && 'For each one a tester found, repeat its steps when you test. If it still happens, record the finding again under the same title.',
       way === 'accept' && w.proposal && `Build the better way for ${JSON.stringify(w.title)} in .uxmate/ux-backlog.md, change the steps in workflows.json to match it, and remove its "proposal".`,
       `Run "uxmate walk ${w.id}"${asked.length ? ', then remove each problem that is really gone from workflows.json' : ''}.`,
       way === 'retry' && 'Read references/improve.md and put a different "proposal" in workflows.json for them to compare.',
-      item.recheck && item.test && 'Also repeat the steps of each finding under "recheck" when you test. They were fixed in an earlier round, and nobody has tested them since. If one still happens, record it again under the same title.',
+      open.length && 'Also repeat the steps of each finding under "recheck" when you test. They are still open, because no test has shown that they are gone. If one still happens, record it again under the same title.',
       item.test && `Run "uxmate assign ${w.id}" and test it as references/testers.md says. If your fix changed the steps, skip this: the person checks the new steps first.`,
       `Run "uxmate done ${w.id}", then "uxmate review" for the next one.`,
     ].filter(Boolean),
