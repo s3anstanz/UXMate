@@ -129,6 +129,7 @@ const commands = {
     const { state, problem } = await signInStatus(dir) ?? {};
     if (state !== 'done') throw new Error(problem || 'Nobody signed in.');
     say(ios ? 'Signed in. The simulator is off now, each walk uses a copy of it, and it is deleted when this audit ends.' : 'Signed in. It is kept in memory only, and wiped when this audit ends.');
+    if (!ios && !readState(dir, 'config').mustShow) say('If the app has several accounts or workspaces, look at .uxmate/live-first.png to see which one this is, and put what must show in "mustShow" in config.json.');
   },
   async live() {
     readState(dir, 'config');
@@ -214,7 +215,7 @@ const commands = {
         for (const f of o.failed) { failed++; say(`  ${f.step} expected ${f.expect}. ${f.saw}`); }
         for (const s of steps) {
           if (s.captureOmitted) say(`  ${s.id} screenshot omitted: ${s.captureOmitted}`);
-          if (!s.ok) { failed++; say(`  ${s.id} failed: ${s.error}`); }
+          if (!s.ok) { failed++; say(`  ${s.id} failed: ${s.error}${s.failure ? ` What was on screen: .uxmate/${s.failure}` : ''}`); }
           if (s.wide) say(`  ${s.id} is too wide on ${screen}: the page is ${s.wide} px and the phone shows ${device.width}`);
           for (const e of [...(s.consoleErrors ?? []), ...(s.failedRequests ?? [])]) say(`  ${s.id} problem: ${e}`);
         }

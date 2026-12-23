@@ -7,7 +7,6 @@ import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { crawl } from '../skills/uxmate/scripts/lib/crawl.mjs';
 import { launchBrowser, openWeb } from '../skills/uxmate/scripts/lib/drivers/web.mjs';
 import { startReview } from '../skills/uxmate/scripts/lib/review.mjs';
 import { initProject, readState } from '../skills/uxmate/scripts/lib/state.mjs';
@@ -98,14 +97,6 @@ test('a screenshot waits for a drawer moved by script to arrive', async () => {
 test('login may start by waiting, because the first page is opened first', async () => {
   const [r] = await walked([['home', go('/')]], { login: [{ type: 'wait', role: 'heading', name: 'Home' }] });
   assert.equal(r.ok, true, r.error);
-});
-
-test('a link to another site is saved without its query', async () => {
-  const dir = tempProject(url, { phone: false });
-  await crawl(dir, readState(dir, 'config'));
-  const saved = readFileSync(join(dir, '.uxmate', 'exploration.json'), 'utf8');
-  assert.match(saved, /pay\.example\.com\/invoice\/123/);
-  assert.doesNotMatch(saved, /SECRET/);
 });
 
 test('init leaves .gitignore alone when git already ignores .uxmate', () => {

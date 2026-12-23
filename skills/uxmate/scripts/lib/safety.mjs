@@ -7,12 +7,20 @@ export function isAllowed(url, config) {
   return [...LOCAL, ...(config.allowedHosts ?? [])].some(h => h === u.hostname || h === u.host);
 }
 
-/** Whether an address is inside a part of the app the person said to leave alone, such as "/admin". */
+/**
+ * Whether an address is one to leave alone: inside a part of the app, such as "/admin", or with a query that changes
+ * where the person is, such as "?team=" on any page or "/people?team=south" on one.
+ */
 export function isOffLimits(url, config) {
-  const inside = (path, area) => path === area || path.startsWith(`${area}/`);
+  const inside = (path, area) => !area || path === area || path.startsWith(`${area}/`);
   try {
-    const u = new URL(url), hash = u.hash.replace(/^#!?/, '').split('?')[0];
-    return (config.offLimits ?? []).some(a => { const area = a.replace(/\/+$/, ''); return inside(decodeURIComponentSafe(u.pathname), area) || inside(decodeURIComponentSafe(hash), area); });
+    const u = new URL(url), [hash, hashQuery] = u.hash.replace(/^#!?/, '').split('?');
+    const asked = [...u.searchParams, ...new URLSearchParams(hashQuery ?? '')];
+    return (config.offLimits ?? []).some(a => {
+      const [path, query] = a.split('?'), area = path.replace(/\/+$/, '');
+      const matches = [...new URLSearchParams(query ?? '')].every(([k, v]) => asked.some(([key, value]) => key === k && (!v || v === value)));
+      return matches && (inside(decodeURIComponentSafe(u.pathname), area) || inside(decodeURIComponentSafe(hash), area));
+    });
   } catch { return false; }
 }
 
@@ -50,8 +58,8 @@ export function isRiskyLink(url, text = '') {
 }
 function decodeURIComponentSafe(s) { try { return decodeURIComponent(s); } catch { return s; } }
 
-/** Whether config.json has sign-in steps that can run here, with every secret they need set. */
-export const hasLoginSteps = config => Boolean(config.login?.length) && config.login.every(a => { try { resolveValue(a.value); return true; } catch { return false; } });
+/** Whether config.json has sign-in steps that can run here, with every secret they need set. Steps that only wait sign nobody in. */
+export const hasLoginSteps = config => Boolean(config.login?.some(a => a.type !== 'wait')) && config.login.every(a => { try { resolveValue(a.value); return true; } catch { return false; } });
 
 /** "$NAME" means: read it from the environment, so secrets stay out of state files. */
 export function resolveValue(value = '') {
