@@ -65,6 +65,8 @@ const checked = list(obj({ passed: bool, 'saw?': str, 'name?': str }));
 const phone = obj({ 'device?': str, 'screenshot?': str, 'url?': str, 'ms?': num, 'missed?': str, 'wide?': num, 'checked?': checked });
 // Phones other than the main one, by id. "boxes" follows the step's friction, in order; "actionBox" is the action's.
 const otherPhones = map(obj({ 'device?': str, 'screenshot?': str, 'url?': str, 'ms?': num, 'missed?': str, 'wide?': num, 'checked?': checked, 'actionBox?': list(num), 'boxes?': list((v, at, out) => v === null || list(num)(v, at, out)) }));
+// The lines that cause a problem, quoted from the project's own code. "sure" is for code that was shown to cause it.
+const code = obj({ file: text, snippet: text, why: text, sure: bool, 'line?': count });
 const step = obj({
   id, label: text, 'action?': action, 'expect?': outcomes, 'checked?': checked, 'expectedScreen?': text, 'captureOmitted?': text, 'screenshot?': str, 'url?': str, 'ms?': num, 'fields?': num, 'required?': num, 'missed?': str,
   // "phoneFirst" is what a phone needs before the action, such as opening a menu. The walk fills in "phone".
@@ -72,7 +74,7 @@ const step = obj({
   'wireframe?': obj({ title: str, elements: list(obj({ type: one('heading', 'text', 'input', 'button', 'list', 'image', 'nav', 'message'), label: str, 'changed?': bool })) }),
   // "only" is for a problem that one size of screen has and the other does not.
   // "at" names the control the problem is about; "box" is where the walk found it (0 to 1).
-  friction: list(obj({ problem: text, why: text, severity, 'evidence?': str, 'verified?': bool, 'at?': obj({ 'role?': str, name: str }), 'only?': one('phone', 'desktop'), 'box?': list(num), 'phoneBox?': list(num) })),
+  friction: list(obj({ problem: text, why: text, severity, 'evidence?': str, 'verified?': bool, 'at?': obj({ 'role?': str, name: str }), 'only?': one('phone', 'desktop'), 'box?': list(num), 'phoneBox?': list(num), 'code?': code })),
   next: list(obj({ to: id, label: str })),
 });
 const workflow = obj({
@@ -88,7 +90,7 @@ const verdict = obj({ title: text, verdict: one('right', 'bad_ux', 'not_real'), 
 const improvement = obj({ workflowId: id, title: text, comment: str, rationale: text, checks: list(text), hash: text, acceptedRun: count, status: one('accepted', 'built', 'partly_built', 'not_built', 'regressed') });
 /** What the person changed about a workflow, and one they added. */
 const edit = obj({ 'title?': str, 'goal?': str, 'steps?': list(obj({ 'id?': str, label: str })) }), addition = obj({ id, title: text, 'goal?': str, steps: list(str) });
-const seenFinding = obj({ id, 'check?': text, title: text, state: one('confirmed', 'checking', 'ux'), severity, steps: list(str), expected: text, actual: text, 'screenshot?': text, phone: bool });
+const seenFinding = obj({ id, 'check?': text, title: text, state: one('confirmed', 'checking', 'ux'), severity, steps: list(str), expected: text, actual: text, 'screenshot?': text, phone: bool, 'code?': code });
 /** One workflow in the line. */
 const sent = {
   id, sentAt: text, state: one('waiting', 'working', 'done'),
@@ -106,7 +108,7 @@ const sent = {
   'note?': str,
 };
 const finding = obj({
-  id, assignmentId: id, kind: one('bug', 'ux'), 'device?': one('Phone', 'Desktop', 'Both'), title: text, severity, steps: list(str), expected: text, actual: text,
+  id, assignmentId: id, kind: one('bug', 'ux'), 'device?': one('Phone', 'Desktop', 'Both'), title: text, severity, steps: list(str), expected: text, actual: text, 'code?': code,
   evidence: list(str), foundBy: text, 'issueId?': id, 'reproduction?': obj({ by: text, reproduced: bool, notes: str }),
 });
 const schemas = {
@@ -257,8 +259,8 @@ export function initProject(dir, settings = {}) {
   return { gitignore: false };
 }
 
-// Captured by a walk, so not part of what a person approved.
-const CAPTURED = new Set(['screenshot', 'url', 'ms', 'fields', 'required', 'box', 'missed', 'captureOmitted', 'phone', 'otherPhones', 'phoneBox', 'checked']);
+// Captured by a walk, or found in the code later, so not part of what a person approved.
+const CAPTURED = new Set(['screenshot', 'url', 'ms', 'fields', 'required', 'box', 'missed', 'captureOmitted', 'phone', 'otherPhones', 'phoneBox', 'checked', 'code']);
 // A step's own "url" is where the walk ended up. In these, it is an address the person approved.
 const APPROVED_URL = new Set(['action', 'expect', 'phoneFirst', 'cleanup']);
 const canonical = (v, within) => Array.isArray(v) ? v.map(x => canonical(x, within))

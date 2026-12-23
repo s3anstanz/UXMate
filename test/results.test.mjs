@@ -491,3 +491,19 @@ test('an iPhone audit names the simulator it used, and its requests say how to t
   finish(dir);
   assert.match(handoff(dir, 'issue-1'), /Rebuild the simulator app.*uxmate walk a --approve-actions/);
 });
+
+test('a fix request carries where the code is, a verification request does not, and long lines wrap', async (t) => {
+  const dir = fixture(), long = `const total = ${'deal.value + '.repeat(20)}0;`, id = 'lost';
+  writeFileSync(join(dir, 'deals.js'), `${long}\n`);
+  writeState(dir, `findings/${id}`, { ...readState(dir, `findings/${id}`), code: { file: 'deals.js', snippet: long, why: 'It adds text', sure: true } });
+  report(dir);
+  const p = await open(t, dir), detail = p.locator('#detail'), title = readState(dir, `findings/${id}`).title;
+  await p.locator('#list').getByText(title).first().click();
+  await detail.getByText('Show code').click();
+  assert.ok(await detail.locator('.code pre').evaluate((el) => el.scrollWidth <= el.clientWidth + 1), 'nothing is cut off');
+  await detail.getByText('Copy fix request').click();
+  assert.match(await p.locator('dialog textarea').inputValue(), /"code": \{\s+"file": "deals\.js",\s+"line": 1,/);
+  await p.keyboard.press('Escape');
+  await detail.getByText('Prepare verification').click();
+  assert.doesNotMatch(await p.locator('dialog textarea').inputValue(), /deals\.js/);
+});

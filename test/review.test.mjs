@@ -1,6 +1,6 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, readFileSync, renameSync } from 'node:fs';
+import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { boardData, send, submit, workflowHash, buildMap, fixRequest, writeReviewMarkdown } from '../skills/uxmate/scripts/lib/review.mjs';
 import { loadMemory } from '../skills/uxmate/scripts/lib/memory.mjs';
@@ -300,6 +300,19 @@ test('leaving a workflow out drops its edits from the board too, and undo brings
   await page.keyboard.press('x'); await name('Flow a').waitFor();
   await pressButton(dock, 'Put it back'); await dock.getByRole('heading', { name: 'Is this how people flow a?' }).waitFor();
   await page.keyboard.press('Control+z'); await page.keyboard.press('Control+z'); await name('Renamed').waitFor();
+});
+
+test('a problem can show the code that causes it, and only then', async t => {
+  const why = 'parseInt stops at the comma', friction = [{ problem: 'The amount is wrong', why: 'It is cut off', severity: 'high', code: { file: 'deals.js', snippet: 'value: parseInt(form.value)', why, sure: false } }, { problem: 'Too many fields', why: 'It takes long', severity: 'low' }];
+  const { page } = await board(t, [flow('a', { steps: [step('one', [], { friction })] })], { setup: dir => writeFileSync(join(dir, 'deals.js'), 'const deal = {\n  value: parseInt(form.value)\n};\n') });
+  await visit(page, /Flow a/); const list = listOf(page);
+  await list.getByRole('button', { name: /^The amount is wrong/ }).click();
+  assert.equal(await list.getByText(why).count(), 0, 'closed until asked for');
+  await list.getByRole('button', { name: 'Show code' }).click();
+  await list.getByText('deals.js line 2').waitFor(); await list.getByText('Likely').waitFor(); await list.getByText(why).waitFor();
+  await list.getByRole('button', { name: 'Hide code' }).click(); assert.equal(await list.getByText(why).count(), 0);
+  await list.getByRole('button', { name: /^Too many fields/ }).click();
+  assert.equal(await list.getByRole('button', { name: 'Show code' }).count(), 0, 'no link without code');
 });
 
 test('on a phone, a workflow can be added from the More menu', async t => {
@@ -953,9 +966,26 @@ test('"Yes, done" in a tab that shows an earlier round shows the new one instead
 test('"Take it back" says so when the agent has just started', async t => {
   const { page, dir } = await board(t, [flow('a'), flow('b')]), dock = page.locator('#dock');
   await visit(page, /Flow a/); await sendNow(page); await dock.getByRole('heading', { name: /^Sent/ }).waitFor();
+  // Let the draft save from sending Flow b finish after the refusal.
+  const release = Promise.withResolvers();
+  t.after(() => release.resolve());
+  await page.route('**/save*', async route => { await release.promise; await route.continue(); });
+  const saved = page.waitForResponse(r => new URL(r.url()).pathname === '/save');
   await visit(page, /Flow b/); await sendNow(page); await dock.getByRole('heading', { name: 'Sent. It is in line' }).waitFor();
   await page.route('**/back*', async route => { const line = readState(dir, 'line'); line.items.find(i => i.id === 'b').state = 'working'; writeState(dir, 'line', line); await route.continue(); });
   await pressButton(dock, 'Take it back'); await dock.getByText('Your agent has already started on this one.').waitFor();
+  release.resolve();
+  assert.ok((await saved).ok());
+  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+  assert.equal(await dock.getByRole('alert').textContent({ timeout: 1500 }), 'Your agent has already started on this one.');
+});
+
+test('a draft that could not be saved is saved once the agent is back, and the warning goes', async t => {
+  const { page, dir } = await board(t, [flow('a')]), dock = page.locator('#dock'); let gone = true;
+  await page.route('**/save*', route => gone ? route.abort() : route.continue());
+  await visit(page, /Flow a/); const list = listOf(page); await list.getByRole('textbox', { name: /^Anything else/ }).fill('Keep me'); await pressButton(list, 'Save');
+  await dock.getByText('Your agent is not listening right now.').waitFor(); gone = false;
+  await dock.getByText('Your agent is not listening right now.').waitFor({ state: 'detached' }); assert.equal(readState(dir, 'review-draft').state.comments.a, 'Keep me');
 });
 
 test('a note the agent already got does not stop a workflow from being done, and a new one does', async t => {

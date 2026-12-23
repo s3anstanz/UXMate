@@ -18,7 +18,7 @@ then run on the workflows the person has settled.
 - Split approved work across UX and QA agents and report only reproduced bugs.
 - Work in Claude Code, Cursor, Codex, and any harness that can read files and run a shell.
 
-**Non-goals:** changing the app's code (UXMate proposes; it does not implement), load or security testing, Android, physical iOS devices.
+**Non-goals:** changing code the person did not send (the CLI never edits the app; the agent fixes what was sent), load or security testing, Android, physical iOS devices.
 
 **Anti-goals:** claiming complete coverage without proof; presenting guessed
 workflows or simulated users as real user research; a wall of text where a
@@ -163,6 +163,8 @@ How it does that:
   or opens something, and **Follow** starts it again.
 - The bar at the bottom is the same one as in the review. It says what the agent is doing, or that it is the
   person's turn, such as when the app needs a sign-in.
+- Code stays out of sight until someone selects **Show code**. The agent quotes the lines, and the CLI looks them up in the
+  file, so a line number is never made up and code that has been fixed disappears. It says "Confirmed" or "Likely".
 - It never looks blank or falsely busy. The app's first screen shows while the code is read, light passes over
   the screens during stages with no pictures of their own, and after ten quiet minutes the motion
   stops and the page says the agent may have stopped.

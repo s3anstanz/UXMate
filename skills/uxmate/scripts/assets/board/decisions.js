@@ -116,8 +116,8 @@ async function keepDraft() {
   let said = '';
   try { const r = await fetch(link('save'), { method: 'POST', body: JSON.stringify({ run: B.run, state: X }) }); if (!r.ok) said = await r.text(); }
   catch { said = GONE; }
-  if (sending || shut() || said === at.problem) return;
-  at.problem = said; renderDock();
+  if (sending || shut() || said === at.draftProblem) return;
+  at.draftProblem = said; renderDock();
 }
 const GONE = 'Your agent is not listening right now. Your answers are kept on this page, so send them when it is back.';
 
@@ -161,7 +161,17 @@ function problemRow(p, open) {
     h('button', { class: 'what', 'data-k': spot, 'aria-expanded': String(open), onclick: () => open ? showAll() : openProblem(p) }, h('i', { 'aria-hidden': 'true' }), h('span', {}, h('b', {}, f.problem), h('small', {}, [isIdea(p) ? 'Idea' : level(f), f.once && 'seen by one tester', f.again && !sentOf(w) && 'not tested again yet', sizeOf(s, f), sentOf(w) ? wanted(p) ? 'to fix' : 'skipped' : lineOf(w)?.left?.includes(f.problem) && wasAsked(p) && 'not fixed yet'].filter(Boolean).join(' · ')))),
     open ? h('div', { class: 'why' }, h('p', {}, dot(f.why)), h('p', { class: 'src' }, s.found ? `Expected: ${dot(f.expected)}` : `${sure ? '' : 'Not verified. '}${f.evidence ? dot(f.evidence) : ''}${f.box || f.phoneBox ? '' : ' Applies to the whole screen.'}`.trim())) : null,
     shut(w) ? null : h('div', { class: 'act' }, fixOrSkip(p), !open && comment(spot) ? savedMark('Note saved') : null),
-    open && !shut(w) ? h('div', { class: 'own' }, noteBox(spot, `Add a note about this ${isIdea(p) ? 'idea' : 'problem'}`, s.found ? `“${f.problem}”` : stepName(w, s), 'Confirm'), h('button', { class: 'text', 'data-k': `agent:${spot}`, onclick: () => openAgentNotes(p) }, 'What your agent gets')) : null);
+    open && !shut(w) ? h('div', { class: 'own' }, noteBox(spot, `Add a note about this ${isIdea(p) ? 'idea' : 'problem'}`, s.found ? `“${f.problem}”` : stepName(w, s), 'Confirm')) : null,
+    open && (f.code || !shut(w)) ? h('div', { class: 'more' }, f.code ? h('button', { class: 'text', 'data-k': `code:${spot}`, 'aria-expanded': String(codeAt === spot), onclick: () => { codeAt = codeAt === spot ? null : spot; renderPanel(); } }, codeAt === spot ? 'Hide code' : 'Show code') : null,
+      shut(w) ? null : h('button', { class: 'text', 'data-k': `agent:${spot}`, onclick: () => openAgentNotes(p) }, 'What your agent gets')) : null,
+    open && f.code && codeAt === spot ? codeBlock(f.code) : null);
+}
+/** The problem whose code is open. It stays closed until someone asks for it. */
+let codeAt = null;
+/** The lines that cause a problem, and how sure the agent is of that. */
+function codeBlock({ file, line, snippet, why, sure }) {
+  return h('div', { class: 'code' }, h('p', { class: 'file' }, h('b', {}, file), ` line ${line}`), h('pre', { tabindex: '0', 'aria-label': `${file}, from line ${line}` }, snippet.split('\n').map((t, i) => h('span', {}, h('i', { 'aria-hidden': 'true' }, String(line + i)), `${t}\n`))),
+    h('p', {}, h('b', { class: sure ? 'sure' : null }, sure ? 'Confirmed' : 'Likely'), ' ', dot(why)));
 }
 function betterRow(w) {
   const way = wayOf(w), is = island(w.id), row = (title, sub, act, options) => h('section', { class: 'problem idea' }, act ? h('button', { class: 'what', 'data-k': 'better', onclick: act }, h('i', { 'aria-hidden': 'true' }), h('span', {}, h('b', {}, title), h('small', {}, sub))) : h('div', { class: 'what' }, h('i', { 'aria-hidden': 'true' }), h('span', {}, h('b', {}, title), h('small', {}, sub))), shut(w) ? null : seg(title, 'way', options));
@@ -326,7 +336,7 @@ const parcel = w => ({
 /** Sends these workflows, and the ones left out, which need nothing more. Resolves to whether they were taken. */
 async function deliver(list, path = 'send') {
   if (COPY || sending || shut()) return false;
-  sending = true; clearTimeout(saveT); at.problem = ''; renderDock();
+  sending = true; clearTimeout(saveT); at.problem = at.draftProblem = ''; renderDock();
   const all = [...list, ...inStage('out').filter(w => !list.includes(w) && X.decisions[w.id])], old = all.filter(w => !w.added), added = all.filter(w => w.added);
   all.forEach(w => spotsIn(w.id).forEach(keepNote));
   try {

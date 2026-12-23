@@ -124,7 +124,7 @@ function refresh() {
 refresh();
 /** Nothing can be decided once the review is sent, in a finished report, or while the audit is still running. */
 const shut = w => !!(B.live || B.over || w && sentOf(w));
-const at = { mode: 'home', wf: null, key: null, note: 0, walking: false, paused: false, ring: 1, hurt: null, pointer: null, lit: null, problem: '' };
+const at = { mode: 'home', wf: null, key: null, note: 0, walking: false, paused: false, ring: 1, hurt: null, pointer: null, lit: null, problem: '', draftProblem: '' };
 let past = [];
 /** Whether the person changed the steps, so the agent has to record them again. A new name alone changes nothing. */
 const reworded = w => { const e = X.edits[w.id]?.steps, was = B.workflows.find(x => x.id === w.id)?.steps; return !!e && !!was && JSON.stringify(e.filter(s => s.label.trim()).map(s => [s.id, s.label])) !== JSON.stringify(was.map(s => [s.id, s.label])); };

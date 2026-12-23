@@ -4,6 +4,7 @@ import { createServer } from 'node:http';
 import { isDeepStrictEqual } from 'node:util';
 import { basename, join, resolve, sep } from 'node:path';
 import { agreement, agreementNote, researcherRuns } from './agreement.mjs';
+import { placeCode, withCode } from './code.mjs';
 import { coverage } from './coverage.mjs';
 import { shapeOf } from './crawl.mjs';
 import { PHONE, phonesFor } from './drivers/web.mjs';
@@ -20,9 +21,9 @@ export const LENSES = ['ux', 'happy', 'edge', 'accessibility', 'device'];
 
 /** What a tester found, in the shape of a step with one problem, so the board and the fix requests treat both alike. */
 export function foundStep(f) {
-  const { id, title, state, severity, steps, expected, actual, screenshot, phone, again } = f, shot = screenshot ? { screenshot } : { missed: 'The tester left no picture' };
+  const { id, title, state, severity, steps, expected, actual, screenshot, phone, again, code } = f, shot = screenshot ? { screenshot } : { missed: 'The tester left no picture' };
   return { id: `found-${id}`, label: title, found: state === 'ux' ? 'idea' : 'bug', next: [], ...(phone ? { phone: shot } : shot),
-    friction: [{ problem: title, why: actual, severity, expected, steps, verified: true, ...(state === 'checking' ? { once: true } : {}), ...(again ? { again } : {}), ...(phone ? { only: 'phone' } : {}) }] };
+    friction: [{ problem: title, why: actual, severity, expected, steps, verified: true, ...(state === 'checking' ? { once: true } : {}), ...(again ? { again } : {}), ...(phone ? { only: 'phone' } : {}), ...(code ? { code } : {}) }] };
 }
 
 /** A fix request for one flagged problem, ready to paste into any coding agent. The board shows the same text under "What your agent gets". */
@@ -34,6 +35,7 @@ export function fixRequest(project, w, s, f, note) {
   // A problem seen only on a phone needs the phone picture. Never send the other size's picture as evidence.
   const shot = f.only === 'phone' ? s.phone?.screenshot : s.screenshot;
   if (shot) report.screenshot = `.uxmate/${shot}`;
+  if (f.code) report.code = { file: f.code.file, line: f.code.line, why: f.code.why, certainty: f.code.sure ? 'confirmed' : 'likely, so check it first' };
   if (note) report.reviewerComment = note;
   const ios = w.steps.some(x => x.url?.startsWith('screen://'));
   return [
@@ -206,7 +208,7 @@ export function withdraw(dir, { id, before, had, was, became, added }) {
   const now = state.workflows.find(w => w.id === id); return now && workflowHash([now]);
 }
 
-const copyOf = ({ id, check, title, state, severity, steps, expected, actual, screenshot, phone }) => ({ id, check, title, state, severity, steps, expected, actual, ...(screenshot ? { screenshot } : {}), phone });
+const copyOf = ({ id, check, title, state, severity, steps, expected, actual, screenshot, phone, code }) => ({ id, check, title, state, severity, steps, expected, actual, ...(screenshot ? { screenshot } : {}), phone, ...(code ? { code } : {}) });
 
 /** The person is fine with how a workflow came back, so its answer counts again. `seen` says which version and round they looked at. */
 export function accepted(dir, id, skipped, seen) {
@@ -218,7 +220,7 @@ export function accepted(dir, id, skipped, seen) {
 export function describeItem(dir, item) {
   const { workflows } = readState(dir, 'workflows'), w = workflows.find(w => w.id === item.id);
   if (!w) throw new Error(`"${item.id}" was sent, but it is no longer in workflows.json.`);
-  const asked = findFixes([w], item.fixes.map(f => ({ ...f, workflowId: w.id })));
+  const asked = findFixes([w], item.fixes.map(f => ({ ...f, workflowId: w.id }))).map(a => ({ ...a, f: withCode(dir, a.f) }));
   writeFixes(dir, asked, item.decision ? { [w.id]: item.decision } : {});
   const way = item.decision?.proposal, open = item.test ? stillOpen(dir, item, w) : [];
   return {
@@ -332,7 +334,7 @@ export function boardData(dir, live, { crawl, walks = [] } = {}) {
   const checkable = memory.improvements.filter(i => i.acceptedRun < memory.run);
   const draft = hasState(dir, 'review-draft') ? readState(dir, 'review-draft') : null;
   const previous = Object.fromEntries(workflows.filter(w => memory.verdicts[w.id] && !decisions[w.id]).map(w => [w.id, memory.verdicts[w.id]]));
-  const last = new Map((judged && hasState(dir, 'baseline/workflows') ? readState(dir, 'baseline/workflows').workflows : []).map(w => [w.id, w]));
+  const last = new Map((judged && hasState(dir, 'baseline/workflows') ? placeCode(dir, readState(dir, 'baseline/workflows').workflows) : []).map(w => [w.id, w]));
   const compare = Object.fromEntries(workflows.filter(w => last.has(w.id)).map(w => [w.id, { ...compareFlows(last.get(w.id), w), steps: last.get(w.id).steps.map(s => ({ ...fromBaseline(s), ...(s.phone ? { phone: fromBaseline(s.phone) } : {}), ...(s.otherPhones ? { otherPhones: Object.fromEntries(Object.entries(s.otherPhones).map(([k, v]) => [k, fromBaseline(v)])) } : {}) })) }]));
   const exploration = crawl ? { pages: crawl.pages, limitHit: false } : shows('exploration') && hasState(dir, 'exploration') ? readState(dir, 'exploration') : null;
   let phones = [], ios = false; try { ios = readState(dir, 'config').platform === 'ios'; phones = phonesFor(readState(dir, 'config')).map(({ id, name, width, height, screen }) => ({ id, name, width, height, screen })); } catch {}
@@ -346,7 +348,7 @@ export function boardData(dir, live, { crawl, walks = [] } = {}) {
       const w = workflows.find(w => w.id === i.workflowId);
       return w ? [{ id: w.id, unchanged: i.hash === workflowHash([w]) }] : [];
     }),
-    project: basename(resolve(dir)), workflows, decisions, previous, compare,
+    project: basename(resolve(dir)), workflows: placeCode(dir, workflows), decisions, previous, compare,
     accurate: judged ? markedAccurate(dir, workflows).filter(id => !decisions[id]) : [], isFirstRun: !last.size,
     settledBefore: Object.keys(decisions).filter(id => memory.verdicts[id].run < memory.run), improvements: checkable, issues: memory.issues.filter(i => i.status === 'open'), base: workflowHash(workflows), runsPerWorkflow: LENSES.length, phone: phones[0] ?? PHONE, phones, ios,
     map: exploration ? buildMap(exploration, workflows) : null, limitHit: exploration?.limitHit ?? false,
