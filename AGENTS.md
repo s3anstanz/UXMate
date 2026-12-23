@@ -98,8 +98,9 @@ affects.
    the change reads the full diff against the base branch: `/code-review high`
    in Claude Code, `/review` in Codex, or a new agent given this file and the
    diff. Reproduce what it finds, fix what is real, and review again. Stop when
-   a review finds nothing real. If the third one still does, the change is too
-   big or its design is wrong, so split or simplify it instead of patching on.
+   a review finds nothing real. If the third one still finds something, the
+   design is probably wrong or the change does several things at once. Simplify
+   it, or split it where it divides naturally, instead of patching on.
 
 Situations that have been missed before:
 
@@ -118,9 +119,11 @@ Situations that have been missed before:
   pictures intact.
 - **Slow answers:** something loads late, or the person acts before it does.
 
-**Keep it reviewable.** Aim for under 400 changed lines, tests included.
-Larger pull requests are where long rounds of findings happen. If a change
-cannot be split, say why under "Risks and follow-ups".
+**Keep it reviewable.** Aim for around 400 changed lines or fewer, tests
+included, because long rounds of findings happen on larger pull requests. This
+is a guide, not a limit. When a change needs more, finish it properly: never
+leave work out, cut tests or split it awkwardly to stay under the number. Give
+a larger pull request a more careful review instead.
 
 **When a review finds something:**
 
