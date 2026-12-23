@@ -30,6 +30,7 @@ export async function beginAudit(dir) {
   // Running init again partway through does not start over while the page is up.
   if (live.run === run && await serving(dir)) return;
   rmSync(firstShot(dir), { force: true });
+  rmSync(join(stateDir(dir), 'looks.json'), { force: true }); // what an earlier audit looked at proves nothing about this one
   await forgetSession(dir); // a sign-in lasts for one audit
   saveLive(dir, { ...live, since: Date.now(), run, skipSignIn: false });
 }

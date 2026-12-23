@@ -181,7 +181,7 @@ const commands = {
     say(`Marked ${itemId} as ${status}`);
   },
   coverage() {
-    const c = coverage(readState(dir, 'inventory'), readState(dir, 'exploration'), ['workflows', 'looks'].flatMap(n => hasState(dir, n) ? walkedUrls(readState(dir, n).workflows) : []));
+    const c = coverage(readState(dir, 'inventory'), readState(dir, 'exploration'), walkedUrls(dir, hasState(dir, 'workflows') ? readState(dir, 'workflows').workflows : []));
     say(`${c.reached.length} reached, ${c.blocked.length} blocked, ${c.unreached.length} unreached`);
     for (const i of [...c.blocked, ...c.unreached]) say(`  ${i.id} (${i.source}): ${i.reason}`);
     for (const u of c.undocumented) say(`  not in the inventory: ${u}`);

@@ -260,7 +260,8 @@ async function record(dir, workflowId, { screens = ['desktop', 'phone'], from = 
     try { const steps = await walking; steps.forEach(keep); return steps; }
     catch (e) { if (e.steps) { e.steps.forEach(keep); writeState(dir, from, state); } throw e; }
   };
-  const own = from === 'looks' ? `shots/looks/${workflowId}` : `shots/${workflowId}`, folder = ios ? `${own}/ios-${Date.now()}` : own, root = join(stateDir(dir), folder);
+  // No workflow id starts with "_", so these pictures never share a folder with a workflow's.
+  const own = from === 'looks' ? `shots/_looks/${workflowId}` : `shots/${workflowId}`, folder = ios ? `${own}/ios-${Date.now()}` : own, root = join(stateDir(dir), folder);
   if (screens.includes('desktop')) {
     if (!ios && existsSync(root)) for (const f of readdirSync(root)) if (f !== 'phone' && f !== 'phones') rmSync(join(root, f), { recursive: true, force: true });
     out.desktopNotes = {};

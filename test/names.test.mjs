@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { startSampleApp } from '../sample-app/server.mjs';
 import { beginAudit, progress } from '../skills/uxmate/scripts/lib/live.mjs';
 import { nameProblems } from '../skills/uxmate/scripts/lib/names.mjs';
+import { boardData } from '../skills/uxmate/scripts/lib/review.mjs';
 import { hasState, readState, writeState } from '../skills/uxmate/scripts/lib/state.mjs';
 import { flow, step, tempProject } from './helpers.mjs';
 
@@ -45,7 +46,13 @@ test('looking around takes pictures but never reaches the live page or the workf
   });
   assert.match(out, /1 of 1 actions completed/); assert.doesNotMatch(out, /Name to fix|uxmate review/);
   const { screenshot } = readState(dir, 'looks').workflows[0].steps[0];
-  assert.equal(screenshot, 'shots/looks/peek/a.png'); assert.ok(existsSync(join(dir, '.uxmate', screenshot)));
+  assert.equal(screenshot, 'shots/_looks/peek/a.png'); assert.ok(existsSync(join(dir, '.uxmate', screenshot)));
   assert.ok(!hasState(dir, 'workflows'));
   assert.equal(progress(dir).doing, 'Reading the code');
+  // The board counts what it reached, like "uxmate coverage" does. A new audit starts without it.
+  writeState(dir, 'inventory', { items: [{ id: 'settings', kind: 'route', name: 'Settings', path: '/settings', source: 'a:1' }] });
+  writeState(dir, 'exploration', { pages: [], skipped: [], limitHit: false, marks: [] });
+  assert.deepEqual(boardData(dir, progress(dir)).coverage.reached.map(i => i.id), ['settings']);
+  await beginAudit(dir);
+  assert.ok(!hasState(dir, 'looks'));
 });
