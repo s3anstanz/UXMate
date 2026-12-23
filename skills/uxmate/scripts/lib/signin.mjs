@@ -203,8 +203,10 @@ export async function serveSignIn(dir, { launch = launchBrowser, phone = {}, wai
   open();
   const watch = setInterval(async () => {
     if (!existsSync(stateDir(dir))) return close();
-    if (!busy && Date.now() - used > idle && !await serving(dir)) close();
-  }, Math.min(5000, idle));
+    // An open page counts as use, so the sign-in outlasts the moment in which the page restarts.
+    if (await serving(dir)) used = Date.now();
+    else if (!busy && Date.now() - used > idle) close();
+  }, Math.min(5000, idle / 3));
   await ended;
   clearInterval(watch);
   await busy; await forget(session); session = null;

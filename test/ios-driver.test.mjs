@@ -353,4 +353,118 @@ test('a web walk refuses a check for a switch, which it could not make', async (
   const dir = tempProject();
   writeState(dir, 'workflows', { workflows: [flow('w', { steps: [step('one', [], { expect: { name: 'Remind me', on: true } })] })] });
   await assert.rejects(walk(dir, 'w'), /iOS project/);
+  writeState(dir, 'workflows', { workflows: [flow('w', { steps: [step('one', [], { expect: { name: 'Title', value: 'Buy milk' } })] })] });
+  await assert.rejects(walk(dir, 'w'), /iOS project/);
+});
+
+/** An app that shows each of these screens for a number of looks, then stays on the last. */
+function opensSlowly(...screens) {
+  const at = (type, label, more) => ({ type, label, rect: { x: 10, y: 100, width: 200, height: 40 }, isVisible: '1', ...more });
+  const parts = { logo: at('Image', 'SplashScreenLogo'), spinner: at('ActivityIndicator', 'In progress'), hidden: at('ActivityIndicator', '', { isVisible: '0' }), heading: at('StaticText', 'Work'), row: at('Button', 'Fence check') };
+  let looks = 0;
+  return {
+    close: async () => {}, mobile: async () => active, call: async path => path === '/screenshot' ? PNG.toString('base64') : [],
+    source: async () => {
+      const n = looks++; let until = 0;
+      const now = screens.find(([, times]) => n < (until += times)) ?? screens.at(-1);
+      return { type: 'Application', rect: { x: 0, y: 0, width: 393, height: 852 }, isVisible: '1', children: now[0].map(p => parts[p]) };
+    },
+  };
+}
+
+test('a launch screen or a loading spinner is not taken for the app', async () => {
+  const driver = iosDriver(opensSlowly([['logo'], 4], [['heading', 'spinner'], 4], [['heading', 'row', 'hidden'], 1]), config, { patience: 8000 });
+  await driver.start();
+  assert.ok((await driver.tree()).some(c => c.name === 'Fence check'));
+});
+
+test('a spinner that never ends is waited for once, not at every look', async () => {
+  const driver = iosDriver(opensSlowly([['heading', 'spinner'], 1]), config, { patience });
+  await driver.start();
+  const again = Date.now();
+  await driver.settle();
+  assert.ok(Date.now() - again < 1000);
+  assert.ok((await driver.tree()).some(c => c.name === 'Work'));
+});
+
+test('an app that never gets past its launch screen says so', async () => {
+  await assert.rejects(iosDriver(opensSlowly([['logo'], 1]), config, { patience }).start(), /launch screen/);
+});
+
+test('a picture is taken again when the screen changes under it', async () => {
+  let shots = 0;
+  const label = (text) => ({ type: 'StaticText', label: text, rect: { x: 10, y: 100, width: 200, height: 40 }, isVisible: '1' });
+  const api = { ...losesEdits(), source: async () => ({ type: 'Application', rect: { x: 0, y: 0, width: 393, height: 852 }, children: [label(shots ? '3 forms' : '0 forms')] }),
+    call: async (path) => path === '/screenshot' ? (shots++, PNG.toString('base64')) : [] };
+  const driver = iosDriver(api, config, { patience });
+  await driver.start();
+  const file = join(tempDir(), 'shot.png');
+  assert.equal(await driver.screenshot(file), true);
+  assert.equal(shots, 2);
+  assert.equal((await driver.tree())[0].name, '3 forms');
+});
+
+/** A screen the way React Native draws it: every text inside an identical text, and cards that read as one long label. */
+function reactNative(field = 'Buy milk') {
+  const at = (type, y, label, more) => ({ type, label, rect: { x: 10, y, width: 200, height: 40 }, isVisible: '1', ...more });
+  return { type: 'Application', rect: { x: 0, y: 0, width: 393, height: 852 }, children: [
+    { type: 'NavigationBar', label: '', rawIdentifier: 'RNSScreen', rect: { x: 0, y: 40, width: 393, height: 50 }, isVisible: '1' },
+    at('StaticText', 100, 'Site visit', { rawIdentifier: 'heading', children: [at('StaticText', 100, 'Site visit')] }),
+    at('Button', 200, 'Fence check, 1 of 5 forms started'), at('Button', 250, 'Roof check, 0 of 2 forms started'),
+    at('TextField', 300, 'Title', { value: field }),
+  ] };
+}
+
+test('a text drawn inside an identical text counts once', () => {
+  const texts = controls(reactNative()).filter((c) => c.type === 'StaticText');
+  assert.deepEqual(texts.map((c) => [c.name, c.accessibilityIdentifier]), [['Site visit', 'heading']]);
+});
+
+test('checks can match the start of a label and what a text field holds', async () => {
+  const driver = iosDriver({ source: async () => reactNative(), mobile: async () => active, call: async () => [] }, config, { patience });
+  assert.equal((await driver.check({ name: 'Fence check*' })).passed, true);
+  assert.equal((await driver.check({ name: 'Site visit' })).passed, true);
+  assert.deepEqual(await driver.check({ name: '*' }), { passed: false, saw: 'It was not on the screen' });
+  assert.deepEqual(await driver.check({ role: 'textbox', name: 'Title', value: 'Buy milk' }), { passed: true });
+  assert.deepEqual(await driver.check({ role: 'textbox', name: 'Title', value: 'Buy oat milk' }), { passed: false, saw: 'It held "Buy milk"' });
+});
+
+test('a tap can name the start of a label', async () => {
+  const taps = [], api = { source: async () => reactNative(), mobile: async () => active, call: async (path, body) => {
+    if (path === '/elements') { assert.match(body.value, /Fence check, 1 of 5 forms started/); return [{ [key]: 'fence' }]; }
+    if (path.endsWith('/attribute/label')) return 'Fence check, 1 of 5 forms started';
+    if (path.endsWith('/enabled')) return true;
+    taps.push(path);
+  } };
+  await iosDriver(api, config, { approveActions: true, patience }).act({ type: 'click', name: 'Fence check*' });
+  assert.deepEqual(taps, ['/element/fence/click']);
+});
+
+test('a picture is never of another screen than the one that was checked', async () => {
+  let shots = 0;
+  const bar = (label) => ({ type: 'NavigationBar', label, rect: { x: 0, y: 40, width: 393, height: 50 }, isVisible: '1' });
+  const api = { ...losesEdits(), source: async () => ({ type: 'Application', rect: { x: 0, y: 0, width: 393, height: 852 }, children: [bar(shots ? 'Other' : 'Home')] }),
+    call: async (path) => path === '/screenshot' ? (shots++, PNG.toString('base64')) : [] };
+  const driver = iosDriver(api, config, { patience });
+  await driver.start();
+  const file = join(tempDir(), 'shot.png');
+  await assert.rejects(driver.screenshot(file), /changed during capture/);
+  assert.equal(existsSync(file), false);
+});
+
+test('a value that changes while its picture is taken is checked again', async () => {
+  const dir = tempProject(undefined, config);
+  writeState(dir, 'workflows', { workflows: [flow('w', { steps: [
+    step('open', [], { action: { type: 'launch' }, expect: { role: 'textbox', name: 'Title', value: 'Saved edit' } }),
+  ] })] });
+  let shots = 0;
+  const at = (type, y, more) => ({ type, rect: { x: 10, y, width: 200, height: 40 }, isVisible: '1', ...more });
+  const api = { ...losesEdits(), source: async () => ({ type: 'Application', rect: { x: 0, y: 0, width: 393, height: 852 }, children: [
+    at('NavigationBar', 40, { label: 'Task' }), at('TextField', 100, { label: 'Title', value: shots ? 'Lost edit' : 'Saved edit' }),
+  ] }), call: async (path) => path === '/screenshot' ? (shots++, PNG.toString('base64')) : [] };
+  const open = async (d, c, options) => iosDriver(api, c, { ...options, patience });
+  const { outcomes } = await walk(dir, 'w', { open, approveActions: true });
+  assert.equal(shots, 2);
+  assert.equal(outcomes.desktop.passed, 0);
+  assert.equal(readState(dir, 'workflows').workflows[0].steps[0].checked[0].passed, false);
 });

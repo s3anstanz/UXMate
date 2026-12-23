@@ -123,7 +123,7 @@ test('an audit works on a copy with its own files, and never on the signed-in si
 test('a signed-in app is never reset, and does not repeat the login steps', async () => {
   const ran = [];
   const api = { reinstall: async () => ran.push('reinstall'), mobile: async (name, args) => { ran.push(name + (args?.arguments?.join() ?? '')); return { bundleId: ios.bundleId }; },
-    source: async () => ({ type: 'Application', rect: { x: 0, y: 0, width: 390, height: 844 }, children: [] }) };
+    source: async () => ({ type: 'Application', rect: { x: 0, y: 0, width: 390, height: 844 }, children: [{ type: 'Button', label: 'Add', isVisible: '1', rect: { x: 0, y: 0, width: 40, height: 40 } }] }) };
   for (const signedIn of [true, false]) {
     ran.length = 0;
     const reinstall = iosDriver(api, { ios: { ...ios, resetStrategy: 'reinstall' } }, { signedIn });
@@ -171,4 +171,20 @@ test('the live page opens the simulator and asks the person to say when they are
   await page.getByText('You’re in').waitFor();
   assert.equal((await signInStatus(dir)).state, 'done');
   assert.deepEqual(readFileSync(join(dir, '.uxmate', 'live-first.png')), PNG);
+});
+
+test('the live page shows an iPhone screen in full inside a phone, and a web page as before', async t => {
+  const browser = await launchBrowser(project()); t.after(() => browser.close());
+  const phone = await browser.newPage({ viewport: { width: 402, height: 874 }, deviceScaleFactor: 3 }), shot = await phone.screenshot();
+  for (const [dir, ios] of [[project(), true], [tempProject('http://127.0.0.1:9'), false]]) {
+    const ended = serveLive(dir); t.after(async () => { await takeOver(dir); await ended; });
+    writeFileSync(join(dir, '.uxmate', 'live-first.png'), shot);
+    const page = await browser.newPage({ viewport: { width: 1400, height: 900 }, reducedMotion: 'reduce' }), { port, token } = await until(() => serving(dir));
+    await page.goto(`http://127.0.0.1:${port}/?t=${token}`);
+    if (!ios) { await page.locator('.frame.first').waitFor({ state: 'attached' }); assert.equal(await page.locator('html[data-ios]').count(), 0); continue; }
+    await page.locator('.frame.first.in.island').waitFor();
+    const { width, height } = await page.locator('.frame.first img').boundingBox();
+    assert.ok(Math.abs(width / height - 402 / 874) < .01, `${width} by ${height} cuts the screen off`);
+    assert.ok(await page.evaluate(() => [...document.querySelectorAll('#wait .frame')].filter(f => f.offsetParent).every(f => f.offsetHeight > f.offsetWidth * 1.8)), 'the empty places are phones too');
+  }
 });

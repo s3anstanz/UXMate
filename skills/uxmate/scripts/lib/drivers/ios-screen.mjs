@@ -13,12 +13,31 @@ export const identityOf = (c) => (c.role === 'tab' ? c.name : c.accessibilityIde
 export const spoken = (s = '') => s.replace(/([a-z])([A-Z])/g, '$1 $2').replace(/[-_.:/]/g, ' ');
 export const isRiskyControl = (...names) => names.some((s) => isRiskyName(spoken(s)));
 
+/** What tells a screen from others: its heading, the heading's identifier or the open tab. */
+const headed = (tree) => tree.find((c) => c.type === 'NavigationBar') ?? tree.find((c) => c.role === 'heading');
+export function headingOf(tree) {
+  const heading = headed(tree);
+  const tab = tree.find((c) => c.role === 'tab' && c.selected);
+  return heading?.name || heading?.accessibilityIdentifier || tab?.name || '';
+}
+/** A name for people to read: the largest text in the top part of a screen that has no heading. */
+function largestText(tree) {
+  const bottom = Math.max(...tree.map((c) => (c.frame ? c.frame[1] + c.frame[3] : 0)));
+  const texts = tree.filter((c) => c.role === 'text' && c.name.trim() && c.frame?.[1] < bottom / 3);
+  return texts.sort((a, b) => b.frame[3] - a.frame[3])[0]?.name.trim().slice(0, 60);
+}
+/** An identifier such as "RNSScreen" is for the app's own code, so words on the screen are a better name. */
+function nameOf(tree) {
+  const heading = headed(tree);
+  return heading?.name || (heading?.accessibilityIdentifier && largestText(tree)) || headingOf(tree) || largestText(tree);
+}
+
 // Content changes inside a row must not manufacture a new destination. Keep
 // the exact visible controls separately so replay can detect a changed list.
 export function screenOf(tree) {
   const heading = tree.find((c) => c.type === 'NavigationBar') ?? tree.find((c) => c.role === 'heading');
   const tab = tree.find((c) => c.role === 'tab' && c.selected);
-  const title = heading?.name || heading?.accessibilityIdentifier || tab?.name || '';
+  const title = headingOf(tree);
   const stable = tree.filter(
     (c) => !['image', 'scroll'].includes(c.role) && (c.role !== 'row' || c.name),
   );
@@ -46,7 +65,7 @@ export function screenOf(tree) {
   const stateId = hash([...state].sort());
   const viewport = hash(stable.map((c) => [c.role, identityOf(c), c.name, c.enabled, c.selected]));
   return {
-    title: title || 'Untitled screen',
+    title: nameOf(tree) || 'Untitled screen',
     screenId,
     stateId,
     viewport,
@@ -54,10 +73,29 @@ export function screenOf(tree) {
   };
 }
 
+/**
+ * The containers that scroll a screen up and down. A row of filters or cards that scrolls sideways is wide,
+ * and much lower than the list it sits above or in.
+ */
+export function scrollsOf(tree) {
+  const all = tree.filter((c) => c.role === 'scroll');
+  const tallest = Math.max(...all.map((c) => c.frame?.[3] ?? 0));
+  return all.filter((c) => !c.frame || c.frame[2] < c.frame[3] || c.frame[3] * 2 > tallest);
+}
+
+/** A name that ends in * stands for any label that starts that way, for a label with a count or a date in it. */
+const startsLike = (label, name) => name.length > 1 && name.endsWith('*') && label.startsWith(name.slice(0, -1));
+/** The controls a locator means. A label that really ends in * wins over others that only start like it. */
+export function findAll(tree, locator) {
+  const found = tree.filter((c) => matches(c, locator));
+  const exact = found.filter((c) => c.name === locator.name);
+  return exact.length ? exact : found;
+}
+
 export function matches(c, locator) {
   return (
     (!locator.role || locator.role === c.role) &&
-    (locator.name === undefined || locator.name === c.name) &&
+    (locator.name === undefined || locator.name === c.name || startsLike(c.name, locator.name)) &&
     (!locator.accessibilityIdentifier ||
       locator.accessibilityIdentifier === c.accessibilityIdentifier) &&
     (!locator.container || c.containers.includes(locator.container))
