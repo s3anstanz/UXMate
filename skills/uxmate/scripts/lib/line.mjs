@@ -25,18 +25,21 @@ function change(dir, fn) {
       Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20);
     }
   }
-  try { const line = loadLine(dir), out = fn(line); writeState(dir, 'line', line); return out; } finally { try { rmdirSync(lock); } catch {} }
+  // Written only when something changed, because the board draws itself again when this file does.
+  try { const line = loadLine(dir), was = JSON.stringify(line), out = fn(line); if (JSON.stringify(line) !== was) writeState(dir, 'line', line); return out; } finally { try { rmdirSync(lock); } catch {} }
 }
 
-export const openLine = dir => { if (!loadLine(dir).open) change(dir, line => { line.open = true; delete line.finished; }); };
+export const openLine = dir => { if (!loadLine(dir).open) change(dir, line => { line.open = true; delete line.finished; delete line.told; }); };
 /** The person has nothing more to send. */
 export const closeLine = dir => change(dir, line => {
   if (line.items.some(i => i.state !== 'done')) throw new Error('Your agent is still working on what you sent.');
   line.open = false; line.finished = true;
 });
 
-/** Whether the person said they are finished, and nobody has told the agent yet. */
-export const heardFinished = dir => !!loadLine(dir).finished && change(dir, line => { const was = !!line.finished; delete line.finished; return was; });
+/** Whether the person said they are finished, and the agent was not told yet. */
+export const isFinished = dir => { const line = loadLine(dir); return !!line.finished && !line.told; };
+/** The agent was told. Until this is noted it hears it again, so a command that was cut off loses nothing. */
+export const toldFinished = dir => { if (isFinished(dir)) change(dir, line => { line.told = true; }); };
 
 /** Whether the agent has a workflow now, or will get to it. */
 export const isSent = (line, id) => line.items.some(i => i.id === id && i.state !== 'done');
@@ -68,8 +71,10 @@ export const takeNext = dir => change(dir, line => {
   return { ...item, waiting: line.items.filter(i => i.state === 'waiting').length };
 });
 
-/** Whether the agent may test a workflow. Building the better way changes the steps, as agreed. */
-export const sameSteps = (item, w) => item.decision?.proposal === 'accept' || samePath(item, w);
+/** Whether the better way the person chose is still only proposed. */
+const isUnbuilt = (item, w) => item.decision?.proposal === 'accept' && !!w.proposal;
+/** Whether the agent may test a workflow. Building the better way changes the steps, as agreed, until the checks for them are handed out. */
+export const sameSteps = (item, w) => !item.assigned && item.decision?.proposal === 'accept' && !w.proposal || samePath(item, w);
 
 /** Moves what testers recorded on a workflow so far out of the way. Its checks stay listed, so without new results the report calls it untested. */
 export function setAside(dir, { id, sentAt }) {
@@ -116,6 +121,7 @@ export function finishItem(dir, id, note = '') {
   const still = f => listed(w).some(p => isAbout(f, p, w));
   const left = [...new Set(item.fixes.filter(still).map(f => f.problem))], fixed = [...new Set(item.fixes.filter(f => !still(f)).map(f => f.problem))].filter(p => !left.includes(p));
   if (left.length && !note.trim()) throw new Error(`Still listed as a problem: ${left.join('; ')}. If it is fixed, walk the workflow again and remove it from workflows.json. If not, say why with --note "...".`);
+  if (isUnbuilt(item, w) && !note.trim()) throw new Error('The better way they chose is not built yet. Build it and remove the "proposal" from workflows.json. If you cannot, say why with --note "...".');
   const testable = item.test && sameSteps(item, w);
   if (testable) {
     const jobs = hasState(dir, 'assignments') ? readState(dir, 'assignments').assignments.filter(a => a.workflowId === id) : [], done = new Set(listState(dir, 'results').map(r => r.assignmentId));
@@ -126,10 +132,10 @@ export function finishItem(dir, id, note = '') {
   // Results from other steps, or from before the fixes, say nothing about the workflow as it is now.
   if (!testable) setAside(dir, item);
   // The person looks again at anything new: a better way they asked for, steps they changed, or a problem they did not already skip.
-  const back = !testable || item.decision?.proposal === 'retry' || left.length > 0 || isNew(item, w);
+  const back = !testable || item.decision?.proposal === 'retry' || left.length > 0 || isUnbuilt(item, w) || isNew(item, w);
   dropOutdated(dir);
   return change(dir, line => { const mine = line.items.find(i => i.id === id); Object.assign(mine, { state: 'done', assigned: testable, ...(testable ? { steps: pathOf(w) } : {}), fixed, left, back, ...(note.trim() ? { note: note.trim() } : {}) }); return mine; });
 }
 
-/** Notes that the checks of a workflow were handed out. */
-export const markAssigned = (dir, id) => change(dir, line => { const item = line.items.find(i => i.id === id && i.state === 'working'); if (item) item.assigned = true; });
+/** Notes that the checks of a workflow were handed out, and for which steps. */
+export const markAssigned = (dir, w) => change(dir, line => { const item = line.items.find(i => i.id === w.id && i.state === 'working'); if (item) Object.assign(item, { assigned: true, steps: pathOf(w) }); });

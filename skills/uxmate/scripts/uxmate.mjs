@@ -14,7 +14,7 @@ import { describeMemory, ignoreIssue, loadMemory } from './lib/memory.mjs';
 import { nameProblems } from './lib/names.mjs';
 import { report } from './lib/report.mjs';
 import { agreements, boardData, decisionsNow, submit, walkedUrls, writeReviewMarkdown } from './lib/review.mjs';
-import { finishItem, loadLine, openLine } from './lib/line.mjs';
+import { finishItem, loadLine, openLine, toldFinished } from './lib/line.mjs';
 import { nextStep, startReview } from './lib/reviewing.mjs';
 import { isSignInAddress } from './lib/safety.mjs';
 import { confirmSignIn, forgetSession, readSession, setSignInUrl, signInStatus, startSignIn } from './lib/session.mjs';
@@ -258,17 +258,17 @@ const commands = {
     writeReviewMarkdown(dir);
     // Something may be waiting already, sent while the agent was busy.
     let step = nextStep(dir);
-    if (step) { if (loadLine(dir).open) await startLive(dir).catch(() => {}); return say(JSON.stringify(step, null, 2)); }
+    if (step) { if (loadLine(dir).open) await startLive(dir).catch(() => {}); say(JSON.stringify(step, null, 2)); return toldFinished(dir); }
     openLine(dir);
     if (weak.length) say(`Weak agreement: in ${weak.length} workflow${weak.length === 1 ? '' : 's'}, the researchers who found it were not all separate agents. The board says so. ${weak[0][1].note}`);
     // The page stays up in the background, so the person can go on while the agent works. Without that, it is up only while this waits.
     let review = null, url;
     try { url = await startLive(dir); } catch { review = await startReview(dir, hasState(dir, 'live') ? readState(dir, 'live') : {}); url = review.url; }
     say(`Workflow board: ${url}\nWaiting for a person to send something...`);
-    if (!opt['no-open'] && !(await serving(dir))?.watching) openBrowser(url);
+    if (!opt['no-open'] && !(await serving(dir))?.open) openBrowser(url);
     if (review) { step = await review.done; await review.close(); }
     for (let n = 1; !step; n++) { await sleep(500); step = nextStep(dir); if (n % 20 === 0) await startLive(dir).catch(() => {}); }
-    say(JSON.stringify(step, null, 2));
+    say(JSON.stringify(step, null, 2)); toldFinished(dir);
   },
   done() {
     const { fixed, left, back } = finishItem(dir, need(args[0], 'workflow id'), opt.note);

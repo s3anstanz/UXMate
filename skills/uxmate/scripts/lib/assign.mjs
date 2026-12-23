@@ -53,12 +53,12 @@ export function assignSent(dir, id) {
   const jobs = [
     ...LENSES.map(lens => ({ id: `${id}--${lens}`, workflowId: id, lens })),
     ...memory.issues.filter(i => i.kind === 'bug' && i.status === 'open' && i.workflowId === id).map(i => ({ id: `${i.id}--recheck`, workflowId: id, lens: 'recheck', issueId: i.id })),
-    // The better way was built just now, or in an earlier run.
-    ...memory.improvements.filter(i => i.workflowId === id && (item.decision.proposal === 'accept' || i.acceptedRun < memory.run)).map(() => ({ id: `${id}--verify`, workflowId: id, lens: 'verify' })),
+    // A better way they accepted in an earlier run, or one that was built in this one.
+    ...memory.improvements.filter(i => i.workflowId === id && (i.acceptedRun < memory.run || !w.proposal)).map(() => ({ id: `${id}--verify`, workflowId: id, lens: 'verify' })),
   ];
   if (!item.assigned) setAside(dir, item);
   writeState(dir, 'assignments', { assignments: [...all.assignments.filter(a => a.workflowId !== id), ...jobs] });
-  markAssigned(dir, id);
+  markAssigned(dir, w);
   return jobs;
 }
 

@@ -4,7 +4,7 @@
 const SETTLE = 1200;
 const QUIET = 2 * 60000, STUCK = 10 * 60000;
 let following = true, fresh = null, lost = 0, taking = false, liveSig = '', lastInput = -1e9;
-const stuck = () => !!B.live && !B.live.report && (lost > 15 || B.live.quiet > STUCK);
+const stuck = () => !!B.live && !B.live.report && !B.live.over && (lost > 15 || B.live.quiet > STUCK);
 /** Whether light passes over the screens: only while the agent is busy with something this page cannot see. */
 const sweeping = () => !!B.live && !still.matches && !stuck() && (B.live.stage === 2 || B.live.stage === 3);
 const minutes = ms => plural(Math.floor(ms / 60000), 'minute');

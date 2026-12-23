@@ -12,7 +12,7 @@ import { confirmSignIn, forgetSession, setSignInUrl, signInStatus, startSignIn }
 import { clearOldRecordings } from './recordings.mjs';
 import { boardData, serveBoard } from './review.mjs';
 import { loadLine } from './line.mjs';
-import { reviewData, reviewRoutes, roundOf } from './reviewing.mjs';
+import { reviewData, reviewRoutes, roundOf, TAB } from './reviewing.mjs';
 import { hasState, readState, stateDir, workflowHash, writeState } from './state.mjs';
 import { foundSoFar, testing } from './testing.mjs';
 import { underway } from './underway.mjs';
@@ -90,6 +90,7 @@ export function progress(dir, startedRun = loadMemory(dir).run) {
   if (running.crawl && !running.crawl.stopped) return showing(1, exploring(running.crawl));
   if (fresh('workflows')) {
     const { workflows } = readState(dir, 'workflows'), approval = fresh('approval') ? readState(dir, 'approval') : null;
+    if (fresh('line') && loadLine(dir).finished && !walks.length) return showing(5, 'The review is finished', { over: true, note: 'Nothing was tested, so there is no report. Your agent tells you what changed.' });
     if (approval?.status === 'changes_requested') return showing(4, walks.length ? recording(walks) : 'Working on your feedback');
     if (approval?.hash === workflowHash(workflows)) return showing(5, 'Handing out the tests');
     const n = workflows.filter(w => w.steps.some(s => s.screenshot || s.missed) && !walks.some(r => r.workflow.id === w.id)).length;
@@ -231,9 +232,9 @@ export async function serveLive(dir, { idle = 30 * MINUTE, after = 10 * MINUTE }
     data: () => { try { if (reviewing()) return good = reviewData(dir); const live = now(); good = { ...boardData(dir, live, running), live, follow: true, testing: live.stage === 5 ? testing(dir) : null }; } catch (e) { if (!good) throw e; } return good; },
     routes: {
       ...reviewRoutes(dir),
-      'GET /live': async () => { await lookAtSignIn(); const watching = Date.now() - asked < 5000; return { live: now(), watching }; },
+      'GET /live': async () => { await lookAtSignIn(); const quiet = Date.now() - asked; return { live: now(), watching: quiet < 5000, open: quiet < TAB }; },
       'GET /pulse': async () => { asked = Date.now(); await lookAtSignIn(); return reviewing() ? { live: null, round: roundOf(dir) } : { live: now() }; },
-      'POST /handover': () => { handed = true; setImmediate(close); return { watching: Date.now() - asked < 90000 }; },
+      'POST /handover': () => { handed = true; setImmediate(close); return { watching: Date.now() - asked < TAB }; },
       'POST /signin': async (req, send) => {
         let raw = '';
         for await (const chunk of req) { raw += chunk; if (raw.length > 5000) return send(413, 'Too much data'); }

@@ -1,6 +1,6 @@
 import { readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
-import { closeLine, dropOutdated, forget, heardFinished, lineNow, loadLine, openLine, takeBack, takeNext } from './line.mjs';
+import { closeLine, dropOutdated, forget, isFinished, lineNow, loadLine, openLine, takeBack, takeNext } from './line.mjs';
 import { loadMemory } from './memory.mjs';
 import { boardData, decisionsNow, describeItem, send, serveBoard, withdraw } from './review.mjs';
 import { hasState, readState, stateDir, writeState } from './state.mjs';
@@ -8,6 +8,8 @@ import { testing } from './testing.mjs';
 
 // The review: the board while a person can answer on it, and the agent works on what they sent.
 
+/** How long a tab may stay quiet and still count as open. A browser lets one in the background ask only about once a minute. */
+export const TAB = 90000;
 const changedAt = path => { try { return statSync(path).mtimeMs; } catch { return 0; } };
 /** Changes whenever the agent, or another tab, has put something new on the board. */
 export function roundOf(dir) {
@@ -34,7 +36,11 @@ export function reviewRoutes(dir) {
   };
   return {
     'POST /send': take(data => send(dir, data)),
-    'POST /back': take(({ id }) => { const item = takeBack(dir, id), { marks, decision } = item; withdraw(dir, item); return { marks, decision }; }),
+    'POST /back': take(({ id }) => {
+      // The agent may be halfway through writing one of these. Then nothing is taken back yet, and nothing is lost.
+      for (const name of ['workflows', 'memory', 'approval']) if (hasState(dir, name)) readState(dir, name);
+      const item = takeBack(dir, id), { marks, decision, edit, added } = item; return { marks, decision, edit, added, hash: withdraw(dir, item) };
+    }),
     'POST /finish': take(data => { if (data.workflows?.length) send(dir, data); dropOutdated(dir); closeLine(dir); }),
     'POST /save': take(({ run, state }) => {
       const savedAt = new Date().toISOString();
@@ -45,7 +51,7 @@ export function reviewRoutes(dir) {
 
 /** What the agent does next: a workflow from the line, or nothing because the person is finished. Null means keep waiting. */
 export function nextStep(dir) {
-  if (heardFinished(dir)) {
+  if (isFinished(dir)) {
     const done = new Set([...loadLine(dir).items.map(i => i.id), ...hasState(dir, 'assignments') ? readState(dir, 'assignments').assignments.map(a => a.workflowId) : []]), decisions = decisionsNow(dir);
     const left = readState(dir, 'workflows').workflows.map(w => w.id).filter(id => !done.has(id) && decisions[id]?.verdict !== 'not_real');
     return { status: 'finished', notSent: left, todo: [hasState(dir, 'assignments') ? 'Run "uxmate report", then "uxmate finish", and tell the person what was fixed and found.' : 'Nothing was tested, so there is no report to write. Tell the person what changed.'] };
@@ -65,7 +71,7 @@ export async function startReview(dir, at = {}) {
   const after = route => async (req, reply) => { const out = await route(req, reply); const next = loadLine(dir); if (next.finished || next.items.some(i => i.state === 'waiting')) setImmediate(finish); return out; };
   const { 'POST /send': sent, 'POST /finish': finished, ...rest } = reviewRoutes(dir);
   const options = { data: () => reviewData(dir), routes: { ...rest, 'POST /send': after(sent), 'POST /finish': after(finished),
-    'GET /pulse': () => { asked = Date.now(); return { live: null, round: roundOf(dir) }; }, 'GET /live': () => ({ live: null, watching: Date.now() - asked < 5000 }) } };
+    'GET /pulse': () => { asked = Date.now(); return { live: null, round: roundOf(dir) }; }, 'GET /live': () => ({ live: null, watching: Date.now() - asked < 5000, open: Date.now() - asked < TAB }) } };
   // The address may be taken. A new one still lets the person answer.
   const server = await serveBoard(dir, { port: at.port, token: at.token, ...options }).catch(e => { if (!at.port) throw e; return serveBoard(dir, options); });
   return { url: server.url, done: done.then(() => nextStep(dir)), close: server.close };

@@ -1,14 +1,17 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { existsSync, readdirSync, readFileSync, utimesSync, mkdirSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, utimesSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { assignSent } from '../skills/uxmate/scripts/lib/assign.mjs';
-import { closeLine, finishItem, joinLine, loadLine, openLine, takeBack, takeNext } from '../skills/uxmate/scripts/lib/line.mjs';
+import { closeLine, finishItem, joinLine, loadLine, openLine, takeBack, takeNext, toldFinished } from '../skills/uxmate/scripts/lib/line.mjs';
 import { loadMemory } from '../skills/uxmate/scripts/lib/memory.mjs';
 import { report } from '../skills/uxmate/scripts/lib/report.mjs';
-import { decisionsNow, send, submit, withdraw } from '../skills/uxmate/scripts/lib/review.mjs';
-import { nextStep, reviewData, reviewRoutes } from '../skills/uxmate/scripts/lib/reviewing.mjs';
+import { finish } from '../skills/uxmate/scripts/lib/finish.mjs';
+import { progress } from '../skills/uxmate/scripts/lib/live.mjs';
+import { boardData, decisionsNow, send, submit, withdraw } from '../skills/uxmate/scripts/lib/review.mjs';
+import { nextStep, reviewData, reviewRoutes, roundOf } from '../skills/uxmate/scripts/lib/reviewing.mjs';
+import { standing } from '../skills/uxmate/scripts/lib/standing.mjs';
 import { readState, workflowHash, writeState } from '../skills/uxmate/scripts/lib/state.mjs';
 import { flow, step, proposal, projectWith } from './helpers.mjs';
 
@@ -70,7 +73,8 @@ test('a second round of the same workflow keeps the first one aside, so only the
   assert.equal(readdirSync(join(dir, '.uxmate', 'findings')).length, 0);
   assert.equal(readState(dir, 'assignments').assignments.length, 10, 'both workflows are in the report');
   assert.equal(readdirSync(join(dir, '.uxmate', 'earlier')).length, 1);
-  closeLine(dir); assert.equal(nextStep(dir).status, 'finished'); assert.equal(nextStep(dir), null, 'said once');
+  closeLine(dir); assert.equal(nextStep(dir).status, 'finished'); assert.equal(nextStep(dir).status, 'finished', 'said again until it was heard');
+  toldFinished(dir); assert.equal(nextStep(dir), null);
   report(dir); assert.ok(existsSync(join(dir, '.uxmate', 'report.html')));
 });
 
@@ -215,6 +219,79 @@ test('a step that does something else needs a new look, and a renamed button doe
   assert.throws(() => assignSent(dir, 'a'), /not the ones the person said yes to/); finishItem(dir, 'a');
   sendOne(dir, 'b'); nextStep(dir); change(dir, 'b', w => { w.steps[0].action.name = 'Save task'; }); pass(dir, assignSent(dir, 'b'));
   assert.equal(finishItem(dir, 'b').back, false);
+});
+
+test('waiting for the person changes nothing on the board', () => {
+  const dir = projectWith([flow('a')]); openLine(dir); const before = roundOf(dir);
+  utimesSync(join(dir, '.uxmate', 'line.json'), 1, 1); const old = roundOf(dir); assert.notEqual(old, before);
+  assert.equal(nextStep(dir), null); assert.equal(roundOf(dir), old);
+});
+
+test('a problem skipped in one audit stays skipped in the next', () => {
+  const dir = projectWith([troubled('a')]), gray = { stepId: 'one', problem: 'Gray text' };
+  sendOne(dir, 'a', { ...right, verdict: 'bad_ux', proposal: 'keep_current' }, { ...fix(extra), skipped: [gray] }); nextStep(dir); pass(dir, assignSent(dir, 'a')); finishItem(dir, 'a', 'Not now');
+  finish(dir);
+  const earlier = boardData(dir).decisions.a, s = standing(find(dir, 'a'), { earlier });
+  assert.deepEqual([s.stage, s.fixes.map(f => f.problem), s.skipped], ['ready', ['Extra screen'], [gray]]);
+});
+
+test('taking back changed steps or an added workflow leaves the audit as it was, and hands the change back', () => {
+  const dir = projectWith([flow('a')]), before = readState(dir, 'workflows'), hash = workflowHash(before.workflows), edit = { title: 'Flow a', goal: 'Get it done', steps: [{ id: 'one', label: 'Something else' }] };
+  sendOne(dir, 'a', undefined, { edit }); assert.equal(find(dir, 'a').steps.length, 1);
+  const item = takeBack(dir, 'a'); assert.deepEqual(item.edit, edit); assert.equal(withdraw(dir, item), hash); assert.deepEqual(readState(dir, 'workflows'), before);
+  const mine = { id: 'added-1', title: 'My flow', steps: ['Open it'] };
+  send(dir, { run: 1, added: [mine] }); assert.equal(readState(dir, 'workflows').workflows.length, 2);
+  const again = takeBack(dir, 'my-flow'); assert.deepEqual(again.added, mine); withdraw(dir, again); assert.deepEqual(readState(dir, 'workflows'), before);
+});
+
+test('taking back a changed name keeps what the agent recorded on that workflow meanwhile, and waits for a file that is half written', async () => {
+  const dir = projectWith([flow('a')]), file = join(dir, '.uxmate', 'workflows.json'), back = () => new Promise(done => { reviewRoutes(dir)['POST /back']([JSON.stringify({ run: 1, id: 'a' })], (status, text) => done(text)).then(out => out && done(out)); });
+  sendOne(dir, 'a', right, { edit: { title: 'Better name', goal: 'Get it done' } }); change(dir, 'a', w => { w.steps[0].screenshot = 'shots/a/new.png'; });
+  const whole = readFileSync(file, 'utf8'); writeFileSync(file, whole.slice(0, 40)); assert.match(await back(), /workflows\.json/); assert.equal(loadLine(dir).items.length, 1);
+  writeFileSync(file, whole); assert.equal((await back()).edit.title, 'Better name'); assert.equal(find(dir, 'a').steps[0].screenshot, 'shots/a/new.png');
+});
+
+test('steps that change after a better way was tested need a new look', () => {
+  const dir = projectWith([flow('a', { proposal })]);
+  sendOne(dir, 'a', { ...right, verdict: 'bad_ux', proposal: 'accept', testCurrent: true }); nextStep(dir);
+  change(dir, 'a', w => { delete w.proposal; w.steps = [step('short')]; }); pass(dir, assignSent(dir, 'a'));
+  change(dir, 'a', w => { w.steps.push(step('more')); });
+  assert.throws(() => assignSent(dir, 'a'), /not the ones the person said yes to/);
+  const { back, assigned } = finishItem(dir, 'a'); assert.deepEqual([back, assigned, report(dir).untested.length > 0], [true, false, true]);
+});
+
+test('a better way that was not built needs a reason, and comes back', () => {
+  const dir = projectWith([flow('a', { proposal })]);
+  sendOne(dir, 'a', { ...right, verdict: 'bad_ux', proposal: 'accept', testCurrent: true }); nextStep(dir);
+  assert.ok(!assignSent(dir, 'a').some(j => j.lens === 'verify')); pass(dir, readState(dir, 'assignments').assignments);
+  assert.throws(() => finishItem(dir, 'a'), /not built yet/);
+  assert.equal(finishItem(dir, 'a', 'It needs a new service').back, true);
+});
+
+test('a better way that was built is checked again in a second round', () => {
+  const dir = projectWith([flow('a', { proposal })]), round = () => { const jobs = assignSent(dir, 'a'); pass(dir, jobs); finishItem(dir, 'a'); return jobs.filter(j => j.lens === 'verify').length; };
+  sendOne(dir, 'a', { ...right, verdict: 'bad_ux', proposal: 'accept', testCurrent: true }); nextStep(dir); change(dir, 'a', w => { delete w.proposal; }); assert.equal(round(), 1);
+  assert.equal(boardData(dir).priorChecks.length, 1, 'the board counts that check too');
+  sendOne(dir, 'a'); nextStep(dir); assert.equal(round(), 1);
+});
+
+test('a send that fails changes nothing', () => {
+  const dir = projectWith([flow('a'), flow('b')]), before = readState(dir, 'workflows'), findings = join(dir, '.uxmate', 'findings'); mkdirSync(findings, { recursive: true }); writeFileSync(join(findings, 'x.json'), '{"id"');
+  openLine(dir);
+  assert.throws(() => send(dir, { run: 1, workflows: [{ id: 'b', hash: workflowHash([find(dir, 'b')]), decision: { ...right, verdict: 'not_real' } }], added: [{ title: 'Mine', steps: ['Open it'] }] }), /saving something right now/);
+  assert.deepEqual(readState(dir, 'workflows'), before); assert.equal(loadLine(dir).items.length, 0); assert.deepEqual(loadMemory(dir).verdicts, {});
+});
+
+test('an audit cannot be finished while something that was sent is not done', () => {
+  const dir = projectWith([flow('a'), flow('b')]);
+  sendOne(dir, 'a'); nextStep(dir); pass(dir, assignSent(dir, 'a')); finishItem(dir, 'a'); sendOne(dir, 'b');
+  assert.throws(() => finish(dir), /The person sent b/);
+  nextStep(dir); pass(dir, assignSent(dir, 'b')); finishItem(dir, 'b'); assert.equal(finish(dir).run, 1);
+});
+
+test('a review that ends with nothing to test says so on the board', () => {
+  const dir = projectWith([flow('a')]); sendOne(dir, 'a', { ...right, verdict: 'not_real' }); closeLine(dir);
+  const { doing, note, over } = progress(dir); assert.deepEqual([doing, over], ['The review is finished', true]); assert.match(note, /Nothing was tested/);
 });
 
 test('a tab from an earlier audit cannot finish, take back or save anything in this one', async () => {

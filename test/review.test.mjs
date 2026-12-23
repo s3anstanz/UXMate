@@ -4,7 +4,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { boardData, send, submit, workflowHash, buildMap, fixRequest, writeReviewMarkdown } from '../skills/uxmate/scripts/lib/review.mjs';
 import { loadMemory } from '../skills/uxmate/scripts/lib/memory.mjs';
-import { loadLine, openLine } from '../skills/uxmate/scripts/lib/line.mjs';
+import { finishItem, loadLine, openLine } from '../skills/uxmate/scripts/lib/line.mjs';
 import { pathOf } from '../skills/uxmate/scripts/lib/standing.mjs';
 import { nextStep, startReview } from '../skills/uxmate/scripts/lib/reviewing.mjs';
 import { launchBrowser } from '../skills/uxmate/scripts/lib/drivers/web.mjs';
@@ -555,7 +555,7 @@ test('leaving a workflow out removes its checks, and putting it back asks again'
 });
 
 test('review rounds remain readable after approval and are archived with their run', async () => {
-  const { assign } = await import('../skills/uxmate/scripts/lib/assign.mjs');
+  const { assign, assignSent } = await import('../skills/uxmate/scripts/lib/assign.mjs');
   const { finish } = await import('../skills/uxmate/scripts/lib/finish.mjs');
   const dir = projectWith([flow('a')]);
   submit(dir, { action: 'feedback' });
@@ -564,8 +564,9 @@ test('review rounds remain readable after approval and are archived with their r
   assert.throws(() => submit(dir, { action: 'approve', decisions }), /Nobody has checked a workflow yet/);
   decisions.a.accurate = true;
   openLine(dir); send(dir, { run: 1, workflows: [parcel(dir, 'a', decisions.a)], notes: 'Ready to test' });
-  assert.equal(assign(dir).length, 5);
-  finish(dir);
+  nextStep(dir); const jobs = assignSent(dir, 'a'); assert.equal(jobs.length, 5);
+  for (const { id } of jobs) writeState(dir, `results/${id}`, { assignmentId: id, by: 'qa-1', outcome: 'passed', notes: 'ok' });
+  finishItem(dir, 'a'); finish(dir);
   assert.ok(existsSync(join(dir, '.uxmate', 'runs', '1', 'line.json')));
   assert.match(readFileSync(join(dir, '.uxmate', 'runs', '1', 'review-feedback.md'), 'utf8'), /Ready to test/);
 });
@@ -756,6 +757,15 @@ test('a workflow whose steps changed with the fix comes back untested, and says 
   await page.locator('#dock').getByText('If yes, your agent will test it.').waitFor();
 });
 
+test('taking back a workflow answered in an earlier audit keeps its skipped problems skipped', async t => {
+  const small = { problem: 'Gray text', why: 'Hard to read', severity: 'low' }, decision = { ...right, verdict: 'bad_ux', proposal: 'keep_current', skipped: [{ stepId: 'one', problem: 'Gray text' }] };
+  const { page, dir } = await board(t, [flow('a'), flow('b', { steps: [step('one', [], { ...shot('one'), friction: [...friction, small] })] })], { setup: dir => submit(dir, { action: 'feedback', decisions: { b: decision } }) }), dock = page.locator('#dock');
+  const skipped = () => listOf(page).getByRole('group', { name: 'What to do about: Gray text' }).locator('[aria-pressed=true]').innerText();
+  await visit(page, /Flow a/); await sendNow(page); await visit(page, /Flow b/); assert.equal(await skipped(), 'Skip'); await sendNow(page);
+  await dock.getByRole('heading', { name: 'Sent. It is in line' }).waitFor(); await pressButton(dock, 'Take it back');
+  await dock.getByRole('heading', { name: 'Saved, not sent yet' }).waitFor(); assert.equal(await skipped(), 'Skip'); assert.equal(loadLine(dir).items.length, 1);
+});
+
 test('taking a workflow back brings back every choice and note, ready to send again', async t => {
   const troubled = flow('b', { steps: [step('one', [], { ...shot('one'), friction: [{ problem: 'Extra screen', why: 'Slow', severity: 'high' }, { problem: 'Gray text', why: 'Hard to read', severity: 'low' }] })] });
   const { page, dir, errors } = await board(t, [flow('a'), troubled]), list = listOf(page), dock = page.locator('#dock');
@@ -776,6 +786,19 @@ test('taking a workflow back brings back every choice and note, ready to send ag
 /** Changes something another way than on this page, and waits until the page has it. */
 const elsewhere = async (page, dir, act) => { act(); const w = readState(dir, 'workflows'); w.workflows.find(w => w.id === 'c').title = 'Flow changed'; writeState(dir, 'workflows', w); await page.locator('#labels').getByText('Flow changed').waitFor({ state: 'attached' }); };
 const finished = { run: 1, open: true, items: [{ id: 'a', sentAt: new Date().toISOString(), state: 'done', test: true, assigned: true, steps: pathOf(flow('a')), notes: '', fixes: [], skipped: [], fixed: [], left: [], back: false, decision: right }] };
+
+test('taking back changed steps, an added workflow and an unconfirmed note brings all of them back to the board', async t => {
+  const { page, dir, errors } = await board(t, [flow('a'), flow('b'), flow('c')]), dock = page.locator('#dock'), before = readState(dir, 'workflows'), back = async () => { await dock.getByRole('heading', { name: 'Sent. It is in line' }).waitFor(); await pressButton(dock, 'Take it back'); };
+  await visit(page, /Flow a/); await sendNow(page); await dock.getByRole('heading', { name: /^Sent/ }).waitFor();
+  await visit(page, /Flow b/); await page.keyboard.press('e'); await page.getByRole('dialog').getByRole('textbox', { name: 'Step 1' }).fill('Open the list'); await pressButton(page.getByRole('dialog'), 'Done');
+  await sendNow(page); await back(); await dock.getByRole('heading', { name: 'You changed the steps' }).waitFor(); assert.deepEqual(readState(dir, 'workflows'), before);
+  await visit(page, /Flow c/); await saveForLater(page); await visit(page, /Flow c/); await listOf(page).getByRole('textbox', { name: /^Anything else/ }).fill('Not confirmed');
+  await pressButton(page, 'All workflows'); await pressButton(dock, /^Send all/); await sendIt(page);
+  await visit(page, /Flow c/); await back(); await listOf(page).getByText('Not confirmed').waitFor();
+  await page.keyboard.press('a'); const dialog = page.getByRole('dialog'); await dialog.getByRole('textbox').first().fill('My flow'); await dialog.getByRole('textbox').last().fill('Open it'); await dialog.getByRole('button', { name: 'Add' }).last().click();
+  await sendNow(page); await visit(page, /My flow/); await back(); await dock.getByRole('heading', { name: 'You added this one' }).waitFor();
+  assert.ok(!readState(dir, 'workflows').workflows.some(w => w.title === 'My flow')); assert.deepEqual(errors, []);
+});
 
 test('leaving out a finished workflow, and putting back one left out before, both last when the agent changes something', async t => {
   const out = { verdict: 'not_real', comment: '', testCurrent: false, accurate: false };

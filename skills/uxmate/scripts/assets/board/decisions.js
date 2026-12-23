@@ -287,13 +287,14 @@ const ofFlow = (all, id) => Object.fromEntries(Object.entries(all).filter(([spot
 /** What the agent needs to know about one workflow. "marks" is for the board, if the person takes it back. */
 const parcel = w => ({
   id: w.id, hash: B.hashes[w.id], notes: reviewText([w]), ...(X.edits[w.id] ? { edit: X.edits[w.id] } : {}), ...(isSettled(said(w.id)) ? { decision: { ...said(w.id), comment: comment(w.id) } } : {}),
-  fixes: fixList([w]).map(p => ({ stepId: p.s.id, problem: p.f.problem, comment: noteFor(p) })), skipped: standOf(w).skipped.map(({ stepId, problem }) => ({ stepId, problem })), marks: { picks: ofFlow(X.picks, w.id), comments: ofFlow(X.comments, w.id) },
+  fixes: fixList([w]).map(p => ({ stepId: p.s.id, problem: p.f.problem, comment: noteFor(p) })), skipped: standOf(w).skipped.map(({ stepId, problem }) => ({ stepId, problem })), marks: { picks: Object.fromEntries(problemsOf(w).map(p => [p.spot, wanted(p)])), comments: ofFlow(X.comments, w.id) },
 });
 /** Sends these workflows, and the ones left out, which need nothing more. Resolves to whether they were taken. */
 async function deliver(list, path = 'send') {
   if (COPY || sending || shut()) return false;
   sending = true; clearTimeout(saveT); at.problem = ''; renderDock();
   const all = [...list, ...inStage('out').filter(w => !list.includes(w) && X.decisions[w.id])], old = all.filter(w => !w.added), added = all.filter(w => w.added);
+  all.forEach(w => spotsIn(w.id).forEach(keepNote));
   try {
     const r = await fetch(link(path), { method: 'POST', body: JSON.stringify({ run: B.run, notes: all.length ? reviewText(all) : '', workflows: old.map(parcel), added: added.map(w => ({ ...X.added.find(a => a.id === w.id), notes: reviewText([w]) })) }) });
     if (!r.ok) at.problem = await r.text();
@@ -309,8 +310,10 @@ async function sendAll() { if (await deliver(inStage('ready'))) { goHome(); say(
 async function takeItBack(id = at.wf) {
   const r = await fetch(link('back'), { method: 'POST', body: JSON.stringify({ run: B.run, id }) }).catch(() => null);
   if (r?.ok) {
-    const { marks, decision } = await r.json();
-    Object.assign(X.picks, marks?.picks); Object.assign(X.comments, marks?.comments); if (decision) { X.ok[id] = true; decide(id, decision); } save();
+    const { marks, decision, edit, added, hash } = await r.json();
+    Object.assign(X.picks, marks?.picks); Object.assign(X.comments, marks?.comments); if (decision) { X.ok[id] = true; decide(id, decision); }
+    // What they changed or added is theirs again, on the version from before that.
+    if (edit) X.edits[id] = edit; if (added) { X.added.push(added); if (at.wf === id) at.wf = added.id; } else B.hashes[id] = hash; save();
   }
   at.problem = !r ? GONE : r.ok ? '' : await r.text(); await refetch(); if (at.problem) renderDock();
 }
