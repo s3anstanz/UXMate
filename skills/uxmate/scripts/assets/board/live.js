@@ -61,6 +61,7 @@ function followAgain() { following = true; WF.length ? goHome() : goMap(); }
 
 /** Puts new data on the board. Screens that were there keep their place and move from it. */
 async function take(data) {
+  const open = byId.get(at.wf), stage = open && !B.live ? stageOf(open) : '';
   const before = B.testing, old = B.shots ?? {}, had = { flows: WF.length, live: !!B.live, pages: pages.length, mode: at.mode }, next = data.shots ?? {};
   // A new picture under an old name replaces it only once it has loaded.
   await Promise.all(Object.keys(next).filter(src => pics.has(src) && old[src] !== next[src]).map(async src => {
@@ -93,7 +94,7 @@ async function take(data) {
   if (B.live && had.pages && !still.matches) for (const c of island('map')?.web ?? []) if (!place.has(c.key)) c.tie = 0;
   liveSig = ''; waitingRoom(); signInCard(); if (page) renderPage(); renderTop(); renderDock();
   // The first screens fade in where they belong. After that the view stays where the person left it.
-  const settled = enter({ ms: 700, keep: at.mode === had.mode });
+  const settled = enter({ ms: 700, keep: at.mode === had.mode && (!stage || stage === stageOf(byId.get(at.wf) ?? open)) });
   if (!had.flows && !had.pages) { stop(); Object.assign(cam, view()); }
   // Words only make way for screens that move, so a board where nothing moved does not flicker.
   for (const is of islands) if (scenes.has(is.id) && !is.cards.some(c => c.move)) { is.show = scenes.get(is.id).show; is.until = 0; }

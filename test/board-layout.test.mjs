@@ -75,11 +75,18 @@ async function sweep(page, label, dir) {
   await page.keyboard.press('Escape'); await page.keyboard.press('z'); await page.keyboard.press('m'); await look('all screens');
   // One workflow is being worked on, one waits, and two came back, with something fixed and something not.
   const item = (id, state, more = {}) => ({ id, sentAt: new Date().toISOString(), state, test: true, steps: [], notes: '', fixes: [], skipped: [], ...more });
-  const problem = 'Problem 1 has an unusually long name that keeps going well past what anyone would call short', back = { back: true, fixed: [problem, 'Problem 2'], left: [problem], note: 'The list comes from another service, which this project cannot change. '.repeat(2).trim() };
+  const problem = 'Problem 1 has an unusually long name that keeps going well past what anyone would call short', back = { back: true, assigned: true, fixed: [problem, 'Problem 2'], left: [problem], note: 'The list comes from another service, which this project cannot change. '.repeat(2).trim() };
   writeState(dir, 'line', { ...loadLine(dir), items: [item('short', 'done', back), item('long', 'working', { fixes: [{ stepId: 's1', problem }] }), item('crowded', 'waiting'), item('one', 'done', { ...back, left: [], note: undefined })] });
+  // Testing found bugs and ideas on the one that came back, some without a picture and some on a phone.
+  const tested = (id, kind, title, more = {}) => writeState(dir, `findings/short--ux--${id}`, { id: `short--ux--${id}`, assignmentId: 'short--ux', kind, title, severity: 'high', steps: ['Look'], expected: 'Something else, said in quite a few words so that it wraps', actual: 'It goes wrong in a way that takes a whole sentence to explain', evidence: ['shots/x/one.png'], foundBy: 't1', ...(kind === 'bug' ? { reproduction: { by: 't2', reproduced: true, notes: 'again' } } : {}), ...more });
+  writeState(dir, 'assignments', { assignments: [{ id: 'short--ux', workflowId: 'short', lens: 'ux' }] }); writeState(dir, 'results/short--ux', { assignmentId: 'short--ux', by: 't1', outcome: 'issues', notes: '' });
+  tested('a', 'bug', 'A negative value is accepted and saved without any message at all'); tested('b', 'bug', 'The button hides behind the keyboard', { device: 'Phone', evidence: ['shots/x/phone.png'] }); tested('c', 'ux', 'Benachrichtigungseinstellungen sind schwer zu finden'); tested('d', 'ux', 'No picture here', { evidence: ['Seen'] });
   await page.keyboard.press('h'); await page.locator('#dock').getByRole('heading', { name: /while your agent works/ }).waitFor(); await look('while the agent works');
   await page.keyboard.press('h');
   for (let i = 0; i < 5; i++) { await page.keyboard.press('n'); if (i !== 3) await look(`workflow ${i + 1}, once sent`); }
+  await page.keyboard.press('h'); await page.locator('#dock').getByRole('button', { name: 'See the 2 ideas' }).click(); await look('the ideas');
+  await page.locator('#page').getByRole('button', { name: /^See the screen: Bena/ }).click(); await sized(page); await look('an idea on its screen');
+  await page.locator('#panel').getByRole('button', { name: /^Problems/ }).click(); await page.locator('#panel').getByRole('button', { name: /^A negative/ }).click(); await sized(page); await look('a bug that testing found');
   writeState(dir, 'line', { ...loadLine(dir), items: [] }); await page.keyboard.press('h'); await page.locator('#dock').getByRole('heading', { name: /^Check 6 workflows/ }).waitFor();
   return found;
 }

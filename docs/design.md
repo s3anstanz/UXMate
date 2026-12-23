@@ -119,6 +119,10 @@ and Apple's license are always left to the person, with the exact step to take.
 - **What to decide** - a list beside the screens, or under them in a narrow window. It holds
   every problem, the better way if there is one, and a place for notes. Nothing to decide is
   anywhere else.
+- **Results on the workflow** - when the agent hands a workflow back, its list says what was fixed and what was
+  not. Bugs a second tester repeated join its problems and start as Fix it. UX findings are ideas, start as Skip
+  and have a list of their own. **See the ideas** shows those of every workflow on one page. A problem the agent
+  could not fix starts as Skip, so nobody sends the same request again by accident.
 - **One question at a time** - the bar at the bottom asks it and has one main button. It also
   says whose turn it is, so nobody waits for something that is waiting for them.
 - **Send one, or save and send all** - a sent workflow says what the agent is doing with it, and

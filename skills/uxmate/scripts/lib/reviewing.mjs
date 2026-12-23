@@ -1,10 +1,9 @@
 import { readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
-import { closeLine, dropOutdated, forget, isFinished, lineNow, loadLine, openLine, takeBack, takeNext } from './line.mjs';
+import { closeLine, dropOutdated, forget, isFinished, lineNow, loadLine, openLine, takeBack, takeNext, testedSoFar } from './line.mjs';
 import { loadMemory } from './memory.mjs';
-import { boardData, decisionsNow, describeItem, send, serveBoard, withdraw } from './review.mjs';
+import { accepted, boardData, decisionsNow, describeItem, send, serveBoard, withdraw } from './review.mjs';
 import { hasState, readState, stateDir, writeState } from './state.mjs';
-import { testing } from './testing.mjs';
 
 // The review: the board while a person can answer on it, and the agent works on what they sent.
 
@@ -14,11 +13,11 @@ const changedAt = path => { try { return statSync(path).mtimeMs; } catch { retur
 /** Changes whenever the agent, or another tab, has put something new on the board. */
 export function roundOf(dir) {
   const root = stateDir(dir), inside = f => { try { return readdirSync(join(root, f)).map(n => `${n}${changedAt(join(root, f, n))}`); } catch { return []; } };
-  return [...['line', 'workflows', 'exploration', 'assignments'].map(n => changedAt(join(root, `${n}.json`))), ...inside('results'), ...inside('findings')].join();
+  return [...['line', 'workflows', 'exploration', 'assignments'].map(n => changedAt(join(root, `${n}.json`))), ...inside('results'), ...inside('findings'), ...inside('pending')].join();
 }
 export function reviewData(dir) {
   const board = boardData(dir);
-  return { ...board, live: null, follow: true, round: roundOf(dir), line: lineNow(dir, board.workflows), testing: testing(dir) };
+  return { ...board, live: null, follow: true, round: roundOf(dir), line: lineNow(dir, board.workflows), testing: testedSoFar(dir) };
 }
 
 /** The answers the board can give. Each comes back with a reason when it cannot be taken. */
@@ -41,6 +40,7 @@ export function reviewRoutes(dir) {
       for (const name of ['workflows', 'memory', 'approval']) if (hasState(dir, name)) readState(dir, name);
       const item = takeBack(dir, id), { marks, decision, edit, added, before } = item; return { marks, decision, edit, added, before, hash: withdraw(dir, item) };
     }),
+    'POST /settle': take(({ id, skipped, hash, sentAt }) => accepted(dir, id, skipped, { hash, sentAt })),
     'POST /finish': take(data => { if (data.workflows?.length) send(dir, data); dropOutdated(dir); closeLine(dir); }),
     'POST /save': take(({ run, state }) => {
       const savedAt = new Date().toISOString();

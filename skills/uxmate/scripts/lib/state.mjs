@@ -88,20 +88,27 @@ const verdict = obj({ title: text, verdict: one('right', 'bad_ux', 'not_real'), 
 const improvement = obj({ workflowId: id, title: text, comment: str, rationale: text, checks: list(text), hash: text, acceptedRun: count, status: one('accepted', 'built', 'partly_built', 'not_built', 'regressed') });
 /** What the person changed about a workflow, and one they added. */
 const edit = obj({ 'title?': str, 'goal?': str, 'steps?': list(obj({ 'id?': str, label: str })) }), addition = obj({ id, title: text, 'goal?': str, steps: list(str) });
+const seenFinding = obj({ id, 'check?': text, title: text, state: one('confirmed', 'checking', 'ux'), severity, steps: list(str), expected: text, actual: text, 'screenshot?': text, phone: bool });
 /** One workflow in the line. */
 const sent = {
   id, sentAt: text, state: one('waiting', 'working', 'done'),
   // "test" says whether to test it. Without that the steps are recorded, and the person looks at it again.
   test: bool, 'assigned?': bool, steps: list(str), 'decision?': decision, notes: str,
-  fixes: list(obj({ stepId: id, problem: text, 'comment?': str })), skipped: list(problemAt),
+  // A fix for something a tester found keeps a copy of it, because the next round of testing moves the finding away.
+  fixes: list(obj({ stepId: id, problem: text, 'comment?': str, 'finding?': seenFinding })), skipped: list(problemAt),
   // What the person chose and wrote on the board, so taking it back brings that back too.
   'marks?': obj({ picks: map(bool), comments: map(str) }),
   // What the memory held about it before it was sent, for the same reason.
   'had?': obj({ 'verdict?': verdict, 'accurate?': text, improvements: list(improvement) }),
   // The workflow before the person changed its steps or name, with what they changed, or the one they added.
   'was?': workflow, 'became?': workflow, 'edit?': edit, 'added?': addition,
-  'fixed?': list(text), 'left?': list(text), 'back?': bool, 'note?': str,
+  'fixed?': list(text), 'left?': list(text), 'back?': bool,
+  'note?': str,
 };
+const finding = obj({
+  id, assignmentId: id, kind: one('bug', 'ux'), 'device?': one('Phone', 'Desktop', 'Both'), title: text, severity, steps: list(str), expected: text, actual: text,
+  evidence: list(str), foundBy: text, 'issueId?': id, 'reproduction?': obj({ by: text, reproduced: bool, notes: str }),
+});
 const schemas = {
   config: obj({
     platform: one('web', 'ios'), 'baseUrl?': str, allowedHosts: list(str), allowDestructive: bool, 'allowCleanup?': bool, 'phone?': bool, 'phones?': list(text),
@@ -148,10 +155,9 @@ const schemas = {
   // What the person sent from the board, in the order the agent takes it.
   line: obj({ run: count, open: bool, 'finished?': bool, 'told?': bool, items: list(obj({ ...sent, 'before?': obj(sent) })) }),
   assignments: obj({ 'target?': id, assignments: list(obj({ id, workflowId: id, lens: one('ux', 'happy', 'edge', 'accessibility', 'device', 'recheck', 'verify'), 'issueId?': id })) }),
-  findings: obj({
-    id, assignmentId: id, kind: one('bug', 'ux'), 'device?': one('Phone', 'Desktop', 'Both'), title: text, severity, steps: list(str), expected: text, actual: text,
-    evidence: list(str), foundBy: text, 'issueId?': id, 'reproduction?': obj({ by: text, reproduced: bool, notes: str }),
-  }),
+  findings: finding,
+  // Findings of an earlier round of testing. Each stays here until the check that found it is done again.
+  pending: finding,
   results: obj({ assignmentId: id, by: text, outcome: one('passed', 'issues', 'blocked'), notes: str, 'checks?': list(obj({ text, passed: bool, evidence: str })) }),
   baseline: obj({ workflows: list(workflow) }),
   // Exists only while "uxmate finish" is saving a run, so one that was interrupted can be completed.
@@ -229,6 +235,8 @@ export function listState(dir, folder) {
   if (!existsSync(path)) return [];
   return readdirSync(path).filter(f => f.endsWith('.json')).sort().map(f => readState(dir, `${folder}/${f.slice(0, -5)}`));
 }
+/** Findings of an earlier round that no test has settled yet. One that was recorded again counts as new. */
+export const listPending = dir => listState(dir, 'pending').filter(f => !hasState(dir, `findings/${f.id}`));
 
 export function initProject(dir, settings = {}) {
   const defaults = { platform: 'web', allowedHosts: [], allowDestructive: false, maxPages: 100, maxPerRoute: 3, maxWorkflows: 20 };

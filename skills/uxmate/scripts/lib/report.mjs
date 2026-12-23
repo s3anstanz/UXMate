@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { boardCopy } from './review.mjs';
 import { isTested } from './standing.mjs';
 import { improvementStatus, loadMemory } from './memory.mjs';
-import { hasState, listState, readState, stateDir, workflowHash } from './state.mjs';
+import { hasState, listPending, listState, readState, stateDir, workflowHash } from './state.mjs';
 
 const ORDER = ['critical', 'high', 'medium', 'low'];
 const bySeverity = (a, b) => ORDER.indexOf(a.severity) - ORDER.indexOf(b.severity);
@@ -26,7 +26,8 @@ export function report(dir, { issueIds } = {}) {
   const started = hasState(dir, 'assignments');
   const { assignments, target } = started ? readState(dir, 'assignments') : { assignments: [] };
   const { workflows } = readState(dir, 'workflows');
-  const findings = listState(dir, 'findings').sort(bySeverity);
+  // What an earlier round found stays open until its check is done again.
+  const pending = listPending(dir), again = f => pending.includes(f) ? 'Not tested again yet' : '', findings = [...listState(dir, 'findings'), ...pending].sort(bySeverity);
   const results = listState(dir, 'results');
   if (target) {
     const approval = readState(dir, 'approval');
@@ -56,7 +57,7 @@ export function report(dir, { issueIds } = {}) {
     else if (result.outcome === 'blocked') untested.push({ ...a, reason: result.notes.trim() || 'Blocked' });
     else if (a.lens === 'recheck' && result.outcome === 'passed' && !result.notes.trim()) {
       untested.push({ ...a, reason: 'Missing recheck observation in notes' });
-    } else if (result.outcome === 'issues' && !['recheck', 'verify'].includes(a.lens) && !findings.some(f => f.assignmentId === a.id)) {
+    } else if (result.outcome === 'issues' && !['recheck', 'verify'].includes(a.lens) && !findings.some(f => f.assignmentId === a.id && !pending.includes(f))) {
       untested.push({ ...a, reason: 'It reported issues, but its finding is missing. Another finding with the same id may have replaced it' });
     } else completed.set(a.id, result);
   }
@@ -76,9 +77,9 @@ export function report(dir, { issueIds } = {}) {
   const name = id => workflows.find(w => w.id === assignments.find(a => a.id === id)?.workflowId)?.title ?? id;
   const nameOf = f => f.assignmentId ? name(f.assignmentId) : workflows.find(w => w.id === f.workflowId)?.title ?? f.workflowId;
   const sections = [
-    [memory.run > 1 ? 'New bugs' : 'Confirmed bugs', 'Each was reproduced by a second agent.', bugs, () => ''],
+    [memory.run > 1 ? 'New bugs' : 'Confirmed bugs', 'Each was reproduced by a second agent.', bugs, again],
     ...(known.length ? [['Still there', 'Known from an earlier run.', known, i => i.returned ? 'Fixed before, now back' : `First seen in run ${i.firstRun}`]] : []),
-    ['UX findings', 'From simulated users. Treat these as hypotheses to check with real people.', ux, () => 'Simulated user'],
+    ['UX findings', 'From simulated users. Treat these as hypotheses to check with real people.', ux, f => again(f) || 'Simulated user'],
     ['Unconfirmed', 'Not proven, so not counted as bugs.', unconfirmed, doubt],
   ];
   // A first round is small and unreviewed, so the report says so before any count.

@@ -60,7 +60,7 @@ function decide(id, answer) { if (answer) { X.decisions[id] = answer; delete X.o
 /** Drops the answers on a workflow. `keep` leaves the notes that still have a place. */
 function dropAnswers(id, keep) {
   for (const all of [X.decisions, X.edits, X.ways, X.ok, X.open, X.hashes]) delete all[id];
-  const w = keep && B.workflows.find(w => w.id === id), there = spot => { const [, sid, ...rest] = spot.split('/'), s = w && w.steps.find(s => s.id === sid); return !!w && (!sid || !!s && (!rest.length || s.friction.some(f => f.problem === rest.join('/')))); };
+  const w = keep && B.workflows.find(w => w.id === id), there = spot => { const [, sid, ...rest] = spot.split('/'), s = w && [...w.steps, ...(B.testing?.[id]?.found ?? []).map(foundStep)].find(s => s.id === sid); return !!w && (!sid || !!s && (!rest.length || s.friction.some(f => f.problem === rest.join('/')))); };
   for (const all of [X.picks, X.comments, X.drafts]) for (const spot of Object.keys(all)) if ((spot === id || spot.startsWith(`${id}/`)) && (all === X.picks || !there(spot))) delete all[spot];
 }
 recall();
@@ -99,11 +99,24 @@ function seen(s) {
   const p = onPhone(s), main = !!p && p === s.phone, box = (f, i) => main ? f.phoneBox : p?.boxes?.[i] ?? undefined;
   return { ...s, screenshot: p?.screenshot, url: p?.url, ms: p?.ms, missed: p ? p.missed : `No ${PHONES.length > 1 ? phoneNow().name : 'phone'} screenshot yet`, wide: p?.wide, checked: p?.checked, friction: friction.map(f => ({ ...f, box: onHandset(box(f, s.friction.indexOf(f))) })), ...(s.action ? { action: { ...s.action, box: onHandset(main ? s.action.phoneBox : p?.actionBox) } } : {}) };
 }
+const lineOf = w => B.line?.find(i => i.id === w.id);
+/** The workflow's place with the agent, while the agent has it or will get to it. */
+const sentOf = w => { const i = lineOf(w); return i && i.state !== 'done' ? i : null; };
+const WORST = ['critical', 'high', 'medium', 'low'];
+/** What testers confirmed or suggest on a workflow, as steps with one problem each. While the agent tests it again, the old ones are out of date. */
+function foundIn(w) {
+  if (B.live || sentOf(w)?.assigned) return [];
+  // A bug that only one tester saw counts once the workflow is back, because then no other agent could repeat it.
+  const back = lineOf(w)?.state === 'done';
+  return (B.testing?.[w.id]?.found ?? []).filter(f => ['confirmed', 'ux', back && 'checking'].includes(f.state)).sort((a, b) => (a.state === 'ux') - (b.state === 'ux') || WORST.indexOf(a.severity) - WORST.indexOf(b.severity)).map(foundStep).map(s => hasPhone && s.found && !s.phone ? { ...s, friction: s.friction.map(f => ({ ...f, only: 'desktop' })) } : s);
+}
+/** The found ones that show at the current size. A picture from a phone shows on any phone. */
+const foundNow = w => w.found.filter(s => !hasPhone || (device === 'phone') === !!s.phone).map(s => s.phone ? { ...s, ...s.phone } : s);
 const WF = [], byId = new Map();
 function refresh() {
   const edited = w => { const e = X.edits[w.id]; return e ? { ...w, title: e.title?.trim() || w.title, goal: e.goal?.trim() || w.goal, steps: e.steps ? editSteps(w.steps, e.steps.filter(s => s.label.trim())) : w.steps } : w; };
   const added = X.added.map(a => ({ id: a.id, title: a.title, goal: a.goal || a.title, persona: 'Added by you', score: -1, confidence: 'high', evidence: ['You added this'], dissent: [], added: true, steps: editSteps([], a.steps.filter(s => s.trim()).map(label => ({ label }))) }));
-  const sized = w => ({ ...w, all: w.steps, steps: w.steps.map(seen) });
+  const sized = w => ({ ...w, all: w.steps, steps: w.steps.map(seen), found: foundIn(w) });
   WF.splice(0, Infinity, ...B.workflows.map(edited).sort((a, b) => (b.score ?? 0) - (a.score ?? 0)), ...added);
   WF.forEach((w, i) => { WF[i] = sized(w); });
   byId.clear(); WF.forEach(w => byId.set(w.id, w));
@@ -111,9 +124,6 @@ function refresh() {
 refresh();
 /** Nothing can be decided once the review is sent, in a finished report, or while the audit is still running. */
 const shut = w => !!(B.live || B.over || w && sentOf(w));
-const lineOf = w => B.line?.find(i => i.id === w.id);
-/** The workflow's place with the agent, while the agent has it or will get to it. */
-const sentOf = w => { const i = lineOf(w); return i && i.state !== 'done' ? i : null; };
 const at = { mode: 'home', wf: null, key: null, note: 0, walking: false, paused: false, ring: 1, hurt: null, pointer: null, lit: null, problem: '' };
 let past = [];
 /** Whether the person changed the steps, so the agent has to record them again. A new name alone changes nothing. */
@@ -124,7 +134,7 @@ const reworded = w => { const e = X.edits[w.id]?.steps, was = B.workflows.find(x
  */
 const standOf = w => standing({ ...w, steps: w.all }, {
   item: lineOf(w), earlier: B.decisions?.[w.id], mine: w.added ? { verdict: 'right', comment: '', testCurrent: false } : X.decisions[w.id], ok: X.ok[w.id], open: X.open[w.id],
-  redo: reworded(w), edited: !!X.edits[w.id], way: X.ways[w.id], pick: p => X.picks[`${w.id}/${p.stepId}/${p.problem}`],
+  problems: problemsOf(w).map(asProblem), redo: reworded(w), edited: !!X.edits[w.id], way: X.ways[w.id], pick: p => X.picks[`${w.id}/${p.stepId}/${p.problem}`],
 });
 const said = id => { const w = byId.get(id); return w && standOf(w).decision; };
 const stageOf = w => standOf(w).stage;
@@ -132,7 +142,9 @@ const stageOf = w => standOf(w).stage;
 const reviewed = w => stageOf(w) !== 'check';
 const inStage = (...names) => WF.filter(w => names.includes(stageOf(w)));
 const todo = from => { const i = WF.findIndex(w => w.id === from); return WF.slice(i + 1).concat(WF.slice(0, i + 1)).find(w => w.id !== from && stageOf(w) === 'check') ?? null; };
-const troubles = w => w.all.reduce((n, s) => n + s.friction.length, 0);
+/** How many problems a workflow has. Ideas are counted on their own. */
+const troubles = w => w.all.reduce((n, s) => n + s.friction.length, 0) + w.found.filter(s => s.found === 'bug').length;
+const ideasIn = w => stageOf(w) === 'out' ? 0 : w.found.filter(s => s.found === 'idea').length;
 let keysOn = true;
 
 let pages, cover, tail;
@@ -198,7 +210,7 @@ function loadPic(src) {
 // A step with no screenshot takes the shape of the others.
 let usual = 1024 / 700;
 function findUsual() { const srcs = [...WF.flatMap(w => w.steps.map(s => s.screenshot)), ...pages.map(pageShot)], p = srcs.map(s => pics.get(s)).find(p => p?.mips.length); usual = p ? p.w / p.h : device === 'phone' ? phoneNow().width / handset().tall : B.ios ? 402 / 874 : 1024 / 700; }
-const sources = () => [...WF.flatMap(w => w.steps.map(s => s.screenshot)), ...pages.map(pageShot), ...Object.values(B.compare ?? {}).flatMap(c => c.steps.map(s => seen(s).screenshot))].filter(Boolean);
+const sources = () => [...WF.flatMap(w => [...w.steps, ...foundNow(w)].map(s => s.screenshot)), ...pages.map(pageShot), ...Object.values(B.compare ?? {}).flatMap(c => c.steps.map(s => seen(s).screenshot))].filter(Boolean);
 const aspectOf = src => { const p = pics.get(src); return p?.mips.length ? p.w / p.h : usual; };
 
 // --- since the last run ------------------------------------------------------

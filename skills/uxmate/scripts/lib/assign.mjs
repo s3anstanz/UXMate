@@ -42,7 +42,7 @@ export function assign(dir, target) {
   return assignments;
 }
 
-/** Hands out the checks of one workflow the person sent. What an earlier round of it found is kept aside, so only the new one counts. */
+/** Hands out the checks of one workflow the person sent. What an earlier round of it found stays open until its check is done again. */
 export function assignSent(dir, id) {
   const item = loadLine(dir).items.find(i => i.id === id && i.state === 'working'), w = readState(dir, 'workflows').workflows.find(w => w.id === id);
   if (!item || !w) throw new Error(`"${id}" is not the workflow being worked on. Run "uxmate review" to take the next one.`);
@@ -57,6 +57,9 @@ export function assignSent(dir, id) {
     ...memory.improvements.filter(i => i.workflowId === id && (i.acceptedRun < memory.run || !w.proposal)).map(() => ({ id: `${id}--verify`, workflowId: id, lens: 'verify' })),
   ];
   if (!item.assigned) setAside(dir, item);
+  // A finding whose own check is not handed out again waits for the simulated user instead.
+  const had = new Set(all.assignments.filter(a => a.workflowId === id).map(a => a.id));
+  for (const f of listState(dir, 'pending')) if (had.has(f.assignmentId) && !jobs.some(j => j.id === f.assignmentId)) writeState(dir, `pending/${f.id}`, { ...f, assignmentId: `${id}--ux` });
   writeState(dir, 'assignments', { assignments: [...all.assignments.filter(a => a.workflowId !== id), ...jobs] });
   markAssigned(dir, w);
   return jobs;

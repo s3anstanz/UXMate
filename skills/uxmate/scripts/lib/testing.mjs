@@ -13,19 +13,26 @@ function saved(dir, folder) {
   });
 }
 
-/** What testing has shown so far: for each tested workflow, its checks and the findings, newest first. */
+/** The first picture a tester left with a finding, and whether a phone took it. */
+function pictureOf({ evidence, device }) {
+  const screenshot = evidence?.find(e => /^shots\/.*\.png$/.test(e));
+  return { ...(screenshot ? { screenshot } : {}), phone: /phone|mobile/i.test(device ?? '') || /\/phone\//.test(screenshot ?? '') };
+}
+
+/** What testing has shown so far: for each tested workflow, its checks and the findings, newest first. `again` marks one from an earlier round, not tested again yet. */
 export function testing(dir) {
   if (!hasState(dir, 'assignments')) return {};
   const { assignments } = readState(dir, 'assignments'), results = saved(dir, 'results'), { issues } = loadMemory(dir), out = {};
   const known = f => issues.find(i => i.id === f.issueId);
-  const findings = saved(dir, 'findings').filter(f => known(f)?.status !== 'ignored').sort((a, b) => b.at - a.at);
+  const now = saved(dir, 'findings'), earlier = saved(dir, 'pending').filter(f => !now.some(n => n.id === f.id)).map(f => ({ ...f, again: true }));
+  const findings = [...now, ...earlier].filter(f => known(f)?.status !== 'ignored').sort((a, b) => b.at - a.at);
   for (const a of assignments) {
     const w = out[a.workflowId] ??= { checks: [], found: [] };
     w.checks.push({ name: LENS[a.lens], outcome: results.find(r => r.assignmentId === a.id)?.outcome ?? null });
     w.found.push(...findings.filter(f => f.assignmentId === a.id).map(f => ({
-      id: f.id, title: f.title, severity: f.severity, expected: f.expected, actual: f.actual, at: f.at, known: !!known(f),
+      id: f.id, check: LENS[a.lens], title: f.title, severity: f.severity, steps: f.steps, expected: f.expected, actual: f.actual, at: f.at, known: !!known(f), ...(f.again ? { again: true } : {}), ...pictureOf(f),
       // A bug counts once somebody other than its finder repeats it, exactly as in the report.
-      state: f.kind === 'ux' ? 'ux' : !f.reproduction ? 'checking' : doubt(f) ? 'unconfirmed' : 'confirmed',
+      state: f.kind === 'ux' ? 'ux' : !f.reproduction || f.reproduction.reproduced && doubt(f) ? 'checking' : doubt(f) ? 'unconfirmed' : 'confirmed',
     })));
   }
   for (const w of Object.values(out)) w.found.sort((a, b) => b.at - a.at);
@@ -34,7 +41,7 @@ export function testing(dir) {
 
 /** The findings so far in one line, or nothing before the first. */
 export function foundSoFar(tests) {
-  const all = Object.values(tests).flatMap(w => w.found), of = state => all.filter(f => f.state === state).length;
+  const all = Object.values(tests).flatMap(w => w.found.filter(f => !f.again)), of = state => all.filter(f => f.state === state).length;
   const bugs = of('confirmed'), checking = of('checking'), ux = of('ux');
   const parts = [bugs && `${bugs} confirmed ${bugs === 1 ? 'bug' : 'bugs'}`, checking && `${checking} possible ${checking === 1 ? 'bug' : 'bugs'} to repeat`, ux && `${ux} UX ${ux === 1 ? 'finding' : 'findings'}`].filter(Boolean);
   return parts.length ? `So far: ${parts.join(', ')}.` : undefined;
