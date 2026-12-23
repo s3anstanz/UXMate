@@ -202,7 +202,7 @@ test('a problem that only happens on a phone opens on the phone screen it happen
   const list = page.locator('#panel'), table = page.locator('#labels .hit[data-step=two]'), ratio = async () => { const b = await table.boundingBox(); return b.width / b.height; };
   await page.locator('.place').click();
   await list.getByText('Medium · only on phones').waitFor();
-  assert.ok(await ratio() > 1);
+  await calm(page); assert.ok(await ratio() > 1);
   await list.getByRole('button', { name: /^The table runs off a phone screen/ }).click(); await page.locator('html[data-device=phone]').waitFor(); await sized(page);
   await list.getByText('Half the columns are hidden').waitFor();
   assert.ok(Math.abs(await ratio() - 402 / 874) < .02, 'on a whole phone');
