@@ -4,7 +4,10 @@
 
 UXMate walks through your web app, or your iPhone app in the simulator, the way a person would. It works out the real user workflows, captures every step as a screenshot, and marks where the experience breaks down: a button that does nothing, a form that loses what you typed, a table that runs off a phone screen. Then it puts everything on one board, so you can judge each workflow and choose what gets tested.
 
-![The UXMate board: eight workflows from a sample task app, with rough spots marked, and the same app on a phone](docs/images/board.png)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/board-dark.webp">
+  <img alt="The UXMate board for a sample sales app: eight workflows, each shown as its screens in order, with rough spots outlined and phone issues counted" src="docs/images/board-light.webp">
+</picture>
 
 ## Get started
 
@@ -33,13 +36,21 @@ To go straight to a finished report without stopping for approval, use `/uxmate 
 
 A page opens in your browser at the start and fills in as the audit runs.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/live-dark.gif">
+  <img alt="The page during an audit, sped up: screens appear one by one and are joined by arrows, then eight workflows fill in with their steps" src="docs/images/live-light.gif">
+</picture>
+
 1. **Map.** It reads your code and lists every screen, form, role and state.
 2. **Explore.** It opens the running app and records everything it can reach, and lists what it could not.
 3. **Define.** Three reviewers work out the key workflows from different evidence, and any disagreements stay visible.
-4. **You decide.** Mark each workflow **Seems right**, **Bad UX** or **Not a real workflow**. Choose Bad UX and you get a better flow to compare with the current one.
+4. **You decide.** Say whether each workflow's steps are **Accurate**, and whether it **Feels good**. Choose **Flag friction** and you get a better flow to compare with the current one.
 5. **Test.** Simulated users and QA testers work through what you approved. A bug only counts once a second tester has reproduced it.
 
-![A settings screen at phone size, where the table runs off the screen, with the explanation beside it](docs/images/phone.png)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/finding-dark.webp">
+  <img alt="A workflow open on the board: a deal entered as $12,500 was saved as $12, and the explanation beside the screen offers to add it to fixes" src="docs/images/finding-light.webp">
+</picture>
 
 You get a report that works offline, with the evidence for each finding and a fix request you can hand to your assistant. Run UXMate again after a release and it remembers your decisions and shows before and after.
 
@@ -54,6 +65,11 @@ The [guide](docs/guide.md) covers the board, the report, signing in and rechecki
 | Android apps | Not supported yet. |
 | Assistants | Cursor, Codex and Claude Code. Others should work if they read the open `SKILL.md` format and can run terminal commands. |
 | Safari, Firefox, screen readers | The board has not been tested with these yet. |
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/phone-dark.webp">
+  <img alt="The same board at phone size, with buttons for iPhone 18 Pro, 18 Pro Max and SE: on an iPhone 18 Pro, a contact list runs off the right of the screen, hiding email and phone number" src="docs/images/phone-light.webp">
+</picture>
 
 Your own assistant does the thinking, so the quality and cost depend on the model you use.
 
