@@ -242,6 +242,17 @@ test('a phone picture that finishes loading after a switch to Desktop still sits
   assert.deepEqual(errors, []);
 });
 
+test('a phone problem opens on a phone that recorded it, and the phone from before comes back', async t => {
+  const flows = twoSizes(), [one, two] = flows[0].steps; one.otherPhones = { 'iphone-se': { screenshot: 'shots/x/se.png' } }; delete two.otherPhones;
+  const { page, errors } = await open(t, flows, { width: 1040, height: 941, map: false }), top = page.locator('#top');
+  await page.locator('.place').click(); await phoneSize(page, /^iPhone SE/);
+  await page.locator('#panel').getByRole('button', { name: /^The table runs off a phone screen/ }).click();
+  await top.getByRole('button', { name: 'Phone, iPhone 18 Pro', exact: true }).waitFor(); await calm(page);
+  assert.equal(await page.getByText('No iPhone SE screenshot yet').count(), 0);
+  await page.getByRole('button', { name: 'Show all steps' }).click(); await top.getByRole('button', { name: 'Phone, iPhone SE' }).waitFor();
+  assert.deepEqual(errors, []);
+});
+
 test('each picture shows under the phone that took it, even after the phone list changes', async t => {
   const flows = twoSizes();
   // Recorded when iPhone SE was the main phone, and iPhone 18 Pro another.

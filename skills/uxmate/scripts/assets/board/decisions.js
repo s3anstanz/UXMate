@@ -173,11 +173,15 @@ function giveBack() { if (!lent) return; const was = lent; lent = null; return s
 async function openProblem(p) {
   if (at.wf !== p.w.id) goRoute(p.w.id);
   const size = p.f.only ?? lent?.device ?? device;
-  if (hasPhone && size !== device) {
-    if (size === lent?.device) await giveBack();
-    else { lent ??= { device, model }; await setDevice(size, tooWideOn(p.s).some(x => x.id === model) ? model : PHONES[0].id, true); }
-    if (at.wf !== p.w.id) return;
+  // A phone that never recorded this step has nothing to show, so another one that did takes its place.
+  const has = id => !!onPhone(p.s, id)?.screenshot, own = lent?.device === size && (size !== 'phone' || has(lent.model));
+  if (hasPhone && own) await giveBack();
+  else if (hasPhone) {
+    let phone = size === device || size !== 'phone' || tooWideOn(p.s).some(x => x.id === model) ? model : PHONES[0].id;
+    if (size === 'phone' && !has(phone)) phone = PHONES.find(x => has(x.id))?.id ?? phone;
+    if (size !== device || phone !== model) { lent ??= { device, model }; await setDevice(size, phone, true); }
   }
+  if (at.wf !== p.w.id) return;
   const c = now()?.cards.find(c => c.kind !== 'prop' && c.step.id === p.s.id); if (!c) return;
   goStep(c.key, Math.max(0, c.step.friction.findIndex(f => f.problem === p.f.problem)));
 }
