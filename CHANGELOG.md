@@ -17,6 +17,7 @@ If you are on 0.1.0, run `npx skills update uxmate` once to get this release. Af
 - Update UXMate with `uxmate update`. It finds the right install and keeps the browser and iPhone tools you added.
 - Workflows can pick an option from a dropdown.
 - iPhone walks can check that something is gone, or that a switch is on or off.
+- UXMate can stop an audit that lands in, or moves to, the wrong account or workspace: name what must show in `mustShow`.
 
 ### Changed
 
@@ -25,6 +26,7 @@ If you are on 0.1.0, run `npx skills update uxmate` once to get this release. Af
 
 ### Fixed
 
+- UXMate waits for data to load after each click, so screenshots no longer catch loading placeholders and steps no longer act on the wrong record.
 - A failed check in an iPhone walk keeps the step's screenshot and what the screen said.
 - `uxmate init --ios` works on Macs that cannot simulate an iPhone 16.
 - A fix request for an iPhone app now gives commands that work there.
