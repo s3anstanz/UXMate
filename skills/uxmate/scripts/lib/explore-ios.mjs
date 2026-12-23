@@ -5,6 +5,7 @@ import { brief } from './crawl.mjs';
 import { resolveValue } from './safety.mjs';
 import { openIos } from './drivers/ios.mjs';
 import { findAll, headingOf, screenOf, scrollsOf, skipReason } from './drivers/ios-screen.mjs';
+import { currentMarks } from './audit.mjs';
 import { hasState, readState, stateDir, writeState } from './state.mjs';
 
 function proposal(page, root) {
@@ -115,7 +116,7 @@ export async function exploreIos(
     seen = new Map(),
     offered = new Set(),
     views = new Set();
-  const marks = hasState(dir, 'exploration') ? readState(dir, 'exploration').marks : [];
+  const marks = currentMarks(dir);
   const folder = 'shots/pages/ios-' + Date.now();
   const inventory = hasState(dir, 'inventory')
     ? readState(dir, 'inventory').items.filter((i) => i.kind === 'screen')

@@ -2,6 +2,7 @@ import { spawn } from 'node:child_process';
 import { chmodSync, existsSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { auditStart } from './audit.mjs';
 import { SIGN_IN_PHONE } from './drivers/simulator.mjs';
 import { openWeb } from './drivers/web.mjs';
 import { keepUnfinished } from './finish.mjs';
@@ -42,12 +43,6 @@ export async function beginAudit(dir) {
   await forgetSession(dir); // a sign-in lasts for one audit
   saveLive(dir, { ...live, since: Date.now(), run: loadMemory(dir).run, skipSignIn: false });
   return kept;
-}
-
-/** When this audit began: at the last "uxmate init", or when the previous run was saved. */
-function auditStart(dir) {
-  const saved = join(stateDir(dir), 'runs', String(loadMemory(dir).run - 1));
-  return Math.max(hasState(dir, 'live') ? readState(dir, 'live').since : 0, changedAt(saved));
 }
 
 const DATA = ['inventory', 'exploration', 'looks', 'workflows', 'approval', 'assignments', 'memory', 'live'];
