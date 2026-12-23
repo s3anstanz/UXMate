@@ -281,10 +281,20 @@ function addCard(is, c, add) {
   }
   if (c.step?.friction.length) addNotes(is, c, add, alive, near);
 }
-/** An expected outcome in plain words. Matches expectation() in walk.mjs. */
-const expectation = ({ role, name, url, absent, on, value, accessibilityIdentifier: id }) => url !== undefined ? `the address ${absent ? 'no longer starts' : 'starts'} with ${url}` : `${role && role !== 'text' ? `the ${role} "${name ?? id}"` : `"${name ?? id}"`} ${value !== undefined ? `holds "${value}"` : absent ? 'is gone' : on === undefined ? 'shows' : on ? 'is on' : 'is off'}`;
+const ROLE = { textbox: 'text field', searchbox: 'search field', combobox: 'dropdown', listbox: 'list', menuitem: 'menu item', tabpanel: 'tab', gridcell: 'cell', columnheader: 'column heading', img: 'picture', image: 'picture', alertdialog: 'dialog', text: '', generic: '' };
+/** The words in a name made for code: "task.saveButton" is "task save button". */
+const wordsIn = id => id.replace(/([a-z0-9])([A-Z])/g, '$1 $2').split(/[^\p{L}\p{N}]+/u).filter(Boolean).join(' ').toLowerCase();
+/** What a check looked for, as a person would say it: its words on the screen, or else what its name in the code says. */
+function thing({ role, name, accessibilityIdentifier: id }, shown) {
+  const kind = ROLE[role] ?? role ?? '', label = (name ?? shown)?.replaceAll('{unique}', '…').replace(/\*$/, '…');
+  if (label) return `${kind ? `the ${kind} ` : ''}"${label}"`;
+  const words = wordsIn(id ?? '');
+  return `the ${[words, words.endsWith(kind) ? '' : kind].filter(Boolean).join(' ')}`;
+}
+/** An expected outcome in plain words. expectation() in walk.mjs says the same to an agent, with the names in the code. */
+const expectation = ({ url, absent, on, value, ...what }, shown) => url !== undefined ? `the address ${absent ? 'no longer starts' : 'starts'} with ${url}` : `${thing(what, shown)} ${value !== undefined ? `holds "${value.replaceAll('{unique}', '…')}"` : absent ? 'is gone' : on === undefined ? 'shows' : on ? 'is on' : 'is off'}`;
 /** What the walk checked after this step, with any outcome it did not see first. */
-const checkFacts = s => s.wireframe || !s.checked ? [] : [].concat(s.expect ?? []).map((e, i) => [s.checked[i]?.passed ? `Checked: ${expectation(e)}` : `Check failed: ${expectation(e)}.${s.checked[i]?.saw ? ` ${s.checked[i].saw}` : ''}`, !s.checked[i]?.passed]).sort((a, b) => b[1] - a[1]);
+const checkFacts = s => s.wireframe || !s.checked ? [] : [].concat(s.expect ?? []).map((e, i) => [s.checked[i]?.passed ? `Checked: ${expectation(e, s.checked[i].name)}` : `Check failed: ${expectation(e)}.${s.checked[i]?.saw ? ` ${s.checked[i].saw}` : ''}`, !s.checked[i]?.passed]).sort((a, b) => b[1] - a[1]);
 /** What the phone showed that the picture alone may not make plain. */
 const phoneFacts = s => device !== 'phone' || s.wireframe ? [] : [s.wide && `The page is ${s.wide} px wide, and this ${PHONES.length > 1 ? phoneNow().name : 'phone'} screen is ${phoneNow().width} px`, s.phoneFirst?.length && `Extra on a phone: ${s.phoneFirst.map(a => a.name || a.value || a.type).join(', then ')}`].filter(Boolean);
 const badge = (c, i) => c.step.friction.length > 1 ? LETTERS[i % 26].toUpperCase() : '!';

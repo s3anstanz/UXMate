@@ -485,3 +485,10 @@ test('a value that changes while its picture is taken is checked again', async (
   assert.equal(outcomes.desktop.passed, 0);
   assert.equal(readState(dir, 'workflows').workflows[0].steps[0].checked[0].passed, false);
 });
+
+test('a check that only names a control in the code keeps what it says on the screen', async () => {
+  const driver = iosDriver(losesEdits(), config, { approveActions: true });
+  assert.deepEqual(await driver.check({ accessibilityIdentifier: 'task.1' }), { passed: true, name: 'Pick up coffee' });
+  assert.deepEqual(await driver.check({ accessibilityIdentifier: 'task.1', name: 'Pick up coffee' }), { passed: true });
+  assert.deepEqual(await driver.check({ accessibilityIdentifier: 'gone', absent: true }), { passed: true });
+});

@@ -157,7 +157,8 @@ export function iosDriver(api, config, { approveActions = false, patience = 1500
       const found = findAll(current.tree, locator);
       if (absent ? !found.length : found.length === 1 && (on === undefined || found[0].on === on) && (value === undefined || found[0].value === value)) {
         if (current.waiting) waitedFor = current.signature;
-        return { passed: true };
+        const shown = !absent && locator.name === undefined && !sensitive && found[0].name;
+        return { passed: true, ...(shown ? { name: shown } : {}) };
       }
     } while (Date.now() < until);
     if (!still) throw Error('iOS screen did not settle');
