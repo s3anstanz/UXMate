@@ -120,15 +120,16 @@ const pageShot = n => device === 'phone' ? onPhone(n)?.screenshot : n.screenshot
 // --- pictures, with smaller copies so far views stay sharp and cheap --------
 const pics = new Map(), ROUND = .022;
 /** How round a picture's corners are. A tall iPhone screen has the corners of the phone itself. */
-const roundOf = (w, ht) => handheld() && w < ht / 2 ? w * .137 : Math.max(w, ht) * ROUND;
+const roundOf = (w, ht, held = handheld()) => held && w < ht / 2 ? w * .137 : Math.max(w, ht) * ROUND;
 /** How thick the phone around a screen is. */
 const rim = c => handheld() ? c.w * .032 : 0;
 /** Whether a picture this wide, in pixels, comes from an iPhone with a Dynamic Island. */
 const hasIsland = w => [1179, 1206, 1260, 1290, 1320].includes(w);
-function rounded(img, w, ht) { const c = document.createElement('canvas'); c.width = w; c.height = ht; const g = c.getContext('2d'); g.beginPath(); g.roundRect(0, 0, w, ht, roundOf(w, ht)); g.clip(); g.drawImage(img, 0, 0); return c; }
+function rounded(img, w, ht, held) { const c = document.createElement('canvas'); c.width = w; c.height = ht; const g = c.getContext('2d'); g.beginPath(); g.roundRect(0, 0, w, ht, roundOf(w, ht, held)); g.clip(); g.drawImage(img, 0, 0); return c; }
 /** A web page's picture on the whole screen of the phone that took it: the status bar above, and the browser's address below. */
-function onScreen(img, w, ht) {
-  const p = phoneNow(), u = w / p.width, body = handset(p), chin = body.chin * u, last = chin + body.screen * u; if (B.ios || device !== 'phone' || body.screen * u <= ht) return img;
+function onScreen(img, w, ht, p) {
+  if (B.ios || !p) return img;
+  const u = w / p.width, body = handset(p), chin = body.chin * u, last = chin + body.screen * u; if (body.screen * u <= ht) return img;
   const c = document.createElement('canvas'), g = c.getContext('2d'), top = Math.round(chin + body.top * u), end = top + ht; c.width = w; c.height = Math.round(body.tall * u);
   // The bars take the color of the page's edge, as they do in Safari.
   const edge = y => { g.drawImage(img, 0, y, w, 1, 0, 0, 1, 1); const [r, gr, b] = g.getImageData(0, 0, 1, 1).data; return { fill: `rgb(${r},${gr},${b})`, dark: r * .3 + gr * .6 + b * .1 < 128 }; };
@@ -145,14 +146,19 @@ function onScreen(img, w, ht) {
 }
 /** The address of the app, as a phone's browser shows it. */
 const site = () => { try { return new URL(B.workflows.flatMap(w => w.steps).find(s => s.url)?.url ?? pages[0].url).host; } catch { return ''; } };
+/** The phone that took a picture, if one did. It can finish loading while another size is on show. */
+function takenOn(src) {
+  const all = [...B.workflows.flatMap(w => w.steps), ...pages, ...Object.values(B.compare ?? {}).flatMap(c => c.steps)];
+  return PHONES.find(p => all.some(s => onPhone(s, p.id)?.screenshot === src));
+}
 function loadPic(src) {
   if (!src || pics.has(src)) return pics.get(src)?.ready;
-  const img = new Image(), p = { w: 1024, h: 700, mips: [] };
+  const img = new Image(), phone = takenOn(src), p = { w: 1024, h: 700, mips: [] };
   pics.set(src, p);
   return p.ready = new Promise(done => {
     img.onload = () => {
-      const whole = onScreen(img, img.naturalWidth, img.naturalHeight);
-      p.w = whole.naturalWidth ?? whole.width; p.h = whole.naturalHeight ?? whole.height; p.drawn = whole !== img; p.mips = [rounded(whole, p.w, p.h)];
+      const whole = onScreen(img, img.naturalWidth, img.naturalHeight, phone);
+      p.w = whole.naturalWidth ?? whole.width; p.h = whole.naturalHeight ?? whole.height; p.drawn = whole !== img; p.mips = [rounded(whole, p.w, p.h, !!B.ios || !!phone)];
       let last = p.mips[0], w = p.w, ht = p.h;
       while (w > 90) { w = Math.round(w / 2); ht = Math.round(ht / 2); const c = document.createElement('canvas'); c.width = w; c.height = ht; const g = c.getContext('2d'); g.imageSmoothingQuality = 'high'; g.drawImage(last, 0, 0, w, ht); p.mips.push(c); last = c; }
       done();

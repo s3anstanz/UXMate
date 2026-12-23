@@ -211,6 +211,21 @@ test('with space for it, every phone is a button, and its screens sit on a whole
   assert.deepEqual(await page.evaluate(collisions), []); assert.deepEqual(errors, []);
 });
 
+test('a phone picture that finishes loading after a switch to Desktop still sits on its own phone', async t => {
+  const { page, errors } = await open(t, twoSizes(), { width: 1040, height: 941, map: false });
+  let release; const held = new Promise(go => { release = go; });
+  await page.route('**/phone.png*', async route => { await held; await route.continue(); });
+  await page.locator('.place').click(); await page.locator('[data-step=two]').click(); await calm(page);
+  const asked = page.waitForRequest('**/phone.png*');
+  await page.keyboard.press('d'); await page.locator('html[data-device=phone]').waitFor(); await asked;
+  await page.keyboard.press('d'); await page.locator('html[data-device=desktop]').waitFor();
+  const loaded = page.waitForResponse('**/phone.png*'); release(); await loaded; await calm(page);
+  await page.keyboard.press('d'); await page.locator('html[data-device=phone]').waitFor(); await calm(page);
+  const b = await page.locator('#labels .hit[data-step=two]').boundingBox();
+  assert.ok(Math.abs(b.width / b.height - 402 / 874) < .02, `the picture has the whole phone's shape, not ${b.width / b.height}`);
+  assert.deepEqual(errors, []);
+});
+
 test('each picture shows under the phone that took it, even after the phone list changes', async t => {
   const flows = twoSizes();
   // Recorded when iPhone SE was the main phone, and iPhone 18 Pro another.
