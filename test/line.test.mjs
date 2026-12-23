@@ -7,8 +7,8 @@ import { assignSent } from '../skills/uxmate/scripts/lib/assign.mjs';
 import { closeLine, finishItem, joinLine, loadLine, openLine, takeBack, takeNext } from '../skills/uxmate/scripts/lib/line.mjs';
 import { loadMemory } from '../skills/uxmate/scripts/lib/memory.mjs';
 import { report } from '../skills/uxmate/scripts/lib/report.mjs';
-import { send } from '../skills/uxmate/scripts/lib/review.mjs';
-import { nextStep } from '../skills/uxmate/scripts/lib/reviewing.mjs';
+import { send, withdraw } from '../skills/uxmate/scripts/lib/review.mjs';
+import { nextStep, reviewData } from '../skills/uxmate/scripts/lib/reviewing.mjs';
 import { readState, workflowHash, writeState } from '../skills/uxmate/scripts/lib/state.mjs';
 import { flow, step, proposal, projectWith } from './helpers.mjs';
 
@@ -130,4 +130,35 @@ test('the commands say what to do next', () => {
   pass(dir, readState(dir, 'assignments').assignments);
   assert.match(cli('done', 'a'), /Still listed as a problem/);
   assert.match(cli('done', 'a', '--note', 'Not possible yet'), /a went back to the person, 1 not fixed\. They look at it again/);
+});
+
+test('taking a workflow back takes the approval back too, and shows the earlier round again', () => {
+  const dir = projectWith([flow('a', { proposal }), flow('b')]), approved = () => Object.keys(readState(dir, 'approval').decisions);
+  const undo = id => withdraw(dir, id, takeBack(dir, id).before);
+  sendOne(dir, 'a', { ...right, verdict: 'bad_ux', proposal: 'accept' }); undo('a');
+  assert.deepEqual(approved(), []); assert.equal(loadMemory(dir).improvements.length, 0); assert.ok(!existsSync(join(dir, '.uxmate', 'ux-backlog.md')));
+  sendOne(dir, 'b'); nextStep(dir); pass(dir, assignSent(dir, 'b')); finishItem(dir, 'b', 'All good');
+  sendOne(dir, 'b'); undo('b');
+  assert.deepEqual(loadLine(dir).items.map(i => [i.id, i.state, i.note]), [['b', 'done', 'All good']]); assert.deepEqual(approved(), ['b'], 'the finished round still counts');
+});
+
+test('the same words on two steps are two problems', () => {
+  const dir = projectWith([flow('a', { steps: [step('one', [['two', 'x']], { friction: [extra] }), step('two', [], { friction: [extra] })] })]);
+  sendOne(dir, 'a', { ...right, verdict: 'bad_ux', proposal: 'keep_current' }, { ...fix(extra), skipped: ['Extra screen'] }); nextStep(dir);
+  change(dir, 'a', w => { w.steps[0].friction = []; }); pass(dir, assignSent(dir, 'a'));
+  const done = finishItem(dir, 'a'); assert.deepEqual([done.fixed, done.left, done.back], [['Extra screen'], [], false]);
+});
+
+test('a finished workflow comes back when work on another one changes it, and its old approval ends', () => {
+  const dir = projectWith([flow('a'), flow('b'), flow('c')]), back = () => reviewData(dir).line.find(i => i.id === 'a').back;
+  sendOne(dir, 'a'); nextStep(dir); pass(dir, assignSent(dir, 'a')); finishItem(dir, 'a'); assert.equal(back(), false);
+  sendOne(dir, 'b'); assert.deepEqual(Object.keys(readState(dir, 'approval').decisions), ['a', 'b']);
+  change(dir, 'a', w => { w.steps[0].friction = [extra]; }); assert.equal(back(), true);
+  sendOne(dir, 'c'); assert.deepEqual(Object.keys(readState(dir, 'approval').decisions).sort(), ['b', 'c']);
+});
+
+test('a workflow the person left out is not listed as never sent', () => {
+  const dir = projectWith([flow('a'), flow('b'), flow('c')]);
+  sendOne(dir, 'c', { verdict: 'not_real', comment: '', testCurrent: false }); sendOne(dir, 'a'); nextStep(dir); pass(dir, assignSent(dir, 'a')); finishItem(dir, 'a'); closeLine(dir);
+  assert.deepEqual(nextStep(dir).notSent, ['b']);
 });

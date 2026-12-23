@@ -43,19 +43,23 @@ const X = {};
 /** Picks up the answers for the version of the workflows on screen. */
 function recall() {
   store = `uxmate-${B.project}-${B.run}`;
-  Object.assign(X, { decisions: {}, edits: {}, added: [], drafts: {}, accurate: {}, comments: {}, picks: {}, ways: {}, ok: {}, hashes: {}, ...B.draft?.state });
+  Object.assign(X, { decisions: {}, edits: {}, added: [], drafts: {}, accurate: {}, comments: {}, picks: {}, ways: {}, ok: {}, open: {}, hashes: {}, ...B.draft?.state });
   // While the audit is still running, only what was already decided shows. Answers come at the review.
   if (!B.live) try { Object.assign(X, JSON.parse(localStorage.getItem(store)) ?? {}); } catch {}
   // An answer holds only for the version it was given on. Notes stay, as long as what they are about is still there.
-  for (const id of new Set([...Object.keys(X.decisions), ...Object.keys(X.edits), ...Object.keys(X.ok), ...Object.keys(X.hashes)])) if (!X.added.some(a => a.id === id) && X.hashes[id] !== B.hashes?.[id]) dropAnswers(id, true);
+  for (const id of new Set([...Object.keys(X.decisions), ...Object.keys(X.edits), ...Object.keys(X.ok), ...Object.keys(X.open), ...Object.keys(X.hashes)])) if (!X.added.some(a => a.id === id) && X.hashes[id] !== B.hashes?.[id]) dropAnswers(id, true);
   X.decisions = { ...B.decisions, ...X.decisions };
   // What the agent has, or has finished, is as it was sent. Something that came back needs a new answer.
-  for (const i of B.line ?? []) if (i.state !== 'done' || !X.ok[i.id]) { if (i.state === 'done' && i.back || !i.decision) delete X.decisions[i.id]; else X.decisions[i.id] = i.decision; }
+  for (const i of B.line ?? []) if (i.state !== 'done' || !X.ok[i.id] && X.decisions[i.id]?.verdict !== 'not_real') { if (i.state === 'done' && i.back || !i.decision) delete X.decisions[i.id]; else X.decisions[i.id] = i.decision; }
+  // An answer the person took back stays away, also when the project folder still has it.
+  for (const id of Object.keys(X.open)) if (!B.line?.some(i => i.id === id && i.state !== 'done')) delete X.decisions[id];
   D = X.decisions; drafts = X.drafts;
 }
+/** Records the answer to a workflow, or takes it away. */
+function decide(id, answer) { if (answer) { D[id] = answer; delete X.open[id]; } else { delete D[id]; X.open[id] = true; } }
 /** Drops the answers on a workflow. `keep` leaves the notes that still have a place. */
 function dropAnswers(id, keep) {
-  for (const all of [X.decisions, X.edits, X.ways, X.ok, X.hashes]) delete all[id];
+  for (const all of [X.decisions, X.edits, X.ways, X.ok, X.open, X.hashes]) delete all[id];
   const w = keep && B.workflows.find(w => w.id === id), there = spot => { const [, sid, ...rest] = spot.split('/'), s = w && w.steps.find(s => s.id === sid); return !!w && (!sid || !!s && (!rest.length || s.friction.some(f => f.problem === rest.join('/')))); };
   for (const all of [X.picks, X.comments, X.drafts]) for (const spot of Object.keys(all)) if ((spot === id || spot.startsWith(`${id}/`)) && (all === X.picks || !there(spot))) delete all[spot];
 }
@@ -118,7 +122,7 @@ const reworded = w => { const e = X.edits[w.id]?.steps, was = B.workflows.find(x
 /** Whether nothing more is needed from the person about a workflow. */
 const reviewed = w => settled(D[w.id]) || reworded(w);
 /** Where a workflow is: to "check", "ready" to send, "waiting" in line, "working" now, "done", or left "out". */
-const stageOf = w => sentOf(w)?.state ?? (D[w.id]?.verdict === 'not_real' ? 'out' : reviewed(w) ? lineOf(w) && !X.ok[w.id] && !reworded(w) ? 'done' : 'ready' : 'check');
+const stageOf = w => sentOf(w)?.state ?? (D[w.id]?.verdict === 'not_real' ? 'out' : reviewed(w) ? lineOf(w) && !X.ok[w.id] && !X.edits[w.id] ? 'done' : 'ready' : 'check');
 const inStage = (...names) => WF.filter(w => names.includes(stageOf(w)));
 const todo = from => { const i = WF.findIndex(w => w.id === from); return WF.slice(i + 1).concat(WF.slice(0, i + 1)).find(w => w.id !== from && stageOf(w) === 'check') ?? null; };
 const troubles = w => w.all.reduce((n, s) => n + s.friction.length, 0);

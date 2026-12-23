@@ -9,7 +9,7 @@ import { PHONE, phonesFor } from './drivers/web.mjs';
 import { compareFlows } from './compare.mjs';
 import { isVerified } from './evidence.mjs';
 import { carriedDecisions, loadMemory, markedAccurate, remember } from './memory.mjs';
-import { isSent, joinLine, labelsOf, loadLine } from './line.mjs';
+import { comesBack, isSent, joinLine, labelsOf, loadLine } from './line.mjs';
 import { screenshot } from './results.mjs';
 import { hasState, readState, stateDir, workflowHash, writeState } from './state.mjs';
 
@@ -123,7 +123,7 @@ function record(dir, workflows, decisions, status, { notes = '', now = decisions
  * so nobody answers something that changed since. Workflows they left out are recorded, and the rest join the line.
  */
 export function send(dir, { run, workflows = [], added = [], notes = '' }) {
-  const state = readState(dir, 'workflows'), line = loadLine(dir), items = [], now = {}, accurate = {};
+  const state = readState(dir, 'workflows'), line = loadLine(dir), items = [], now = {}, accurate = {}, same = carriedDecisions(dir);
   if (run !== loadMemory(dir).run) throw new Error('This audit is over. Reload the page to see the latest one.');
   if (!workflows.length && !added.length) throw new Error('There is nothing to send yet.');
   for (const { id, hash, decision, edit, fixes = [], skipped = [], notes = '', marks } of workflows) {
@@ -151,11 +151,22 @@ export function send(dir, { run, workflows = [], added = [], notes = '' }) {
   }
   if (added.length || workflows.some(w => w.edit)) writeState(dir, 'workflows', state);
   const before = hasState(dir, 'approval') ? readState(dir, 'approval').decisions : {};
-  for (const id of Object.keys(accurate)) delete before[id];
+  // An earlier yes counts only while the agent has the workflow, or for as long as it stays the way it was then.
+  const holds = id => { const item = line.items.find(i => i.id === id); return same[id] || item && !comesBack(item, state.workflows.find(w => w.id === id)); };
+  for (const id of Object.keys(before)) if (id in accurate || !holds(id)) delete before[id];
   record(dir, state.workflows, { ...before, ...now }, 'approved', { notes, now, accurate });
   joinLine(dir, items);
   appendFileSync(join(stateDir(dir), 'review-feedback.md'), `## Sent from the board · ${new Date().toISOString()}\n\n${notes}\n\n`);
   return { sent: items.map(i => i.id) };
+}
+
+/** The person took back what they sent, so nothing about it is approved any more. An earlier round that is finished still counts. */
+export function withdraw(dir, id, before) {
+  const { workflows } = readState(dir, 'workflows'), approval = readState(dir, 'approval'), memory = loadMemory(dir), w = workflows.find(w => w.id === id);
+  const decisions = { ...approval.decisions }, kept = before?.decision && w && !comesBack(before, w) ? before.decision : null;
+  if (kept) decisions[id] = kept; else delete decisions[id];
+  delete memory.verdicts[id]; memory.improvements = memory.improvements.filter(i => i.workflowId !== id || i.acceptedRun < memory.run); writeState(dir, 'memory', memory);
+  record(dir, workflows, decisions, approval.status, { notes: approval.notes, now: kept ? { [id]: kept } : {} });
 }
 
 /** What the agent has to do with a workflow it takes from the line. Its fix requests go to fixes.md. */
@@ -169,7 +180,7 @@ export function describeItem(dir, item) {
     workflow: w.id, title: w.title, notes: item.notes, comment: item.decision?.comment ?? '', fixes: asked.map(({ s, f, note }) => ({ step: s.id, problem: f.problem, severity: f.severity, ...(note ? { comment: note } : {}) })),
     todo: [
       asked.length && 'Fix each problem in .uxmate/fixes.md. Sending it was the go-ahead to change the code for these, and for nothing else.',
-      way === 'accept' && 'Build the better way in .uxmate/ux-backlog.md, and change the steps in workflows.json to match it.',
+      way === 'accept' && w.proposal && `Build the better way for ${JSON.stringify(w.title)} in .uxmate/ux-backlog.md, change the steps in workflows.json to match it, and remove its "proposal".`,
       `Run "uxmate walk ${w.id}"${asked.length ? ', then remove each problem that is really gone from workflows.json' : ''}.`,
       way === 'retry' && 'Read references/improve.md and put a different "proposal" in workflows.json for them to compare.',
       item.test && `Run "uxmate assign ${w.id}" and test it as references/testers.md says.`,

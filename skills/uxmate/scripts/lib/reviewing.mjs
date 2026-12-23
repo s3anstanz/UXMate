@@ -1,8 +1,8 @@
 import { readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
-import { closeLine, dropItem, heardFinished, loadLine, openLine, takeBack, takeNext } from './line.mjs';
+import { closeLine, comesBack, dropItem, heardFinished, loadLine, openLine, takeBack, takeNext } from './line.mjs';
 import { loadMemory } from './memory.mjs';
-import { boardData, describeItem, send, serveBoard } from './review.mjs';
+import { boardData, describeItem, send, serveBoard, withdraw } from './review.mjs';
 import { hasState, readState, stateDir, writeState } from './state.mjs';
 import { testing } from './testing.mjs';
 
@@ -14,7 +14,10 @@ export function roundOf(dir) {
   const root = stateDir(dir), inside = f => { try { return readdirSync(join(root, f)).map(n => `${n}${changedAt(join(root, f, n))}`); } catch { return []; } };
   return [...['line', 'workflows', 'exploration', 'assignments'].map(n => changedAt(join(root, `${n}.json`))), ...inside('results'), ...inside('findings')].join();
 }
-export const reviewData = dir => ({ ...boardData(dir), live: null, follow: true, round: roundOf(dir), line: loadLine(dir).items, testing: testing(dir) });
+export function reviewData(dir) {
+  const board = boardData(dir), look = i => comesBack(i, board.workflows.find(w => w.id === i.id));
+  return { ...board, live: null, follow: true, round: roundOf(dir), line: loadLine(dir).items.map(i => i.state === 'done' ? { ...i, back: !!look(i) } : i), testing: testing(dir) };
+}
 
 /** The answers the board can give. Each comes back with a reason when it cannot be taken. */
 export function reviewRoutes(dir) {
@@ -28,7 +31,7 @@ export function reviewRoutes(dir) {
   };
   return {
     'POST /send': take(data => send(dir, data)),
-    'POST /back': take(({ id }) => { const { marks, decision } = takeBack(dir, id); return { marks, decision }; }),
+    'POST /back': take(({ id }) => { const { marks, decision, before } = takeBack(dir, id); withdraw(dir, id, before); return { marks, decision }; }),
     'POST /finish': take(data => { if (data.workflows?.length) send(dir, data); closeLine(dir); }),
     'POST /save': take(({ run, state }) => {
       if (run !== loadMemory(dir).run) throw new Error('This audit is over. Reload the page to see the latest one.');
@@ -41,7 +44,8 @@ export function reviewRoutes(dir) {
 /** What the agent does next: a workflow from the line, or nothing because the person is finished. Null means keep waiting. */
 export function nextStep(dir) {
   if (heardFinished(dir)) {
-    const done = new Set(loadLine(dir).items.map(i => i.id)), left = readState(dir, 'workflows').workflows.map(w => w.id).filter(id => !done.has(id));
+    const done = new Set(loadLine(dir).items.map(i => i.id)), decisions = hasState(dir, 'approval') ? readState(dir, 'approval').decisions : {};
+    const left = readState(dir, 'workflows').workflows.map(w => w.id).filter(id => !done.has(id) && decisions[id]?.verdict !== 'not_real');
     return { status: 'finished', notSent: left, todo: [hasState(dir, 'assignments') ? 'Run "uxmate report", then "uxmate finish", and tell the person what was fixed and found.' : 'Nothing was tested, so there is no report to write. Tell the person what changed.'] };
   }
   const known = new Set(readState(dir, 'workflows').workflows.map(w => w.id));

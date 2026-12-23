@@ -9,14 +9,16 @@ const spotOf = (...parts) => parts.join('/');
 const problemsOf = w => w.all.flatMap(s => s.friction.map(f => ({ w, s, f, spot: spotOf(w.id, s.id, f.problem) }))).sort((a, b) => RANK[a.f.severity] - RANK[b.f.severity]);
 /** Problems start as "Fix it". One that was skipped before stays that way, also when the workflow comes back. */
 const wanted = p => {
-  const { id } = p.w, sent = X.ok[id] ? null : lineOf(p.w);
-  return X.picks[p.spot] ?? (sent ? sent.fixes.some(f => f.stepId === p.s.id && f.problem === p.f.problem) || !sent.skipped.includes(p.f.problem) : !!X.ok[id] || D[id]?.verdict !== 'right');
+  const { id } = p.w, sent = sentOf(p.w) ?? (X.ok[id] ? null : lineOf(p.w)), was = sent && (sent.fixes.some(f => f.stepId === p.s.id && f.problem === p.f.problem) || !sent.skipped.includes(p.f.problem));
+  return sentOf(p.w) ? was : X.picks[p.spot] ?? (sent ? was : !!X.ok[id] || D[id]?.verdict !== 'right');
 };
+/** Whether the person asked for this fix the last time they sent the workflow. */
+const wasAsked = p => !!lineOf(p.w)?.fixes.some(f => f.problem === p.f.problem && (f.stepId === p.s.id || !p.w.all.some(s => s.id === f.stepId)));
 const chosen = w => problemsOf(w).filter(wanted);
 /** Which way of doing it to go with: "accept" for the better way, "retry" for another one, or today's. */
 const wayOf = w => { const way = X.ways[w.id] ?? D[w.id]?.proposal; return way === 'retry' || way === 'accept' && w.proposal ? way : 'keep_current'; };
 /** Everything the agent is asked to fix in these workflows, worst first. */
-const fixList = list => list.filter(w => X.ok[w.id] && tested(D[w.id])).flatMap(chosen).sort((a, b) => RANK[a.f.severity] - RANK[b.f.severity]);
+const fixList = list => list.filter(w => tested(D[w.id])).flatMap(chosen).sort((a, b) => RANK[a.f.severity] - RANK[b.f.severity]);
 const noteFor = p => [comment(p.spot), comment(spotOf(p.w.id, p.s.id)), comment(p.w.id)].filter(Boolean).join('\n');
 const requestFor = p => fixRequest(B.project, p.w, p.s, p.f, noteFor(p));
 const stepName = (w, s) => `step ${w.all.findIndex(x => x.id === s.id) + 1}, ${s.label}`;
@@ -28,14 +30,14 @@ const comment = spot => drafts[spot] ?? X.comments[spot] ?? D[spot]?.comment ?? 
 /** Where a workflow has notes, with one that was kept from an earlier round. */
 const spotsIn = id => [...new Set([...(D[id]?.comment ? [id] : []), ...Object.keys(X.comments), ...Object.keys(drafts)])].filter(s => s === id || s.startsWith(`${id}/`));
 /** Remembers how a workflow was answered, so one undo brings it back. */
-function change(id, what, act) { past.push({ id, what: `${byId.get(id).title}, ${what}`, was: D[id] && { ...D[id] }, ok: X.ok[id], edit: X.edits[id] }); act(); save(); wake(); }
+function change(id, what, act) { past.push({ id, what: `${byId.get(id).title}, ${what}`, was: D[id] && { ...D[id] }, ok: X.ok[id], edit: X.edits[id], hash: B.hashes?.[id] }); act(); save(); wake(); }
 /** The answer in the words the engine uses, worked out from what was chosen. */
 function reckon(w) {
   const way = wayOf(w), some = chosen(w).length || spotsIn(w.id).some(s => comment(s));
   return { comment: comment(w.id), accurate: true, testCurrent: way !== 'keep_current', ...(way !== 'keep_current' ? { verdict: 'bad_ux', proposal: way } : some ? { verdict: 'bad_ux', proposal: 'keep_current' } : { verdict: 'right' }), ...(hasPhone ? { on: lent?.device ?? device } : {}) };
 }
 /** Puts down the answer to a workflow. Every problem keeps the choice that was on show. */
-function answer(w) { if (!X.ok[w.id]) for (const p of problemsOf(w)) X.picks[p.spot] = wanted(p); X.ok[w.id] = true; D[w.id] = reckon(w); }
+function answer(w) { if (!X.ok[w.id]) for (const p of problemsOf(w)) X.picks[p.spot] = wanted(p); X.ok[w.id] = true; decide(w.id, reckon(w)); }
 /** Something about a workflow changed. If it was checked already, its answer follows. */
 function touch(id) {
   const w = byId.get(id);
@@ -71,19 +73,19 @@ function leaveOut(id = at.wf) {
   const w = byId.get(id); if (!w || shut(w) || w.added) return;
   if (at.walking) { hush(); stop(); at.mode = 'route'; at.key = null; }
   const edited = X.edits[id];
-  change(id, 'left out', () => { delete X.ok[id]; delete X.edits[id]; D[id] = { verdict: 'not_real', comment: comment(id), accurate: false, testCurrent: false }; });
+  change(id, 'left out', () => { delete X.ok[id]; delete X.edits[id]; decide(id, { verdict: 'not_real', comment: comment(id), accurate: false, testCurrent: false }); });
   if (edited) rebuild();
   say(`${w.title}: left out`); redraw(); refit();
 }
 /** Screens are drawn from the edited steps, so they are built again when edits are dropped or come back. */
 function rebuild() { if (dialog.open) { reshape = true; refresh(); } else relayout(); }
-function putBack(id = at.wf) { change(id, 'put back', () => { delete X.ok[id]; delete D[id]; }); redraw(); refit(); }
+function putBack(id = at.wf) { change(id, 'put back', () => { delete X.ok[id]; decide(id); }); redraw(); refit(); }
 function onward() { const t = todo(at.wf); stage.focus({ preventScroll: true }); t ? visit(t.id) : inStage('ready').length || COPY ? openSend() : goHome(); }
 function undo() {
   const last = past.pop(); if (!last || shut()) return;
   const put = (all, value) => { if (value === undefined) delete all[last.id]; else all[last.id] = value; };
   const edit = X.edits[last.id];
-  put(D, last.was); put(X.ok, last.ok); put(X.edits, last.edit);
+  decide(last.id, last.was); put(X.ok, last.ok); put(X.edits, last.edit);
   save(); if (edit !== last.edit) rebuild(); else refresh();
   dialog.open ? openList() : goRoute(last.id); say(`Undone. ${byId.get(last.id).title} is back as it was.`);
 }
@@ -139,7 +141,7 @@ const level = f => f.severity[0].toUpperCase() + f.severity.slice(1);
 function problemRow(p, open) {
   const { f, s, w, spot } = p, sure = isVerified(f, f.only === 'phone' ? s.phone ?? {} : s);
   return h('section', { class: `problem ${f.severity}${open ? ' open' : ''}` },
-    h('button', { class: 'what', 'data-k': spot, 'aria-expanded': String(open), onclick: () => open ? showAll() : openProblem(p) }, h('i', { 'aria-hidden': 'true' }), h('span', {}, h('b', {}, f.problem), h('small', {}, [level(f), SIZE[f.only], sentOf(w) ? wanted(p) ? 'to fix' : 'skipped' : lineOf(w)?.left?.includes(f.problem) && 'not fixed yet'].filter(Boolean).join(' · ')))),
+    h('button', { class: 'what', 'data-k': spot, 'aria-expanded': String(open), onclick: () => open ? showAll() : openProblem(p) }, h('i', { 'aria-hidden': 'true' }), h('span', {}, h('b', {}, f.problem), h('small', {}, [level(f), SIZE[f.only], sentOf(w) ? wanted(p) ? 'to fix' : 'skipped' : lineOf(w)?.left?.includes(f.problem) && wasAsked(p) && 'not fixed yet'].filter(Boolean).join(' · ')))),
     open ? h('div', { class: 'why' }, h('p', {}, dot(f.why)), h('p', { class: 'src' }, `${sure ? '' : 'Not verified. '}${f.evidence ? dot(f.evidence) : ''}${f.box || f.phoneBox ? '' : ' Applies to the whole screen.'}`.trim())) : null,
     shut(w) ? null : h('div', { class: 'act' }, fixOrSkip(p), !open && comment(spot) ? savedMark('Note saved') : null),
     open && !shut(w) ? h('div', { class: 'own' }, noteBox(spot, 'Add a note about this problem', stepName(w, s), 'Confirm'), h('button', { class: 'text', 'data-k': `agent:${spot}`, onclick: () => openAgentNotes(p) }, 'What your agent gets')) : null);
@@ -233,7 +235,7 @@ function copyButton(label, text, cls = 'btn') {
 function checks(w) {
   const d = D[w.id];
   if (!settled(d) || d.verdict === 'not_real') return 0;
-  const prior = B.priorChecks.find(i => i.id === w.id), same = prior?.unchanged && !X.edits[w.id], verify = prior && (d.proposal === 'accept' ? same : !same) ? 1 : 0;
+  const prior = B.priorChecks.find(i => i.id === w.id), same = prior?.unchanged && !X.edits[w.id], verify = (d.proposal === 'accept' ? !COPY || same : prior && !same) ? 1 : 0;
   return verify + (tested(d) ? B.runsPerWorkflow + B.issues.filter(i => i.kind === 'bug' && i.workflowId === w.id).length : 0);
 }
 const notesIn = w => spotsIn(w.id).filter(s => comment(s)).map(s => { const [, sid, ...rest] = s.split('/'), step = w.all.find(x => x.id === sid); return { text: comment(s), step, problem: rest.join('/') || null }; });
@@ -251,7 +253,7 @@ function reviewText(list = inStage('ready', 'out')) {
       wayOf(w) === 'retry' && settled(D[w.id]) && D[w.id].verdict !== 'not_real' && '    Better way — Suggest another one',
       X.edits[w.id] && `    What the user wants — ${literal(w.goal)}`,
       (w.added || X.edits[w.id]) && '    Steps — ' + literal(w.steps.map(s => s.label).join(' → ')),
-      ...(X.ok[w.id] ? problemsOf(w).map(p => `    ${wanted(p) ? 'Fix' : 'Skip'} — ${literal(`${p.f.problem} (step: ${p.s.label}${p.f.only ? `, ${SIZE[p.f.only]}` : ''})`)}`) : []),
+      ...(tested(D[w.id]) && !reworded(w) ? problemsOf(w).map(p => `    ${wanted(p) ? 'Fix' : 'Skip'} — ${literal(`${p.f.problem} (step: ${p.s.label}${p.f.only ? `, ${SIZE[p.f.only]}` : ''})`)}`) : []),
       ...notesIn(w).map(n => `    Note${n.step ? ` on step “${literal(n.step.label)}”` : ''}${n.problem ? `, ${literal(n.problem)}` : ''} — ${literal(n.text)}`),
     ].filter(Boolean).join('\n'))].join('\n\n');
 }
@@ -303,7 +305,7 @@ async function takeItBack(id = at.wf) {
   const r = await fetch(link('back'), { method: 'POST', body: JSON.stringify({ id }) }).catch(() => null);
   if (r?.ok) {
     const { marks, decision } = await r.json();
-    Object.assign(X.picks, marks?.picks); Object.assign(X.comments, marks?.comments); if (decision) { X.ok[id] = true; X.decisions[id] = decision; } save();
+    Object.assign(X.picks, marks?.picks); Object.assign(X.comments, marks?.comments); if (decision) { X.ok[id] = true; decide(id, decision); } save();
   }
   at.problem = !r ? GONE : r.ok ? '' : await r.text(); await refetch(); if (at.problem) renderDock();
 }

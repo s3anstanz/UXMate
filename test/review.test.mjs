@@ -771,3 +771,37 @@ test('taking a workflow back brings back every choice and note, ready to send ag
   const again = loadLine(dir).items[1];
   assert.deepEqual([again.fixes.map(f => f.problem), again.skipped], [['Extra screen'], ['Gray text']]); assert.match(again.notes, /Keep it short/); assert.deepEqual(errors, []);
 });
+
+/** Changes something another way than on this page, and waits until the page has it. */
+const elsewhere = async (page, dir, act) => { act(); const w = readState(dir, 'workflows'); w.workflows.find(w => w.id === 'c').title = 'Flow changed'; writeState(dir, 'workflows', w); await page.locator('#labels').getByText('Flow changed').waitFor({ state: 'attached' }); };
+const finished = { run: 1, open: true, items: [{ id: 'a', sentAt: new Date().toISOString(), state: 'done', test: true, assigned: true, steps: flow('a').steps.map(s => s.label), notes: '', fixes: [], skipped: [], fixed: [], left: [], back: false, decision: right }] };
+
+test('leaving out a finished workflow, and putting back one left out before, both last when the agent changes something', async t => {
+  const out = { verdict: 'not_real', comment: '', testCurrent: false, accurate: false };
+  const { page, dir, errors } = await board(t, ['a', 'b', 'c'].map(id => flow(id)), { setup: dir => { submit(dir, { action: 'feedback', decisions: { b: out } }); writeState(dir, 'line', finished); } }), dock = page.locator('#dock');
+  await visit(page, /Flow a/); await dock.getByRole('heading', { name: 'Done' }).waitFor(); await page.keyboard.press('x');
+  await visit(page, /Flow b/); await pressButton(dock, 'Put it back');
+  await pressButton(page, 'All workflows'); await elsewhere(page, dir, () => {});
+  await visit(page, /Flow a/); await dock.getByRole('heading', { name: 'Left out' }).waitFor();
+  await visit(page, /Flow b/); await dock.getByRole('heading', { name: /^Is this how people/ }).waitFor();
+  assert.deepEqual(errors, []);
+});
+
+test('an answer cannot be undone once the workflow was sent from another tab', async t => {
+  const { page, dir } = await board(t, ['a', 'b', 'c'].map(id => flow(id))), undo = page.locator('#top').getByRole('button', { name: /^Undo/ });
+  await visit(page, /Flow a/); await saveForLater(page); await undo.waitFor(); await pressButton(page, 'All workflows');
+  await elsewhere(page, dir, () => sending(dir, parcel(dir, 'a', right)));
+  await undo.waitFor({ state: 'detached' }); assert.deepEqual(loadLine(dir).items.map(i => i.id), ['a']);
+});
+
+test('the fixes on show are the fixes that are sent, also for an answer from an earlier audit', async t => {
+  const { page, review } = await board(t, [flow('a', { steps: [step('one', [], { ...shot('one'), friction })] }), flow('b')], { setup: dir => submit(dir, { action: 'feedback', decisions: { a: { ...right, verdict: 'bad_ux', proposal: 'keep_current', testCurrent: true } } }) });
+  await visit(page, /Flow a/); await page.locator('#dock').getByText(/fix 1 problem and test it/).waitFor();
+  await sendNow(page); assert.deepEqual((await review.done).fixes.map(f => f.problem), ['Extra screen']);
+});
+
+test('a new name on a finished workflow is kept until it is sent', async t => {
+  const { page } = await board(t, [flow('a'), flow('b')], { setup: dir => writeState(dir, 'line', finished) });
+  await visit(page, /Flow a/); await page.keyboard.press('e'); await page.getByRole('textbox', { name: 'Workflow name' }).fill('Better name'); await pressButton(page.getByRole('dialog'), 'Done');
+  await page.locator('#dock').getByRole('heading', { name: 'Saved, not sent yet' }).waitFor();
+});

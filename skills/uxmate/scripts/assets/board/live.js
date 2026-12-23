@@ -67,8 +67,9 @@ async function take(data) {
   }));
   for (const k of Object.keys(B)) delete B[k];
   Object.assign(B, data);
-  if (had.live || B.live) past = []; // an answer from another review cannot be undone here
   readSizes(); readMap(); recall(); refresh();
+  // An answer from another review, or on a version that is gone or was sent, cannot be undone here.
+  past = had.live || B.live ? [] : past.filter(p => byId.has(p.id) && !shut(byId.get(p.id)) && p.hash === B.hashes?.[p.id]);
   if (!hasPhone) device = 'desktop'; else if (phoneOnly()) device = 'phone'; if (!PHONES.some(p => p.id === model)) model = PHONES[0]?.id; root.dataset.device = device;
   await Promise.all(sources().map(loadPic)); findUsual(); findChanges();
   const place = new Map(cards), scenes = new Map(islands.map(is => [is.id, is]));

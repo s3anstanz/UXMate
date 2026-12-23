@@ -255,7 +255,7 @@ dialog.addEventListener('click', e => { if (e.target === dialog) dialog.close();
 function openEdit(w) {
   if (shut(w)) return;
   const mine = X.added.find(a => a.id === w.id), e = mine ? { title: mine.title, goal: mine.goal ?? '', steps: mine.steps.map(label => ({ label })) } : { title: w.title, goal: w.goal, steps: w.all.map(({ id, label }) => ({ id, label })) };
-  const keep = () => { if (mine) Object.assign(mine, { title: e.title.trim() || mine.title, goal: e.goal, steps: e.steps.map(s => s.label) }); else { X.edits[w.id] = e; if (reworded(w)) { delete D[w.id]; delete X.ok[w.id]; } } save(); };
+  const keep = () => { if (mine) Object.assign(mine, { title: e.title.trim() || mine.title, goal: e.goal, steps: e.steps.map(s => s.label) }); else { X.edits[w.id] = e; if (reworded(w)) { decide(w.id); delete X.ok[w.id]; } } save(); };
   const list = h('ol', { class: 'rows' });
   const rows = () => list.replaceChildren(...e.steps.map((s, i) => h('li', {}, h('input', { 'aria-label': `Step ${i + 1}`, value: s.label, oninput: x => { s.label = x.target.value; keep(); } }),
     h('button', { class: 'btn', 'aria-label': `Remove step ${i + 1}`, disabled: e.steps.length === 1, onclick: () => { e.steps.splice(i, 1); keep(); rows(); (list.children[i] ?? list.lastChild).querySelector('input').focus(); } }, 'Remove'))));

@@ -82,6 +82,16 @@ const workflow = obj({
 });
 
 const nativePath = list(obj({ action, url: text, viewport: text, title: text }));
+/** One workflow in the line. */
+const sent = {
+  id, sentAt: text, state: one('waiting', 'working', 'done'),
+  // "test" says whether to test it. Without that the steps are recorded, and the person looks at it again.
+  test: bool, 'assigned?': bool, steps: list(str), 'decision?': decision, notes: str,
+  fixes: list(obj({ stepId: id, problem: text, 'comment?': str })), skipped: list(text),
+  // What the person chose and wrote on the board, so taking it back brings that back too.
+  'marks?': obj({ picks: map(bool), comments: map(str) }),
+  'fixed?': list(text), 'left?': list(text), 'back?': bool, 'note?': str,
+};
 const schemas = {
   config: obj({
     platform: one('web', 'ios'), 'baseUrl?': str, allowedHosts: list(str), allowDestructive: bool, 'allowCleanup?': bool, 'phone?': bool, 'phones?': list(text),
@@ -117,7 +127,7 @@ const schemas = {
     edits: map(obj({ title: str, goal: str, steps: list(obj({ 'id?': str, label: str })) })),
     added: list(obj({ id, title: text, 'goal?': str, steps: list(str) })),
     // Which problems to fix, which flow to use, and the workflows checked in this review.
-    'picks?': map(bool), 'ways?': map(one('accept', 'retry', 'keep_current')), 'ok?': map(bool), 'hashes?': map(text),
+    'picks?': map(bool), 'ways?': map(one('accept', 'retry', 'keep_current')), 'ok?': map(bool), 'open?': map(bool), 'hashes?': map(text),
   }) }),
   approval: obj({
     status: one('approved', 'changes_requested'), hash: text, notes: str,
@@ -126,15 +136,7 @@ const schemas = {
     'unchecked?': list(id),
   }),
   // What the person sent from the board, in the order the agent takes it.
-  line: obj({ run: count, open: bool, 'finished?': bool, items: list(obj({
-    id, sentAt: text, state: one('waiting', 'working', 'done'),
-    // "test" says whether to test it. Without that the steps are recorded, and the person looks at it again.
-    test: bool, 'assigned?': bool, steps: list(str), 'decision?': decision, notes: str,
-    fixes: list(obj({ stepId: id, problem: text, 'comment?': str })), skipped: list(text),
-    // What the person chose and wrote on the board, so taking it back brings that back too.
-    'marks?': obj({ picks: map(bool), comments: map(str) }),
-    'fixed?': list(text), 'left?': list(text), 'back?': bool, 'note?': str,
-  })) }),
+  line: obj({ run: count, open: bool, 'finished?': bool, items: list(obj({ ...sent, 'before?': obj(sent) })) }),
   assignments: obj({ 'target?': id, assignments: list(obj({ id, workflowId: id, lens: one('ux', 'happy', 'edge', 'accessibility', 'device', 'recheck', 'verify'), 'issueId?': id })) }),
   findings: obj({
     id, assignmentId: id, kind: one('bug', 'ux'), 'device?': one('Phone', 'Desktop', 'Both'), title: text, severity, steps: list(str), expected: text, actual: text,
