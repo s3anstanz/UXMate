@@ -274,7 +274,7 @@ test('the same tab becomes the review, answers it, and goes back to following th
   await page.getByRole('button', { name: /Review first/ }).click();
   assert.match(out.join(''), new RegExp(`127.0.0.1:${server.port}/`));
   await page.getByLabel('Add a comment').fill('Too many screens');
-  await page.getByRole('button', { name: 'Review scope' }).click();
+  await page.getByRole('button', { name: 'Finish review' }).click();
   await page.getByRole('button', { name: 'Send feedback to agent' }).click();
   await exit;
   assert.match(out.join(''), /Too many screens/);
@@ -291,7 +291,7 @@ test('undo in a second review never brings back an answer from the first', async
   await page.getByRole('button', { name: /Review first/ }).click();
   await page.getByRole('button', { name: 'Flag friction', exact: true }).click();
   await page.getByLabel(/What bothers you/).fill('Too long');
-  await page.getByRole('button', { name: 'Review scope' }).click();
+  await page.getByRole('button', { name: 'Finish review' }).click();
   await page.getByRole('button', { name: 'Send feedback to agent' }).click();
   await first;
   writeState(dir, 'workflows', { workflows: [recorded('b')] });

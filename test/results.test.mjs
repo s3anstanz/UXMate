@@ -346,7 +346,7 @@ test('the report always opens on the whole workflow board, with findings beside 
     return img.naturalWidth;
   });
   assert.equal(size, 1);
-  await board.getByRole('button', { name: 'Review scope' }).click();
+  await board.getByRole('button', { name: 'Finish review' }).click();
   assert.match(await board.locator('dialog').innerText(), /Copy for chat/);
   assert.doesNotMatch(await board.locator('dialog').innerText(), /Send feedback|Finalize|Approve and run/);
   await p.click('[data-view=results]');

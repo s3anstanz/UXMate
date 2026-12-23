@@ -200,11 +200,13 @@ function askFor(w) {
 const also = w => w.proposal && D[w.id]?.proposal !== 'keep_current' && D[w.id]?.verdict === 'bad_ux' ? h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: D[w.id].testCurrent, onchange: e => { D[w.id].testCurrent = e.target.checked; save(); clearTimeout(later); renderDock(); } }), 'Also test the current one') : null;
 function progress() {
   const left = WF.filter(w => !judged(D[w.id]));
+  // Once nothing is left to review, the big button is the way to finish, and a second one beside it would only raise questions.
+  const ending = at.wf ? judged(D[at.wf]) && !todo(at.wf) : at.mode === 'home' && WF.length && !left.length;
   return h('div', { class: 'side' },
     at.problem ? h('p', { class: 'problem', role: 'alert' }, at.problem) :
       h('p', { class: 'count' }, `${WF.length-left.length} of ${WF.length} reviewed`, h('span', { class: 'meter', 'aria-hidden': 'true' }, h('span', { style: `width:${WF.length ? (WF.length - left.length) / WF.length * 100 : 0}%` }))),
     h('div', { class: 'acts' }, COPY ? copyButton() : h('button', { class: 'btn', onclick: () => persist() }, 'Save review'),
-      h('button', { class: 'btn', 'aria-label': X.fixes.length ? `Review scope, ${plural(X.fixes.length, 'fix', 'fixes')}` : null, onclick: () => reviewScope() }, 'Review scope', X.fixes.length ? h('b', { class: 'fix-count', 'aria-hidden': 'true' }, X.fixes.length) : null)));
+      ending ? null : h('button', { class: 'btn', 'aria-label': X.fixes.length ? `Finish review, ${plural(X.fixes.length, 'fix', 'fixes')}` : null, onclick: () => reviewScope() }, 'Finish review', X.fixes.length ? h('b', { class: 'fix-count', 'aria-hidden': 'true' }, X.fixes.length) : null)));
 }
 const space = () => { if (race) return race.toggle(); if (at.walking) return pause(); if (at.wf) play(at.wf); };
 // What happened to this workflow before now.
@@ -258,7 +260,7 @@ function renderDock() {
         h('span', { class: 'bar' }, lane.map(c => h('button', { class: c.worst, 'data-key': c.key, 'aria-label': describe(c), 'aria-current': String(c.key === at.key), onclick: () => goStep(c.key) }))),
         h('button', { 'aria-label': 'Next step', title: 'Next step, right arrow', onclick: () => stepBy(1) }, icon('next')),
         h('button', { class: 'walk', onclick: () => space() }, icon(at.walking && !at.paused ? 'pause' : 'play'), at.walking ? at.paused ? 'Resume' : 'Pause' : 'Play', key('Space'))), narrow() ? null : h('div', { class: 'tools' }, tools(w), phone)),
-    B.live ? liveNow() : h('div', { class: 'decide' }, w.added ? h('p', { class: 'mine' }, 'You added this one, so it goes straight to testing. Your agent takes the screenshots after you send.') : [choices(w.id), narrow() ? phone : null], askFor(w), h('div', { class: 'more' }, w.added ? null : commentField(w.id), also(w), narrow() && d?.verdict !== 'bad_ux' ? h('button', { class: 'btn', onclick: () => openWhy(w) }, 'More') : null, judged(d) ? h('button', { class: 'btn go', onclick: nxt ? onward : () => reviewScope() }, nxt ? 'Next' : 'Scope', key('↵')) : null)), B.live ? liveWhen() : progress()];
+    B.live ? liveNow() : h('div', { class: 'decide' }, w.added ? h('p', { class: 'mine' }, 'You added this one, so it goes straight to testing. Your agent takes the screenshots after you send.') : [choices(w.id), narrow() ? phone : null], askFor(w), oneMore(w), h('div', { class: 'more' }, w.added ? null : commentField(w.id), also(w), narrow() && d?.verdict !== 'bad_ux' ? h('button', { class: 'btn', onclick: () => openWhy(w) }, 'More') : null, judged(d) ? h('button', { class: 'btn go', onclick: nxt ? onward : () => reviewScope() }, nxt ? 'Next' : 'Finish review', key('↵')) : null)), B.live ? liveWhen() : progress()];
   } else if (at.mode === 'map') {
     const c = cover, total = c.reached.length + c.blocked.length + c.unreached.length;
     kids = [h('div', {}, h('h2', {}, 'All screens'), h('p', { class: 'goal' }, `${c.reached.length} of ${total} parts found in the code were reached.${B.limitHit ? ' Exploring stopped at a limit.' : ''}`)),
@@ -266,7 +268,7 @@ function renderDock() {
         : h('div', { class: 'opts' }, WF.map(x => h('button', { class: 'opt', 'aria-pressed': String(at.lit === x.id), onclick: () => { at.lit = at.lit === x.id ? null : x.id; renderDock(); wake(); } }, x.title)))), progress()];
   } else {
     const t = todo(null) ?? (WF.length ? null : undefined), n = WF.reduce((a, x) => a + troubles(x), 0);
-    const big = t === undefined ? h('button', { class: 'btn go big', onclick: openAdd }, 'Add a workflow', key('↵')) : t ? h('button', { class: 'btn go big', onclick: () => visit(t.id) }, `Review ${WF.some(x => judged(D[x.id])) ? 'next' : 'first'}: ${t.title}`, key('↵')) : h('button', { class: 'btn go big', onclick: () => reviewScope() }, 'Review test scope', key('↵'));
+    const big = t === undefined ? h('button', { class: 'btn go big', onclick: openAdd }, 'Add a workflow', key('↵')) : t ? h('button', { class: 'btn go big', onclick: () => visit(t.id) }, `Review ${WF.some(x => judged(D[x.id])) ? 'next' : 'first'}: ${t.title}`, key('↵')) : h('button', { class: 'btn go big', onclick: () => reviewScope() }, 'Finish review', key('↵'));
     kids = [h('div', {}, h('h1', {}, B.project), h('p', { class: 'goal' }, `How people use ${B.project}${device === 'phone' ? ' on a phone' : ''}: ${plural(WF.length, 'workflow')}, ${plural(n, 'rough spot')}.`), t === undefined ? null : h('button', { class: 'walk add', onclick: openAdd }, 'Add a workflow', key('A'))),
       h('div', {}, big), progress(true)];
   }
@@ -322,7 +324,7 @@ function openList() {
   show('Every workflow', 'sheet', WF.map(w => h('section', { 'data-wf': w.id }, h('h3', {}, w.title), h('p', { class: 'soft' }, `${dot(w.persona)} ${dot(w.goal)}`),
     h('h4', {}, 'Now'), h('ol', {}, w.all.map(li)),
     w.proposal ? [h('h4', {}, 'Proposed'), h('ol', {}, w.proposal.steps.map(li)), h('p', {}, w.proposal.rationale), w.proposal.tradeoffs.length ? h('p', { class: 'soft' }, `Trade-offs: ${dot(w.proposal.tradeoffs.join('. '))}`) : null] : null,
-    before(w), built(w), shut() ? null : w.added ? h('p', { class: 'soft' }, 'Added by you.') : [choices(w.id), askFor(w), h('div', { class: 'more' }, commentField(w.id), also(w))])), !pages.length ? null : h('section', {}, h('h3', {}, 'All screens'), h('ul', { style: 'padding-left:20px' }, pages.map(n => h('li', {}, pageTitle(n)))), gapsIn().length ? [h('h4', {}, 'Not reached'), h('ul', { style: 'padding-left:20px' }, gapsIn().map(u => h('li', {}, `${dot(u.name)} ${dot(u.reason)}`)))] : null, cover.undocumented.length ? [h('h4', {}, 'In the app but not found in the code'), h('ul', { style: 'padding-left:20px' }, cover.undocumented.map(u => h('li', {}, u)))] : null), shut() ? null : h('div', { style: 'padding-top:20px' }, progress()));
+    before(w), built(w), shut() ? null : w.added ? h('p', { class: 'soft' }, 'Added by you.') : [choices(w.id), askFor(w), oneMore(w), h('div', { class: 'more' }, commentField(w.id), also(w))])), !pages.length ? null : h('section', {}, h('h3', {}, 'All screens'), h('ul', { style: 'padding-left:20px' }, pages.map(n => h('li', {}, pageTitle(n)))), gapsIn().length ? [h('h4', {}, 'Not reached'), h('ul', { style: 'padding-left:20px' }, gapsIn().map(u => h('li', {}, `${dot(u.name)} ${dot(u.reason)}`)))] : null, cover.undocumented.length ? [h('h4', {}, 'In the app but not found in the code'), h('ul', { style: 'padding-left:20px' }, cover.undocumented.map(u => h('li', {}, u)))] : null), shut() ? null : h('div', { style: 'padding-top:20px' }, progress()));
   if (was) [...dialog.querySelector(`[data-wf="${CSS.escape(was[0])}"]`).querySelectorAll('button,input')][was[1]]?.focus({ preventScroll: true });
 }
 const _judge = judge, _choose = choose;

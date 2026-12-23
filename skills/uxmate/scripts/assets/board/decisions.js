@@ -89,6 +89,16 @@ function choices(id) {
       h('div', { class: 'opts' }, option('Feels good', current === 'right', () => judge('right', id)),
         option('Flag friction', current === 'bad_ux', () => judge('bad_ux', id)))));
 }
+/** The question a workflow still waits on, or null once nothing more is needed to test or leave it. */
+function missing(w) {
+  const d = D[w.id];
+  if (settled(d)) return null;
+  if (!accurate(w.id)) return 'are the steps accurate?';
+  if (d?.verdict !== 'bad_ux') return 'how does it feel?';
+  return d.proposal === 'retry' ? 'you asked for a better flow, so send this review to your agent.' : w.proposal ? 'use the proposed flow?' : 'what should happen next?';
+}
+/** Half an answer looks finished, so the panel names the other half. */
+const oneMore = w => !shut() && !w.added && !judged(D[w.id]) && (accurate(w.id) || D[w.id]) ? h('p', { class: 'one-more', role: 'status' }, `One more answer: ${missing(w)}`) : null;
 async function persist(id) {
   if (saving || sending || shut()) return;
   saving = true;
@@ -192,11 +202,16 @@ function copyButton() {
   return copy;
 }
 function reviewScope(message) {
-  const pending = openCall(), count = runs();
-  show('Review test scope', 'sheet scope',
+  const waiting = WF.filter(missing), count = runs();
+  const next = waiting.find(w => !judged(D[w.id]));
+  show('Finish review', 'sheet scope',
     h('p', { class: 'soft', role: 'status' }, message || (savedAt ? 'Last saved locally at ' + stamp(savedAt) : 'Review your decisions before sending.')),
+    COPY ? null : waiting.length ? h('div', { class: 'ending' }, h('p', {}, `${plural(waiting.length, 'workflow')} still ${waiting.length === 1 ? 'needs' : 'need'} an answer before testing. ${(next ?? waiting[0]).title}: ${missing(next ?? waiting[0])}`),
+      next ? h('button', { class: 'btn answer', onclick: () => { dialog.close(); visit(next.id); } }, 'Answer the next one') : null) :
+      WF.length ? h('div', { class: 'ending' }, h('p', {}, 'Every workflow has its answers. Testing can change test data. It does not authorize source edits.'),
+        h('button', { class: 'btn go', onclick: () => finish('approve') }, count ? 'Approve and run ' + plural(count, 'check') : 'Finalize without testing')) : h('p', {}, 'No checks selected.'),
     h('p', {}, COPY ? 'This board came with a report, so no agent is waiting. Copy your review and paste it into the chat with your agent.'
-      : 'Save a local draft or send all feedback to the waiting agent. Sending includes unsaved comments and leaves tests unapproved.'),
+      : 'Not ready to test? Save a local draft, or send all feedback to the waiting agent. Sending includes unsaved comments and leaves tests unapproved.'),
     h('div', { class: 'opts' }, h('button', { class: 'btn', onclick: () => persist() }, 'Save review'), copyButton(),
       COPY ? null : h('button', { class: 'btn send', disabled: !touched(), onclick: () => finish('feedback') }, 'Send feedback to agent')),
     X.fixes.length ? h('section', { class: 'fixes' }, h('h3', {}, `Fixes for your agent (${X.fixes.length})`),
@@ -209,10 +224,7 @@ function reviewScope(message) {
       h('p', { class: 'soft' }, plural(checks(w), 'check'), phoneSteps(w).length ? ' · Phone issue' : ''),
       h('button', { class: 'btn', onclick: () => { dialog.close(); visit(w.id); } }, 'Review workflow'))),
     h('h3', {}, plural(count, 'check') + ' selected'),
-    h('p', {}, 'Includes user, happy path, edge, accessibility and device checks for selected flows, plus relevant bug and improvement rechecks.'),
-    h('p', {}, 'Testing can change test data. It does not authorize source edits.'),
-    COPY ? null : pending ? h('p', { class: 'soft' }, 'Resolve pending decisions or send feedback for revision before testing.') :
-      WF.length ? h('button', { class: 'btn go', onclick: () => finish('approve') }, count ? 'Approve and run ' + plural(count, 'check') : 'Finalize without testing') : h('p', {}, 'No checks selected.'));
+    h('p', {}, 'Includes user, happy path, edge, accessibility and device checks for selected flows, plus relevant bug and improvement rechecks.'));
 }
 
 let collapsed = false;

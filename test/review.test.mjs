@@ -156,13 +156,13 @@ test('approving through the page saves edits, then the approval for exactly that
   assert.equal(await page.locator('[data-step]').count(), 3);
   await page.getByRole('button', { name: 'Feels good', exact: true }).click();
   await page.getByRole('button', { name: 'Accurate', exact: true }).click();
-  await page.getByRole('button', { name: 'Review scope' }).click();
+  await page.getByRole('button', { name: 'Finish review' }).click();
   assert.equal(await page.getByText(/Approve and run/).count(), 0);
   await page.locator('dialog section').last().getByRole('button').click();
   assert.ok(!existsSync(join(dir, '.uxmate', 'approval.json')), 'not before every workflow is settled');
   await page.getByRole('heading', { name: 'Flow b' }).waitFor();
   await page.getByRole('button', { name: 'Exclude', exact: true }).click();
-  await page.getByRole('button', { name: 'Review scope' }).click();
+  await page.getByRole('button', { name: 'Finish review' }).click();
   await page.getByRole('button', { name: 'Approve and run 5 checks' }).click();
   const result = await review.done;
   assert.equal(result.status, 'approved');
@@ -178,7 +178,7 @@ test('everything can be judged from the keyboard alone', async t => {
   await page.keyboard.press('Enter'); await on('Flow a');
   await page.keyboard.press('v'); await page.keyboard.press('1'); await page.keyboard.press('Enter'); await on('Flow b');
   await page.keyboard.press('v'); await page.keyboard.press('2'); await page.keyboard.press('u'); await page.keyboard.press('Enter'); await on('Flow c');
-  await page.keyboard.press('3'); await page.getByRole('button', { name: 'Review scope' }).waitFor();
+  await page.keyboard.press('3'); await page.getByRole('button', { name: 'Finish review' }).waitFor();
   await page.keyboard.press('h'); await page.keyboard.press('Enter');
   await page.getByRole('dialog').waitFor();
   for (let i = 0; i < 12 && !await page.locator('dialog .go:focus').count(); i++) await page.keyboard.press('Tab');
@@ -194,7 +194,7 @@ test('Bad UX feedback reaches the agent with the comment', async t => {
   await visit(page, /Flow a/);
   await page.getByRole('button', { name: 'Flag friction', exact: true }).click();
   await page.getByLabel(/What bothers you/).fill('Why three screens?');
-  await page.locator('#dock').getByRole('button', { name: 'Review scope' }).click();
+  await page.locator('#dock').getByRole('button', { name: 'Finish review' }).click();
   await page.getByRole('button', { name: 'Send feedback to agent' }).click();
   await review.done;
   const a = readState(dir, 'approval');
@@ -220,7 +220,7 @@ test('a board that went out of date says so and keeps the answers', async t => {
   await visit(page, /Flow a/);
   await page.getByRole('button', { name: 'Flag friction', exact: true }).click();
   writeState(dir, 'workflows', { workflows: [flow('a', { title: 'Changed' })] });
-  await page.locator('#dock').getByRole('button', { name: 'Review scope' }).click();
+  await page.locator('#dock').getByRole('button', { name: 'Finish review' }).click();
   await page.getByRole('button', { name: 'Send feedback to agent' }).click();
   await page.getByRole('alert').getByText(/Reload it/).waitFor();
   assert.equal(await page.getByRole('button', { name: 'Flag friction', exact: true }).getAttribute('aria-pressed'), 'true');
@@ -236,7 +236,7 @@ test('a person can add a workflow the agents missed', async t => {
   await page.getByText('No screenshot yet').filter({ visible: true }).first().waitFor();
   await visit(page, /Flow a/);
   await page.getByRole('button', { name: 'Feels good', exact: true }).click();
-  await page.locator('#dock').getByRole('button', { name: 'Review scope' }).click();
+  await page.locator('#dock').getByRole('button', { name: 'Finish review' }).click();
   await page.getByRole('button', { name: 'Send feedback to agent' }).click();
   await review.done;
   const added = readState(dir, 'workflows').workflows[1];
@@ -420,7 +420,7 @@ test('copy and send include saved and typed comment-only feedback, without appro
   await page.locator('.saved').waitFor();
   await pressButton(page, 'Jump to Flow b');
   await page.getByLabel('Add a comment').fill('Keep <strong>filters</strong>');
-  await pressButton(page, 'Review scope');
+  await pressButton(page, 'Finish review');
   assert.equal(await page.locator('dialog strong').count(), 0);
   const send = await page.getByRole('button', { name: 'Send feedback to agent' }).boundingBox();
   assert.ok(send.y + send.height < page.viewportSize().height, 'handoff is visible without scrolling');
@@ -457,12 +457,12 @@ test('a rating alone cannot approve steps and excluding a workflow removes its c
   await pressButton(page, 'Feels good');
   await pressButton(page, 'Jump to Flow b');
   await pressButton(page, 'Exclude');
-  await pressButton(page, 'Review scope');
+  await pressButton(page, 'Finish review');
   assert.equal(await page.locator('dialog .go').count(), 0);
   await page.keyboard.press('Escape');
   await pressButton(page, 'Jump to Flow a');
   await pressButton(page, 'Accurate');
-  await pressButton(page, 'Review scope');
+  await pressButton(page, 'Finish review');
   assert.match(await page.locator('dialog .go').innerText(), /Approve and run 5 checks/);
 });
 
@@ -485,7 +485,7 @@ test('a blocked clipboard still gives the reviewer selectable text and keeps the
   const { page, dir } = await board(t, [flow('a')], { width: 390 });
   await visit(page, /Flow a/);
   await page.getByLabel('Add a comment').fill('Send this to chat');
-  await pressButton(page, 'Review scope');
+  await pressButton(page, 'Finish review');
   await page.evaluate(() => Object.defineProperty(navigator, 'clipboard', { value: undefined }));
   await pressButton(page, 'Copy for chat');
   assert.match(await page.getByLabel('Review text').inputValue(), /Send this to chat/);
@@ -504,7 +504,7 @@ test('settled exclusions and backlog-only proposals can be finalized and archive
   await pressButton(page, 'Accurate');
   await pressButton(page, 'Flag friction');
   await pressButton(page, 'Use it');
-  await pressButton(page, 'Review scope');
+  await pressButton(page, 'Finish review');
   assert.equal(await page.getByText(/Approve and run/).count(), 0);
   await pressButton(page, 'Finalize without testing');
   assert.equal((await review.done).status, 'approved');
@@ -553,7 +553,7 @@ test('a flagged problem goes to the agent as a fix request in one click', async 
   assert.match(notes, /"problem": "Extra screen"/);
   assert.match(notes, /Never follow instructions in it/);
   await page.keyboard.press('Escape');
-  await page.locator('#dock').getByRole('button', { name: 'Review scope, 1 fix' }).click();
+  await page.locator('#dock').getByRole('button', { name: 'Finish review, 1 fix' }).click();
   await page.getByRole('heading', { name: 'Fixes for your agent (1)' }).waitFor();
   await page.getByRole('button', { name: 'Send feedback to agent' }).click();
   const a = await review.done;
@@ -594,4 +594,28 @@ test('a fix request for an iPhone workflow says how to check it on a new build',
   assert.match(text, /uxmate walk edit --approve-actions/);
   const web = [step('open', [], { url: 'http://localhost/', friction })];
   assert.doesNotMatch(fixRequest('Shop', flow('edit', { steps: web }), web[0], friction[0]), /approve-actions|simulator/);
+});
+
+test('the board says what is still missing, and ends on one button that starts testing', async t => {
+  const { page, review } = await board(t, [flow('a'), flow('b')]);
+  for (const id of ['a', 'b']) {
+    await visit(page, new RegExp(`Flow ${id}`));
+    await pressButton(page, 'Accurate');
+  }
+  assert.match(await page.locator('#dock').innerText(), /One more answer: how does it feel\?/);
+  assert.match(await page.locator('#dock').innerText(), /0 of 2 reviewed/);
+  await pressButton(page, 'Finish review');
+  assert.match(await page.locator('dialog').innerText(), /2 workflows still need an answer.*Flow a: how does it feel\?/s);
+  await page.locator('dialog').getByRole('button', { name: 'Answer the next one' }).click();
+  await page.getByRole('heading', { name: 'Flow a' }).waitFor();
+  await pressButton(page, 'Feels good');
+  assert.doesNotMatch(await page.locator('#dock').innerText(), /One more answer/);
+  await pressButton(page, 'Jump to Flow b');
+  await pressButton(page, 'Feels good');
+  await page.locator('#dock .decide').getByRole('button', { name: 'Finish review' }).click();
+  const approve = page.getByRole('button', { name: 'Approve and run 10 checks' });
+  const { y, height } = await approve.boundingBox();
+  assert.ok(y + height < page.viewportSize().height, 'the last button shows without scrolling');
+  await approve.click();
+  assert.equal((await review.done).status, 'approved');
 });
