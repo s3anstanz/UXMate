@@ -742,6 +742,18 @@ test('a fix from an earlier round keeps its note, and can be removed before send
   await page.locator('#page').getByRole('button', { name: 'Remove Extra screen' }).click(); await page.locator('#page').getByText('Extra screen').waitFor({ state: 'detached' });
   await sendIt(page); assert.deepEqual((await review.done).fixes, []);
 });
+test('a new note on a fix from an earlier round replaces the old one, also when its workflow was not checked again', async t => {
+  const flows = [flow('a', { steps: [step('one', [], { ...shot('one'), friction })] }), flow('b')];
+  const { page, review } = await board(t, flows, { setup: dir => {
+    submit(dir, { action: 'feedback', decisions: { a: right }, fixes: [{ workflowId: 'a', stepId: 'one', problem: 'Extra screen', comment: 'Old words' }] });
+    const s = readState(dir, 'workflows'); s.workflows[0].proposal = proposal; writeState(dir, 'workflows', s);
+  } }), list = listOf(page);
+  await visit(page, /Flow a/); await pressButton(list, /^Extra screen/);
+  await list.getByTitle('Edit note').click();
+  await list.getByRole('textbox', { name: 'Add a note about this problem' }).fill('New words'); await pressButton(list, 'Confirm');
+  await visit(page, /Flow b/); await pressButton(page.locator('#dock'), 'Yes, next'); await page.keyboard.press('h'); await pressButton(page.locator('#dock'), 'Send these now'); await sendIt(page);
+  assert.deepEqual((await review.done).fixes.map(f => f.comment), ['New words']);
+});
 
 test('a fix that is still asked for shows on the board, also when its workflow has no decision any more', () => {
   const dir = projectWith([flow('a', { steps: [step('one', [], { ...shot('one'), friction })] }), flow('b')]);
