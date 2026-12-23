@@ -139,7 +139,8 @@ export function iosDriver(api, config, { approveActions = false, patience = 1500
   }
   /**
    * Waits for an expected outcome, on a screen that has stopped changing. A screen that cannot be read
-   * throws, so "it did not happen" is never confused with "it could not be checked".
+   * throws, so "it did not happen" is never confused with "it could not be checked". A loading screen is
+   * waited out first, as in settle(), so an outcome is never judged on a screen that is still filling in.
    */
   async function check({ absent = false, on, value, ...locator }) {
     const until = Date.now() + patience;
@@ -152,11 +153,13 @@ export function iosDriver(api, config, { approveActions = false, patience = 1500
       if (!still) continue;
       snapshot = current;
       if (!current.tree.length) continue;
+      if (current.waiting && current.signature !== waitedFor && Date.now() + 350 < until) continue;
       const found = findAll(current.tree, locator);
       if (absent ? !found.length : found.length === 1 && (on === undefined || found[0].on === on) && (value === undefined || found[0].value === value))
         return { passed: true };
     } while (Date.now() < until);
     if (!still) throw Error('iOS screen did not settle');
+    if (current.waiting) waitedFor = current.signature;
     if (!current.tree.length) throw Error('The iOS screen was empty, so it could not be checked');
     return { passed: false, saw: said(current.tree, locator, absent, value) };
   }
