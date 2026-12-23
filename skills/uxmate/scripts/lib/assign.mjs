@@ -1,7 +1,8 @@
 import { loadLine, markAssigned, sameSteps, setAside } from './line.mjs';
 import { hasState, listState, readState, workflowHash, writeState } from './state.mjs';
 import { loadMemory } from './memory.mjs';
-import { isTested, LENSES } from './review.mjs';
+import { LENSES } from './review.mjs';
+import { isTested } from './standing.mjs';
 
 const FIRST_ROUND = { workflows: 5, lenses: ['happy', 'edge'] };
 

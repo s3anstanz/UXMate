@@ -190,7 +190,7 @@ function nextUp(w) {
 }
 const line = (text, act, k = text) => h('button', { class: 'btn', 'data-k': k, disabled: sending, onclick: act }, text);
 function question(w) {
-  if (B.over) return turnOver();
+  if (B.over) return turnOver(w);
   const stage = stageOf(w), on = nextUp(w), now = COPY ? null : line('Send now', () => sendNow(w.id)), ahead = WF.find(x => stageOf(x) === 'working');
   if (stage === 'working') return turn(false, 'Sent. Your agent is on this one now', `${dot(doingNow(w))} The results come back here, so you can carry on.`, on);
   if (stage === 'waiting') return turn(false, 'Sent. It is in line', `${ahead ? `Your agent finishes “${ahead.title}” first. ` : ''}You can carry on.`, plain('Take it back', () => takeItBack(w.id)), on);
@@ -204,7 +204,7 @@ function question(w) {
   return COPY ? turn(true, ...ask, no, go('Yes, next', () => confirm(w.id), icon('next'))) : turn(true, ...ask, no, line('Save, send later', () => confirm(w.id)), go(sending ? 'Sending' : 'Send now', () => sendNow(w.id)));
 }
 /** The board inside a finished report: nothing is left to decide on it. */
-const turnOver = () => [h('div', { class: 'q' }, h('h2', {}, 'This review is finished'), h('p', {}, 'What testing found is under Findings.')), h('div', { class: 'acts' }, copyButton('Copy review', () => reviewText(WF.filter(reviewed)), 'btn quiet'))];
+const turnOver = w => [h('div', { class: 'q' }, h('h2', {}, w && !B.tested.includes(w.id) ? 'This one was not tested' : 'This review is finished'), h('p', {}, w && !B.tested.includes(w.id) ? stageOf(w) === 'out' ? 'It was left out of this audit.' : 'Nobody approved it in this review. The next audit asks about it again.' : 'What testing found is under Findings.')), h('div', { class: 'acts' }, copyButton('Copy review', () => reviewText(WF.filter(reviewed)), 'btn quiet'))];
 function homeBar() {
   if (B.over) return turnOver();
   if (!WF.length) return turn(true, 'No workflows yet', 'Tell your agent about one that people use.', go('Add a workflow', openAdd));
@@ -250,12 +250,13 @@ function show(title, cls, ...body) {
   dialog.replaceChildren(h('div', { class: 'dh' }, h('h2', {}, title), h('button', { class: 'btn', onclick: () => dialog.close() }, 'Close', key('Esc'))), h('div', { class: 'db' }, body));
   if (!dialog.open) { hush(true); dialog.showModal(); } dialog.scrollTop = y;
 }
-dialog.addEventListener('close', () => { if (reshape) relayout(); renderTop(); renderDock(); enter({ keep: true }); });
+dialog.addEventListener('close', () => { if (reshape) relayout(); if (page) renderPage(); renderTop(); renderDock(); enter({ keep: true }); });
 dialog.addEventListener('click', e => { if (e.target === dialog) dialog.close(); });
 function openEdit(w) {
   if (shut(w)) return;
   const mine = X.added.find(a => a.id === w.id), e = mine ? { title: mine.title, goal: mine.goal ?? '', steps: mine.steps.map(label => ({ label })) } : { title: w.title, goal: w.goal, steps: w.all.map(({ id, label }) => ({ id, label })) };
-  const keep = () => { if (mine) Object.assign(mine, { title: e.title.trim() || mine.title, goal: e.goal, steps: e.steps.map(s => s.label) }); else { X.edits[w.id] = e; if (reworded(w)) { decide(w.id); delete X.ok[w.id]; } } save(); };
+  let noted = false;
+  const keep = () => { if (!mine && !noted) { noted = true; mark(w.id, 'changed'); } if (mine) Object.assign(mine, { title: e.title.trim() || mine.title, goal: e.goal, steps: e.steps.map(s => s.label) }); else { X.edits[w.id] = e; if (reworded(w)) { decide(w.id); delete X.ok[w.id]; } } save(); };
   const list = h('ol', { class: 'rows' });
   const rows = () => list.replaceChildren(...e.steps.map((s, i) => h('li', {}, h('input', { 'aria-label': `Step ${i + 1}`, value: s.label, oninput: x => { s.label = x.target.value; keep(); } }),
     h('button', { class: 'btn', 'aria-label': `Remove step ${i + 1}`, disabled: e.steps.length === 1, onclick: () => { e.steps.splice(i, 1); keep(); rows(); (list.children[i] ?? list.lastChild).querySelector('input').focus(); } }, 'Remove'))));
@@ -263,7 +264,7 @@ function openEdit(w) {
   show('Edit workflow', 'sheet', h('label', { class: 'field' }, 'Workflow name', h('input', { value: e.title, oninput: x => { e.title = x.target.value; keep(); } })),
     h('label', { class: 'field' }, 'What the user wants', h('input', { value: e.goal, oninput: x => { e.goal = x.target.value; keep(); } })), h('h4', {}, 'Steps'), list,
     h('div', { class: 'opts' }, h('button', { class: 'btn', onclick: () => { e.steps.push({ label: '' }); rows(); list.lastChild.querySelector('input').focus(); } }, 'Add a step'), h('button', { class: 'btn go', onclick: () => dialog.close() }, 'Done'),
-      mine ? h('button', { class: 'btn', onclick: () => { X.added = X.added.filter(a => a !== mine); delete D[w.id]; save(); at.wf = null; at.mode = 'home'; dialog.close(); } }, 'Remove workflow') : X.edits[w.id] ? h('button', { class: 'btn', onclick: () => { delete X.edits[w.id]; save(); dialog.close(); } }, 'Undo my changes') : null), h('p', { class: 'soft' }, 'If you change the steps, your agent records them again after you send.'));
+      mine ? h('button', { class: 'btn', onclick: () => { X.added = X.added.filter(a => a !== mine); save(); at.wf = null; at.mode = 'home'; dialog.close(); } }, 'Remove workflow') : X.edits[w.id] ? h('button', { class: 'btn', onclick: () => { delete X.edits[w.id]; save(); dialog.close(); } }, 'Undo my changes') : null), h('p', { class: 'soft' }, 'If you change the steps, your agent records them again after you send.'));
   reshape = true;
 }
 function openAdd() {
@@ -281,7 +282,7 @@ function relayout() { reshape = false; refresh(); if (at.wf && !byId.has(at.wf))
 function openList() {
   const li = s => h('li', {}, s.label, s.next.length > 1 ? h('span', { class: 'soft' }, ` (${s.next.map(n => n.label).join(', or ')})`) : null);
   const item = p => h('li', { class: p.f.severity }, h('b', {}, p.f.problem), h('p', {}, dot(p.f.why)), h('p', { class: 'soft' }, [level(p.f), SIZE[p.f.only], stepName(p.w, p.s)].filter(Boolean).join(' · ')), shut(p.w) ? null : fixOrSkip(p));
-  const answer = w => w.added ? h('p', { class: 'soft' }, 'Added by you.') : D[w.id]?.verdict === 'not_real' ? h('div', { class: 'opts' }, h('p', { class: 'soft' }, 'Left out.'), h('button', { class: 'btn', 'data-k': `back:${w.id}`, onclick: () => putBack(w.id) }, 'Put it back'))
+  const answer = w => w.added ? h('p', { class: 'soft' }, 'Added by you.') : stageOf(w) === 'out' ? h('div', { class: 'opts' }, h('p', { class: 'soft' }, 'Left out.'), h('button', { class: 'btn', 'data-k': `back:${w.id}`, onclick: () => putBack(w.id) }, 'Put it back'))
     : [betterRow(w), noteBox(w.id, `Anything else about “${w.title}”?`, `“${w.title}”`, 'Save'), reworded(w) ? h('p', { class: 'soft' }, 'You changed the steps, so your agent records them again.') : h('div', { class: 'opts' }, reviewed(w) ? h('p', { class: 'yes-said' }, icon('right'), stageOf(w) === 'done' ? 'Done' : 'Saved') : h('button', { class: 'btn go', 'data-k': `yes:${w.id}`, onclick: () => confirm(w.id) }, COPY ? 'Yes, this is right' : 'Save, send later'), h('button', { class: 'btn', 'data-k': `out:${w.id}`, onclick: () => leaveOut(w.id) }, 'People don’t do this'))];
   const was = dialog.open && document.activeElement?.dataset?.k;
   show('Every workflow', 'sheet all', WF.map(w => h('section', { 'data-wf': w.id }, h('h3', {}, w.title), h('p', { class: 'soft' }, `${dot(w.persona)} ${dot(w.goal)}`), before(w),

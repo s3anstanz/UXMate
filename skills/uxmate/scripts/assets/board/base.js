@@ -38,25 +38,21 @@ const key = k => h('kbd', { 'aria-hidden': 'true' }, k);
 
 // --- state ----------------------------------------------------------------
 // What the person has done so far: kept in this browser until it is sent.
-let store, D, drafts;
+let store, drafts;
 const X = {};
 /** Picks up the answers for the version of the workflows on screen. */
 function recall() {
   store = `uxmate-${B.project}-${B.run}`;
   Object.assign(X, { decisions: {}, edits: {}, added: [], drafts: {}, accurate: {}, comments: {}, picks: {}, ways: {}, ok: {}, open: {}, hashes: {}, ...B.draft?.state });
   // While the audit is still running, only what was already decided shows. Answers come at the review.
-  if (!B.live) try { Object.assign(X, JSON.parse(localStorage.getItem(store)) ?? {}); } catch {}
+  // The copy in this browser wins only while it is newer than the one in the project folder, which another browser may have saved.
+  if (!B.live) try { const { savedAt = '', ...mine } = JSON.parse(localStorage.getItem(store)) ?? {}; if (!B.draft || savedAt >= B.draft.savedAt) Object.assign(X, mine); } catch {}
   // An answer holds only for the version it was given on. Notes stay, as long as what they are about is still there.
   for (const id of new Set([...Object.keys(X.decisions), ...Object.keys(X.edits), ...Object.keys(X.ok), ...Object.keys(X.open), ...Object.keys(X.hashes)])) if (!X.added.some(a => a.id === id) && X.hashes[id] !== B.hashes?.[id]) dropAnswers(id, true);
-  X.decisions = { ...B.decisions, ...X.decisions };
-  // What the agent has, or has finished, is as it was sent. Something that came back needs a new answer.
-  for (const i of B.line ?? []) if (i.state !== 'done' || !X.ok[i.id] && X.decisions[i.id]?.verdict !== 'not_real') { if (i.state === 'done' && i.back || !i.decision) delete X.decisions[i.id]; else X.decisions[i.id] = i.decision; }
-  // An answer the person took back stays away, also when the project folder still has it.
-  for (const id of Object.keys(X.open)) if (!B.line?.some(i => i.id === id && i.state !== 'done')) delete X.decisions[id];
-  D = X.decisions; drafts = X.drafts;
+  drafts = X.drafts;
 }
 /** Records the answer to a workflow, or takes it away. */
-function decide(id, answer) { if (answer) { D[id] = answer; delete X.open[id]; } else { delete D[id]; X.open[id] = true; } }
+function decide(id, answer) { if (answer) { X.decisions[id] = answer; delete X.open[id]; } else { delete X.decisions[id]; X.open[id] = true; } }
 /** Drops the answers on a workflow. `keep` leaves the notes that still have a place. */
 function dropAnswers(id, keep) {
   for (const all of [X.decisions, X.edits, X.ways, X.ok, X.open, X.hashes]) delete all[id];
@@ -64,7 +60,7 @@ function dropAnswers(id, keep) {
   for (const all of [X.picks, X.comments, X.drafts]) for (const spot of Object.keys(all)) if ((spot === id || spot.startsWith(`${id}/`)) && (all === X.picks || !there(spot))) delete all[spot];
 }
 recall();
-const save = () => { X.hashes = { ...B.hashes }; try { localStorage.setItem(store, JSON.stringify(X)); } catch {} saveSoon(); };
+const save = () => { X.hashes = { ...B.hashes }; try { localStorage.setItem(store, JSON.stringify({ ...X, savedAt: new Date().toISOString() })); } catch {} saveSoon(); };
 // Desktop or phone: which size of screen the whole board is showing. On a phone, "model" says which phone.
 let hasPhone, PHONES;
 /** Which sizes of screen there are pictures for. */
@@ -106,7 +102,7 @@ function refresh() {
   const sized = w => ({ ...w, all: w.steps, steps: w.steps.map(seen) });
   WF.splice(0, Infinity, ...B.workflows.map(edited).sort((a, b) => (b.score ?? 0) - (a.score ?? 0)), ...added);
   WF.forEach((w, i) => { WF[i] = sized(w); });
-  byId.clear(); WF.forEach(w => byId.set(w.id, w)); added.forEach(w => { D[w.id] = { verdict: 'right', comment: '', testCurrent: false }; });
+  byId.clear(); WF.forEach(w => byId.set(w.id, w));
 }
 refresh();
 /** Nothing can be decided once the review is sent, in a finished report, or while the audit is still running. */
@@ -116,13 +112,20 @@ const lineOf = w => B.line?.find(i => i.id === w.id);
 const sentOf = w => { const i = lineOf(w); return i && i.state !== 'done' ? i : null; };
 const at = { mode: 'home', wf: null, key: null, note: 0, walking: false, paused: false, ring: 1, hurt: null, pointer: null, lit: null, problem: '' };
 let past = [];
-const settled = isSettled, tested = isTested;
 /** Whether the person changed the steps, so the agent has to record them again. A new name alone changes nothing. */
 const reworded = w => { const e = X.edits[w.id]?.steps, was = B.workflows.find(x => x.id === w.id)?.steps; return !!e && !!was && JSON.stringify(e.filter(s => s.label.trim()).map(s => [s.id, s.label])) !== JSON.stringify(was.map(s => [s.id, s.label])); };
+/**
+ * Where a workflow is: to "check", "ready" to send, "waiting" in line, "working" now, "done", or left "out". Also the decision
+ * that counts and which problems to fix. The rules are in standing.mjs. This hands them what the person did here.
+ */
+const standOf = w => standing({ ...w, steps: w.all }, {
+  item: lineOf(w), earlier: B.decisions?.[w.id], mine: w.added ? { verdict: 'right', comment: '', testCurrent: false } : X.decisions[w.id], ok: X.ok[w.id], open: X.open[w.id],
+  redo: reworded(w), edited: !!X.edits[w.id], way: X.ways[w.id], pick: p => X.picks[`${w.id}/${p.stepId}/${p.problem}`],
+});
+const said = id => { const w = byId.get(id); return w && standOf(w).decision; };
+const stageOf = w => standOf(w).stage;
 /** Whether nothing more is needed from the person about a workflow. */
-const reviewed = w => settled(D[w.id]) || reworded(w);
-/** Where a workflow is: to "check", "ready" to send, "waiting" in line, "working" now, "done", or left "out". */
-const stageOf = w => sentOf(w)?.state ?? (D[w.id]?.verdict === 'not_real' ? 'out' : reviewed(w) ? lineOf(w) && !X.ok[w.id] && !X.edits[w.id] ? 'done' : 'ready' : 'check');
+const reviewed = w => stageOf(w) !== 'check';
 const inStage = (...names) => WF.filter(w => names.includes(stageOf(w)));
 const todo = from => { const i = WF.findIndex(w => w.id === from); return WF.slice(i + 1).concat(WF.slice(0, i + 1)).find(w => w.id !== from && stageOf(w) === 'check') ?? null; };
 const troubles = w => w.all.reduce((n, s) => n + s.friction.length, 0);

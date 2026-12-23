@@ -1,8 +1,8 @@
 import { readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
-import { closeLine, doneNow, dropOutdated, forget, heardFinished, loadLine, openLine, takeBack, takeNext } from './line.mjs';
+import { closeLine, dropOutdated, forget, heardFinished, lineNow, loadLine, openLine, takeBack, takeNext } from './line.mjs';
 import { loadMemory } from './memory.mjs';
-import { boardData, describeItem, send, serveBoard, withdraw } from './review.mjs';
+import { boardData, decisionsNow, describeItem, send, serveBoard, withdraw } from './review.mjs';
 import { hasState, readState, stateDir, writeState } from './state.mjs';
 import { testing } from './testing.mjs';
 
@@ -16,7 +16,7 @@ export function roundOf(dir) {
 }
 export function reviewData(dir) {
   const board = boardData(dir);
-  return { ...board, live: null, follow: true, round: roundOf(dir), line: loadLine(dir).items.map(i => i.state === 'done' ? doneNow(i, board.workflows.find(w => w.id === i.id)) : i), testing: testing(dir) };
+  return { ...board, live: null, follow: true, round: roundOf(dir), line: lineNow(dir, board.workflows), testing: testing(dir) };
 }
 
 /** The answers the board can give. Each comes back with a reason when it cannot be taken. */
@@ -26,7 +26,10 @@ export function reviewRoutes(dir) {
     for await (const chunk of req) { raw += chunk; if (raw.length > 5e6) return reply(413, 'Too much data'); }
     try {
       if (!loadLine(dir).open) throw new Error('This review is over.');
-      return act(raw ? JSON.parse(raw) : {}) ?? {};
+      const data = raw ? JSON.parse(raw) : {};
+      // A tab from an earlier audit must not change this one.
+      if (data.run !== loadMemory(dir).run) throw new Error('This audit is over. Reload the page to see the latest one.');
+      return act(data) ?? {};
     } catch (e) { return reply(409, e.message); }
   };
   return {
@@ -34,7 +37,6 @@ export function reviewRoutes(dir) {
     'POST /back': take(({ id }) => { const item = takeBack(dir, id), { marks, decision } = item; withdraw(dir, item); return { marks, decision }; }),
     'POST /finish': take(data => { if (data.workflows?.length) send(dir, data); dropOutdated(dir); closeLine(dir); }),
     'POST /save': take(({ run, state }) => {
-      if (run !== loadMemory(dir).run) throw new Error('This audit is over. Reload the page to see the latest one.');
       const savedAt = new Date().toISOString();
       writeState(dir, 'review-draft', { run, savedAt, state }); return { savedAt };
     }),
@@ -44,7 +46,7 @@ export function reviewRoutes(dir) {
 /** What the agent does next: a workflow from the line, or nothing because the person is finished. Null means keep waiting. */
 export function nextStep(dir) {
   if (heardFinished(dir)) {
-    const done = new Set(loadLine(dir).items.map(i => i.id)), decisions = hasState(dir, 'approval') ? readState(dir, 'approval').decisions : {};
+    const done = new Set([...loadLine(dir).items.map(i => i.id), ...hasState(dir, 'assignments') ? readState(dir, 'assignments').assignments.map(a => a.workflowId) : []]), decisions = decisionsNow(dir);
     const left = readState(dir, 'workflows').workflows.map(w => w.id).filter(id => !done.has(id) && decisions[id]?.verdict !== 'not_real');
     return { status: 'finished', notSent: left, todo: [hasState(dir, 'assignments') ? 'Run "uxmate report", then "uxmate finish", and tell the person what was fixed and found.' : 'Nothing was tested, so there is no report to write. Tell the person what changed.'] };
   }

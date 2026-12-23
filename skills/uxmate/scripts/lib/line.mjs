@@ -1,6 +1,7 @@
 import { existsSync, mkdirSync, renameSync, rmdirSync, rmSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { loadMemory } from './memory.mjs';
+import { asOfNow, isNew, listed, isAbout, pathOf, samePath } from './standing.mjs';
 import { hasState, listState, readState, stateDir, writeState } from './state.mjs';
 
 // The line: workflows the person sent from the board. The agent takes them one at a time, and each goes back to the
@@ -67,14 +68,8 @@ export const takeNext = dir => change(dir, line => {
   return { ...item, waiting: line.items.filter(i => i.state === 'waiting').length };
 });
 
-const labelsOf = w => w.steps.map(s => s.label);
-/** Whether a workflow still has the steps the person said yes to. Building the better way changes them, as agreed. */
-export const sameSteps = (item, w) => item.decision?.proposal === 'accept' || JSON.stringify(item.steps) === JSON.stringify(labelsOf(w));
-export { labelsOf };
-/** Whether a workflow has a problem the person did not already skip. */
-const isNew = (item, w) => w.steps.some(s => s.friction.some(f => !item.skipped.includes(f.problem)));
-/** Whether the person has to look at a finished workflow again. Work on another one may have changed it since. */
-export const comesBack = (item, w) => item.state === 'done' && (item.back || !w || JSON.stringify(item.steps) !== JSON.stringify(labelsOf(w)) || isNew(item, w));
+/** Whether the agent may test a workflow. Building the better way changes the steps, as agreed. */
+export const sameSteps = (item, w) => item.decision?.proposal === 'accept' || samePath(item, w);
 
 /** Moves what testers recorded on a workflow so far out of the way. Its checks stay listed, so without new results the report calls it untested. */
 export function setAside(dir, { id, sentAt }) {
@@ -96,19 +91,21 @@ export function forget(dir, id) {
   dropItem(dir, id);
 }
 
-/** Whether a workflow still has the steps that were tested. */
-const asTested = (item, w) => JSON.stringify(item.steps) === JSON.stringify(labelsOf(w));
+/** Decisions made in chat take the place of what came of an earlier round. */
+export function settleLine(dir, decisions) {
+  for (const { id } of loadLine(dir).items) if (decisions[id]?.verdict === 'not_real') forget(dir, id); else if (decisions[id]) dropItem(dir, id);
+}
 /** Work on one workflow can change the steps of another. What testing found there is about steps that are gone, so it no longer counts. */
 export function dropOutdated(dir) {
   const { workflows } = readState(dir, 'workflows'), old = [];
   for (const item of loadLine(dir).items.filter(i => i.state === 'done' && i.assigned)) {
     const w = workflows.find(w => w.id === item.id);
-    if (!w) forget(dir, item.id); else if (!asTested(item, w)) { setAside(dir, item); old.push(item.id); }
+    if (!w) forget(dir, item.id); else if (!samePath(item, w)) { setAside(dir, item); old.push(item.id); }
   }
   if (old.length) change(dir, line => { for (const i of line.items) if (old.includes(i.id)) Object.assign(i, { assigned: false, back: true }); });
 }
-/** A finished workflow as the person has to see it: whether they look at it again, and whether it is tested as it is now. */
-export const doneNow = (item, w) => ({ ...item, back: !!comesBack(item, w), assigned: !!item.assigned && !!w && asTested(item, w) });
+/** Each workflow in the line, as it is now. One that is no longer in the audit is left out. */
+export const lineNow = (dir, workflows) => loadLine(dir).items.flatMap(i => { const w = workflows.find(w => w.id === i.id); return w ? [asOfNow(i, w)] : []; });
 
 /** Gives a workflow back to the person, with what became of each fix they asked for. */
 export function finishItem(dir, id, note = '') {
@@ -116,9 +113,7 @@ export function finishItem(dir, id, note = '') {
   if (!item) throw new Error(`"${id}" is not the workflow being worked on. Run "uxmate review" to take the next one.`);
   const w = readState(dir, 'workflows').workflows.find(w => w.id === id);
   if (!w) throw new Error(`No workflow "${id}"`);
-  const has = (s, problem) => s.friction.some(f => f.problem === problem);
-  // The same words can describe a problem on two steps. Only a step that is gone passes its problem on to the others.
-  const still = f => { const s = w.steps.find(s => s.id === f.stepId); return s ? has(s, f.problem) : w.steps.some(s => has(s, f.problem)); };
+  const still = f => listed(w).some(p => isAbout(f, p, w));
   const left = [...new Set(item.fixes.filter(still).map(f => f.problem))], fixed = [...new Set(item.fixes.filter(f => !still(f)).map(f => f.problem))].filter(p => !left.includes(p));
   if (left.length && !note.trim()) throw new Error(`Still listed as a problem: ${left.join('; ')}. If it is fixed, walk the workflow again and remove it from workflows.json. If not, say why with --note "...".`);
   const testable = item.test && sameSteps(item, w);
@@ -133,7 +128,7 @@ export function finishItem(dir, id, note = '') {
   // The person looks again at anything new: a better way they asked for, steps they changed, or a problem they did not already skip.
   const back = !testable || item.decision?.proposal === 'retry' || left.length > 0 || isNew(item, w);
   dropOutdated(dir);
-  return change(dir, line => { const mine = line.items.find(i => i.id === id); Object.assign(mine, { state: 'done', assigned: testable, ...(testable ? { steps: labelsOf(w) } : {}), fixed, left, back, ...(note.trim() ? { note: note.trim() } : {}) }); return mine; });
+  return change(dir, line => { const mine = line.items.find(i => i.id === id); Object.assign(mine, { state: 'done', assigned: testable, ...(testable ? { steps: pathOf(w) } : {}), fixed, left, back, ...(note.trim() ? { note: note.trim() } : {}) }); return mine; });
 }
 
 /** Notes that the checks of a workflow were handed out. */

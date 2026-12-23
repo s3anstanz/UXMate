@@ -1,7 +1,8 @@
 import { writeResults } from './results.mjs';
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { boardCopy, isTested } from './review.mjs';
+import { boardCopy } from './review.mjs';
+import { isTested } from './standing.mjs';
 import { improvementStatus, loadMemory } from './memory.mjs';
 import { hasState, listState, readState, stateDir, workflowHash } from './state.mjs';
 
@@ -87,7 +88,10 @@ export function report(dir, { issueIds } = {}) {
   const md = ['# UXMate report', '', `${bugs.length} ${memory.run > 1 ? 'new' : 'confirmed'} bugs, ${known.length ? `${known.length} still there, ` : ''}${fixed.length ? `${fixed.length} fixed, ` : ''}${ux.length} UX findings, ${unconfirmed.length} unconfirmed, ${untested.length} checks not completed.`, ''];
   if (scope) md[2] = `${scope} ${md[2]}`;
   const assumed = hasState(dir, 'config') ? readState(dir, 'config').setup?.assumed ?? [] : [];
+  // The person can finish after sending only some of the workflows.
+  const decided = hasState(dir, 'approval') ? readState(dir, 'approval').decisions : {}, unsent = started && !target && !firstRound ? workflows.filter(w => !assignments.some(a => a.workflowId === w.id) && decided[w.id]?.verdict !== 'not_real') : [];
   const lists = [
+    ['Workflows nobody approved for testing', unsent.map(w => w.title)],
     ['Assumed without asking', assumed],
     ['Improvements you accepted', improvements.flatMap(i => [`${i.title}: ${STATUS[i.status]}`, ...(i.checked ?? []).map(c => `${c.passed ? 'Yes' : 'No'}: ${c.text}. ${c.evidence}`)])],
     ['Fixed since the last run', fixed.map(i => `${i.title}: ${recheck(i).notes}`)], ['Seen but ignored', ignored.map(i => `${i.title}: ${i.reason}`)],

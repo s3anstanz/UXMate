@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { boardData, send, submit, workflowHash, buildMap, fixRequest, writeReviewMarkdown } from '../skills/uxmate/scripts/lib/review.mjs';
 import { loadMemory } from '../skills/uxmate/scripts/lib/memory.mjs';
 import { loadLine, openLine } from '../skills/uxmate/scripts/lib/line.mjs';
+import { pathOf } from '../skills/uxmate/scripts/lib/standing.mjs';
 import { nextStep, startReview } from '../skills/uxmate/scripts/lib/reviewing.mjs';
 import { launchBrowser } from '../skills/uxmate/scripts/lib/drivers/web.mjs';
 import { readState, writeState } from '../skills/uxmate/scripts/lib/state.mjs';
@@ -734,7 +735,7 @@ test('a better way in the text list opens on its own workflow', async t => {
 
 test('a workflow that comes back keeps what was skipped, and says what is left', async t => {
   const small = { problem: 'Gray text', why: 'Hard to read', severity: 'low' };
-  const line = { run: 1, open: true, items: [{ id: 'a', sentAt: new Date().toISOString(), state: 'done', test: true, steps: ['Step one'], notes: '', fixes: [{ stepId: 'one', problem: 'Extra screen' }], skipped: ['Gray text'], fixed: ['Wrong total'], left: ['Extra screen'], back: true, note: 'It comes from another service.' }] };
+  const line = { run: 1, open: true, items: [{ id: 'a', sentAt: new Date().toISOString(), state: 'done', test: true, assigned: true, steps: ['Step one'], notes: '', fixes: [{ stepId: 'one', problem: 'Extra screen' }], skipped: ['Gray text'], fixed: ['Wrong total'], left: ['Extra screen'], back: true, note: 'It comes from another service.' }] };
   const { page, dir } = await board(t, [flow('a', { steps: [step('one', [], { ...shot('one'), friction: [...friction, small] })] }), flow('b')], { setup: dir => writeState(dir, 'line', line) }), list = listOf(page);
   const picked = async problem => list.getByRole('group', { name: `What to do about: ${problem}` }).locator('[aria-pressed=true]').innerText();
   await page.locator('#labels .place').getByText('Back from your agent, 2 problems left').waitFor();
@@ -774,7 +775,7 @@ test('taking a workflow back brings back every choice and note, ready to send ag
 
 /** Changes something another way than on this page, and waits until the page has it. */
 const elsewhere = async (page, dir, act) => { act(); const w = readState(dir, 'workflows'); w.workflows.find(w => w.id === 'c').title = 'Flow changed'; writeState(dir, 'workflows', w); await page.locator('#labels').getByText('Flow changed').waitFor({ state: 'attached' }); };
-const finished = { run: 1, open: true, items: [{ id: 'a', sentAt: new Date().toISOString(), state: 'done', test: true, assigned: true, steps: flow('a').steps.map(s => s.label), notes: '', fixes: [], skipped: [], fixed: [], left: [], back: false, decision: right }] };
+const finished = { run: 1, open: true, items: [{ id: 'a', sentAt: new Date().toISOString(), state: 'done', test: true, assigned: true, steps: pathOf(flow('a')), notes: '', fixes: [], skipped: [], fixed: [], left: [], back: false, decision: right }] };
 
 test('leaving out a finished workflow, and putting back one left out before, both last when the agent changes something', async t => {
   const out = { verdict: 'not_real', comment: '', testCurrent: false, accurate: false };
@@ -804,4 +805,38 @@ test('a new name on a finished workflow is kept until it is sent', async t => {
   const { page } = await board(t, [flow('a'), flow('b')], { setup: dir => writeState(dir, 'line', finished) });
   await visit(page, /Flow a/); await page.keyboard.press('e'); await page.getByRole('textbox', { name: 'Workflow name' }).fill('Better name'); await pressButton(page.getByRole('dialog'), 'Done');
   await page.locator('#dock').getByRole('heading', { name: 'Saved, not sent yet' }).waitFor();
+});
+
+test('undo takes back an edit first, and only then the answer before it', async t => {
+  const { page } = await board(t, [flow('a'), flow('b')]), dock = page.locator('#dock'), dialog = page.getByRole('dialog'), undo = () => page.locator('#top').getByRole('button', { name: /^Undo/ }).click();
+  await visit(page, /Flow a/); await saveForLater(page); await visit(page, /Flow a/);
+  await page.keyboard.press('e'); await dialog.getByRole('textbox', { name: 'Step 1' }).fill('Open the list'); await pressButton(dialog, 'Done');
+  await dock.getByRole('heading', { name: 'You changed the steps' }).waitFor(); await undo();
+  await dock.getByRole('heading', { name: 'Saved, not sent yet' }).waitFor(); await undo();
+  await dock.getByRole('heading', { name: /^Is this how people/ }).waitFor();
+});
+
+test('the sending page follows the text list, and Enter after removing a fix sends nothing', async t => {
+  const small = { problem: 'Gray text', why: 'Hard to read', severity: 'low' };
+  const { page, dir } = await board(t, [flow('a', { steps: [step('one', [], { ...shot('one'), friction: [...friction, small] })] }), flow('b')]), send = page.locator('#page');
+  await visit(page, /Flow a/); await saveForLater(page); await pressButton(page, 'All workflows'); await pressButton(page.locator('#dock'), 'Send it');
+  const remove = p => send.getByRole('button', { name: `Remove ${p}` });
+  await remove('Extra screen').focus(); await page.keyboard.press('Enter'); await remove('Extra screen').waitFor({ state: 'detached' });
+  assert.equal(await page.evaluate(() => document.activeElement.getAttribute('aria-label')), 'Remove Gray text');
+  await page.keyboard.press('Enter'); await remove('Gray text').waitFor({ state: 'detached' }); assert.equal(loadLine(dir).items.length, 0);
+  await page.keyboard.press('l'); await page.getByRole('dialog').getByRole('group', { name: 'What to do about: Gray text' }).getByRole('button', { name: 'Fix it' }).click(); await page.keyboard.press('Escape');
+  await remove('Gray text').waitFor();
+});
+
+test('answers saved later in another browser win over older ones in this one', async t => {
+  const { page, dir } = await board(t, [flow('a'), flow('b')]);
+  await visit(page, /Flow a/); await saveForLater(page);
+  await page.waitForFunction(() => true); while (!readState(dir, 'workflows') || !existsSync(join(dir, '.uxmate', 'review-draft.json'))) await page.waitForTimeout(50);
+  const draft = readState(dir, 'review-draft'); draft.state.comments = { b: 'From the other browser' }; draft.savedAt = new Date(Date.now() + 1000).toISOString(); writeState(dir, 'review-draft', draft);
+  await page.reload(); await visit(page, /Flow b/); await listOf(page).getByText('From the other browser').waitFor();
+});
+
+test('an outcome the walk did not see is in the list beside the screens', async t => {
+  const { page } = await board(t, [flow('a', { steps: [step('one', [], { ...shot('one'), expect: { role: 'heading', name: 'Saved' }, checked: [{ passed: false, saw: 'Nothing with that name' }] })] }), flow('b')]);
+  await visit(page, /Flow a/); await listOf(page).getByText(/^Check failed:.*Saved/).waitFor();
 });

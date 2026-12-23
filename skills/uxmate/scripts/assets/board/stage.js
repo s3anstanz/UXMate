@@ -473,7 +473,7 @@ function tick(t) {
   const open = scene(), close = focus();
   for (const is of islands) {
     const here = is === open;
-    near(is, 'on', here ? 1 : 0); near(is, 'ghost', D[is.id]?.verdict === 'not_real' ? 1 : 0); near(is, 'near', here && close ? 1 : 0);
+    near(is, 'on', here ? 1 : 0); near(is, 'ghost', is.w && stageOf(is.w) === 'out' ? 1 : 0); near(is, 'near', here && close ? 1 : 0);
     if (t >= is.until - 140 || calm()) near(is, 'show', here ? 1 : 0);
     if (is.lit > 0) { is.lit = calm() ? 0 : Math.max(0, is.lit - dt / 3000); dirty = true; }
     if (is.slide) { const { from, t0, ms } = is.slide, u = clamp((t - t0) / ms, 0, 1), e = smooth(u); is.seen = Object.fromEntries(['x', 'y', 'w', 'h'].map(k => [k, lerp(from[k], is.tray[k], e)])); if (u >= 1) is.slide = null; dirty = true; }

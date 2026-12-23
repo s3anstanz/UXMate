@@ -7,7 +7,7 @@ import { assignSent } from '../skills/uxmate/scripts/lib/assign.mjs';
 import { closeLine, finishItem, joinLine, loadLine, openLine, takeBack, takeNext } from '../skills/uxmate/scripts/lib/line.mjs';
 import { loadMemory } from '../skills/uxmate/scripts/lib/memory.mjs';
 import { report } from '../skills/uxmate/scripts/lib/report.mjs';
-import { send, withdraw } from '../skills/uxmate/scripts/lib/review.mjs';
+import { decisionsNow, send, submit, withdraw } from '../skills/uxmate/scripts/lib/review.mjs';
 import { nextStep, reviewData, reviewRoutes } from '../skills/uxmate/scripts/lib/reviewing.mjs';
 import { readState, workflowHash, writeState } from '../skills/uxmate/scripts/lib/state.mjs';
 import { flow, step, proposal, projectWith } from './helpers.mjs';
@@ -185,6 +185,43 @@ test('results do not count for a workflow whose steps changed while the agent wo
   change(dir, 'a', w => { w.steps[0].label = 'Something else'; });
   const seen = reviewData(dir).line[0]; assert.deepEqual([seen.back, seen.assigned], [true, false], 'the board says so at once');
   finishItem(dir, 'b'); assert.equal(report(dir).untested.length, 5);
-  change(dir, 'b', w => { w.steps[0].label = 'Something else'; }); await reviewRoutes(dir)['POST /finish']([], assert.fail);
+  change(dir, 'b', w => { w.steps[0].label = 'Something else'; }); await reviewRoutes(dir)['POST /finish']([JSON.stringify({ run: 1 })], assert.fail);
   assert.equal(report(dir).untested.length, 10);
+});
+
+test('the report names the workflows nobody approved for testing, and leaves out the ones people do not do', () => {
+  const dir = projectWith(['a', 'b', 'c'].map(id => flow(id)));
+  sendOne(dir, 'c', { verdict: 'not_real', comment: '', testCurrent: false }); sendOne(dir, 'a'); nextStep(dir); pass(dir, assignSent(dir, 'a')); finishItem(dir, 'a'); report(dir);
+  assert.match(readFileSync(join(dir, '.uxmate', 'report.md'), 'utf8'), /## Workflows nobody approved for testing\n\n- Flow b\n\n/);
+});
+
+test('approving in chat keeps the fixes that were sent', () => {
+  const dir = projectWith([troubled('a'), flow('b')]), file = join(dir, '.uxmate', 'fixes.md');
+  sendOne(dir, 'a', { ...right, verdict: 'bad_ux', proposal: 'keep_current', testCurrent: true }, fix(extra)); nextStep(dir); assert.ok(existsSync(file));
+  for (const args of [['decide', 'b', 'right'], ['approve']]) spawnSync(process.execPath, [CLI, ...args, '--dir', dir]);
+  assert.ok(existsSync(file)); assert.equal(loadLine(dir).items[0].fixes.length, 1);
+});
+
+test('a step that does something else needs a new look, and a renamed button does not', () => {
+  const at = url => flow('a', { steps: [step('one', [], { action: { type: 'goto', url } })] }), dir = projectWith([at('/a'), flow('b', { steps: [step('one', [], { action: { type: 'click', role: 'button', name: 'Save' } })] })]);
+  sendOne(dir, 'a'); nextStep(dir); change(dir, 'a', w => { w.steps[0].action.url = '/admin'; });
+  assert.throws(() => assignSent(dir, 'a'), /not the ones the person said yes to/); finishItem(dir, 'a');
+  sendOne(dir, 'b'); nextStep(dir); change(dir, 'b', w => { w.steps[0].action.name = 'Save task'; }); pass(dir, assignSent(dir, 'b'));
+  assert.equal(finishItem(dir, 'b').back, false);
+});
+
+test('a tab from an earlier audit cannot finish, take back or save anything in this one', async () => {
+  const dir = projectWith([flow('a')]); sendOne(dir, 'a'); const routes = reviewRoutes(dir);
+  for (const [name, more] of [['send', {}], ['back', { id: 'a' }], ['finish', { workflows: [] }], ['save', { state: {} }]]) {
+    let said; await routes[`POST /${name}`]([JSON.stringify({ run: 7, ...more })], (status, text) => { said = [status, text]; });
+    assert.equal(said[0], 409); assert.match(said[1], /audit is over/);
+  }
+  assert.ok(loadLine(dir).open); assert.equal(loadLine(dir).items.length, 1);
+});
+
+test('an answer in chat to a workflow that came back counts, and one the agent has is refused', () => {
+  const dir = projectWith([flow('a'), flow('b')]), kept = () => decisionsNow(dir);
+  sendOne(dir, 'a'); nextStep(dir); change(dir, 'a', w => { w.steps[0].label = 'Something else'; }); finishItem(dir, 'a'); assert.equal(kept().a, undefined);
+  submit(dir, { action: 'feedback', decisions: { a: right } }); assert.deepEqual(submit(dir, { action: 'approve', kept: kept() }).unchecked, ['b']);
+  sendOne(dir, 'b'); assert.throws(() => submit(dir, { action: 'feedback', decisions: { b: right } }), /was sent from the board/);
 });

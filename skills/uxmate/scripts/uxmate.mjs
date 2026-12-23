@@ -10,10 +10,10 @@ import { launchBrowser, phonesFor } from './lib/drivers/web.mjs';
 import { evidenceProblems } from './lib/evidence.mjs';
 import { completeFinish, finish } from './lib/finish.mjs';
 import { askOnPage, awaitSignIn, beginAudit, noBrowser, openBrowser, serveLive, serving, showSignIn, startLive, wasSeen } from './lib/live.mjs';
-import { carriedDecisions, describeMemory, ignoreIssue, loadMemory } from './lib/memory.mjs';
+import { describeMemory, ignoreIssue, loadMemory } from './lib/memory.mjs';
 import { nameProblems } from './lib/names.mjs';
 import { report } from './lib/report.mjs';
-import { agreements, boardData, submit, walkedUrls, writeReviewMarkdown } from './lib/review.mjs';
+import { agreements, boardData, decisionsNow, submit, walkedUrls, writeReviewMarkdown } from './lib/review.mjs';
 import { finishItem, loadLine, openLine } from './lib/line.mjs';
 import { nextStep, startReview } from './lib/reviewing.mjs';
 import { isSignInAddress } from './lib/safety.mjs';
@@ -277,11 +277,11 @@ const commands = {
   decide() {
     const id = need(args[0], 'workflow id'), verdict = need(args[1], 'verdict');
     if (!readState(dir, 'workflows').workflows.some(w => w.id === id)) throw new Error(`No workflow "${id}"`);
-    submit(dir, { action: 'feedback', decisions: { ...carriedDecisions(dir), [id]: { verdict, comment: opt.comment ?? '', testCurrent: Boolean(opt['test-current']), ...(opt.proposal ? { proposal: opt.proposal } : {}) } } });
+    submit(dir, { action: 'feedback', kept: decisionsNow(dir), decisions: { [id]: { verdict, comment: opt.comment ?? '', testCurrent: Boolean(opt['test-current']), ...(opt.proposal ? { proposal: opt.proposal } : {}) } } });
     say(`Recorded ${verdict} for ${id}`);
   },
   approve() {
-    const { unchecked } = submit(dir, { action: 'approve', decisions: carriedDecisions(dir) });
+    const { unchecked } = submit(dir, { action: 'approve', kept: decisionsNow(dir) });
     say(`Approved. ${unchecked.length ? `Left out, because the person has not checked them: ${unchecked.join(', ')}. ` : ''}Run "uxmate assign" next.`);
   },
   async auto() {
