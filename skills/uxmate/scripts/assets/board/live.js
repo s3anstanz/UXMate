@@ -41,11 +41,12 @@ async function turnToReport() {
 const testsOn = id => !B.live || B.live.stage === 5 ? B.testing?.[id] : null;
 const OUTCOME = { passed: 'Passed', issues: 'Found problems', blocked: 'Could not finish' };
 const PROOF = { confirmed: 'Confirmed bug', checking: 'Possible bug, waiting for a second tester', unconfirmed: 'Not confirmed', ux: 'UX finding' };
-const checksLine = ({ checks }) => h('span', { class: 'meta checks' }, h('span', { class: 'dots', 'aria-hidden': 'true' }, checks.map(c => h('i', { class: c.outcome }))), `${checks.filter(c => c.outcome).length} of ${plural(checks.length, 'check')} done`);
-function foundLine({ found }) {
+/** How far testing is on one workflow, and what it found. */
+function testLine({ checks, found }) {
   const n = state => found.filter(f => f.state === state).length, bugs = n('confirmed'), maybe = n('checking'), ux = n('ux');
   const words = [bugs && plural(bugs, 'bug'), maybe && plural(maybe, 'possible bug'), ux && plural(ux, 'UX finding')].filter(Boolean).join(', ');
-  return words ? h('span', { class: `found${bugs ? ' sure' : ''}` }, words) : null;
+  const over = checks.filter(c => c.outcome), stopped = over.filter(c => c.outcome === 'blocked').length;
+  return [over.length < checks.length && `${over.length} of ${plural(checks.length, 'check')} done`, words, stopped && `${stopped} could not finish`].filter(Boolean).join(', ') || (over.every(c => c.outcome === 'passed') ? 'All checks passed' : 'Nothing confirmed');
 }
 /** Everything testing has shown so far, for one workflow or for all of them. */
 function openFound(only) {
@@ -190,23 +191,25 @@ const wantsSignIn = () => lost <= 15 && !B.live.report && (['needed', 'open'].in
 /** For an app that opens on a public page, or after changing your mind. */
 const canSignIn = () => !wantsSignIn() && !stuck() && !B.live.report && B.live.stage < 4 && ['none', 'skipped', 'done'].includes(B.live.signIn?.state);
 
-/** The middle of the panel while the audit runs: what is happening now, and how far along it is. */
-function liveNow() {
-  const { stage, stages, doing, researchers, quiet, report } = B.live, s = stuck();
-  return h('div', { class: `doing${s && !wantsSignIn() ? ' stuck' : ''}` },
-    report ? h('button', { class: 'btn go big', onclick: () => { location.href = `${link('report')}#findings`; } }, 'Open the report')
-      : h('p', {}, h('i', { class: 'beat', 'aria-hidden': 'true' }), h('span', {}, lost > 15 ? 'The live page has stopped' : wantsSignIn() ? 'Waiting for you to sign in' : s ? `Nothing new for ${minutes(quiet)}` : doing)),
-    researchers && !s && !wantsSignIn() ? h('div', { class: 'marks' }, researchers.map(r => h('span', { class: r.done ? 'ok' : null }, h('u', { 'aria-hidden': 'true' }, '✓'), r.name, h('span', { class: 'sr' }, r.done ? ' done' : ' working')))) : null,
-    h('ol', { class: 'path', 'aria-label': 'Stages' }, stages.map((name, i) => h('li', { class: i < stage ? 'over' : i === stage ? 'here' : null, 'aria-current': i === stage ? 'step' : null }, name))));
-}
 const canSee = () => at.wf ? !!testsOn(at.wf) : B.live.stage === 5 && !!B.testing && WF.some(w => testsOn(w.id));
-const liveWhen = () => h('div', { class: 'side' }, h('p', { class: stuck() ? 'warn' : null }, lost > 15 ? 'The audit carries on. Ask your agent to run “uxmate live” to bring this page back.' : stuck() ? 'The agent may have stopped, so check on it. Everything so far is saved.' : B.live.report ? 'Everything is saved.' : B.live.quiet > QUIET ? `Last update ${minutes(B.live.quiet)} ago` : B.live.signIn?.state === 'done' ? 'You are signed in' : 'Updated just now'),
-  canSignIn() || canFollow() || canSee() ? h('div', {}, canSee() ? h('button', { class: 'btn', onclick: () => openFound(at.wf) }, 'Results') : null, canFollow() ? h('button', { class: 'btn', title: 'Keep the newest screens in view', onclick: followAgain }, 'Follow') : null, canSignIn() ? h('button', { class: 'btn', onclick: () => { askedIn = true; showLive(); } }, B.live.signIn.state === 'done' ? 'Switch account' : 'Sign in') : null) : null);
+/** The bar while the audit runs: what the agent is doing, and whether the person has to do anything. */
+function liveBar() {
+  const { stage, stages, doing, researchers, quiet, report, note, signIn, over } = B.live, gone = lost > 15, s = stuck(), asks = wantsSignIn();
+  if (report) return turn(true, 'The audit is finished', 'The report has this board and everything that was found.', h('button', { class: 'btn go', 'data-k': 'go', onclick: () => { location.href = `${link('report')}#findings`; } }, 'Open the report'));
+  const title = gone ? 'The live page has stopped' : asks ? 'Waiting for you to sign in' : s ? `Nothing new for ${minutes(quiet)}` : doing;
+  const ready = researchers?.filter(r => r.done).length, sub = gone ? 'The audit carries on. Ask your agent to run “uxmate live” to bring this page back.' : asks ? 'The audit goes on once you are in.' : s ? 'The agent may have stopped, so check on it. Everything so far is saved.'
+    : [note ?? WHILE[stage], ready && `${ready} of ${researchers.length} ${ready === 1 ? 'is' : 'are'} done.`, quiet > QUIET && `Last update ${minutes(quiet)} ago.`].filter(Boolean).join(' ');
+  const bar = turn(gone || asks || s || over, title, sub, h('ol', { class: 'path', 'aria-label': 'Stages' }, stages.map((name, i) => h('li', { class: i < stage ? 'over' : i === stage ? 'here' : null, 'aria-current': i === stage ? 'step' : null, 'aria-label': name, title: name }))),
+    canSee() ? h('button', { class: 'btn', 'data-k': 'found', onclick: () => openFound(at.wf) }, 'Results') : null, canFollow() ? h('button', { class: 'btn', 'data-k': 'follow', title: 'Keep the newest screens in view', onclick: followAgain }, 'Follow') : null,
+    canSignIn() ? h('button', { class: 'btn quiet', 'data-k': 'signin', onclick: () => { askedIn = true; showLive(); } }, signIn.state === 'done' ? 'Switch account' : 'Sign in') : null);
+  if (!gone && !asks && !s && !over) { bar[0].classList.add('busy'); bar[0].prepend(h('i', { class: 'beat', 'aria-hidden': 'true' })); }
+  return bar;
+}
 /** Draws the panel again only when its words change, so it never takes the focus away. */
 function showLive() {
   signInCard();
   if (!B.live) return;
-  const sig = liveNow().textContent + liveWhen().textContent + B.live.note + JSON.stringify([B.live.researchers, B.live.stage]);
+  const sig = liveBar().map(k => k.textContent).join() + B.live.stage;
   if (sig === liveSig) return; const said = liveSig && B.live.doing; liveSig = sig;
   renderDock(); if (said) say(said); wake();
 }

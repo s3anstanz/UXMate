@@ -5,7 +5,7 @@ const cam = { x: 0, y: 0, s: .1 };
 const stage = $('#stage'), layer = $('#labels'), gauge = $('#gauge'), cv = $('#canvas'), ctx = cv.getContext('2d');
 let W = 0, H = 0, TOP = 70, DOCK = 150, dpr = 1;
 let islands = [], cards = new Map(), labels = [], C = {}, CELL = { w: 1024, h: 700 };
-let home = { s: .1, k: 100, box: { x: 0, y: 0, w: 4000, h: 2600 } };
+let home = { s: .1, box: { x: 0, y: 0, w: 4000, h: 2600 }, titles: new Map() };
 
 const island = id => islands.find(i => i.id === id);
 const now = () => at.wf ? island(at.wf) : null;
@@ -92,16 +92,45 @@ function build() {
 }
 
 // --- where things go ------------------------------------------------------------------
+/** The workflows in the order a person needs them. The first group has large pictures, and the rest are small rows. */
+const BUNCH = [['To check', 'check'], ['Ready to send', 'ready'], ['With your agent', 'working', 'waiting'], ['Finished', 'done', 'out']];
+function bunches() {
+  const flows = islands.filter(i => i.w);
+  if (B.live || B.over) return flows.length ? [{ title: '', list: flows }] : [];
+  return BUNCH.map(([title, ...stages]) => ({ title: COPY && title === 'Ready to send' ? 'Checked' : title, list: stages.flatMap(s => flows.filter(is => stageOf(is.w) === s)) })).filter(b => b.list.length).map((b, i) => ({ ...b, small: i > 0 }));
+}
+/** The one picture that stands for a workflow: the step being recorded now, or the worst problem, or else where it ends. */
+function coverOf(is) {
+  const main = mainCards(is), shot = main.filter(c => c.step.screenshot), bad = Math.max(0, ...shot.map(c => RANK4[c.worst] ?? 0));
+  return (bad && !recordingNow() ? shot.findLast(c => RANK4[c.worst] === bad) : shot.at(-1)) ?? main[0];
+}
+const RANK4 = { low: 1, medium: 2, high: 3, critical: 4 }, recordingNow = () => !!B.live && B.live.stage < 4;
+/** How a cover sits in its tile: a page fills the width, and a phone stands in the middle with room around it. */
+function coverSize(w) {
+  if (!handheld()) return { w, h: Math.min(w / (CELL.w / CELL.h), w * .62) };
+  const h = clamp(room().h * .34, 120, 210), k = Math.min(h * CELL.w / CELL.h, w - 24); return { w: k, h: k / (CELL.w / CELL.h), pad: 12 };
+}
 function layHome() {
-  const flows = islands.filter(i => i.w), slim = narrow(); if (!flows.length) return;
-  flows.forEach(is => is.fill());
-  const p = Layout.shelf(flows.map(is => ({ n: is.main, head: w => tall(is.head, w) })), room(), { aspect: CELL.w / CELL.h, gap: slim ? 12 : 16, pad: slim ? 14 : 18, between: (slim ? 8 : 10) + (handheld() ? 8 : 0), most: slim ? 170 : 220, least: 34, cozy: slim ? 62 : 72, narrowest: slim ? 130 : 180 });
+  const all = bunches(), slim = narrow(); if (!all.length) return;
+  islands.forEach(is => is.fill?.());
+  const gap = slim ? 12 : 18, p = Layout.wall(all.map(b => ({ small: b.small, head: b.title ? w => tall(titleOf(b), w) + 10 : null, items: b.list.map(is => w => tall(is.head, w)) })), room(),
+    { gap, apart: slim ? 22 : 30, most: slim ? 340 : 330, least: slim ? 130 : 170, cozy: slim ? 150 : 210, thumb: handheld() ? 44 : 64, low: 44, pic: w => { const c = coverSize(w); return c.h + (c.pad ?? 0) * 2; } });
   const s = p.k / CELL.w;
-  home = { s, k: p.k, fits: p.fits, box: { x: 0, y: 0, w: p.w / s, h: p.h / s } };
-  flows.forEach((is, i) => {
-    const t = p.trays[i]; is.tray = { x: t.x / s, y: t.y / s, w: t.w / s, h: t.h / s, px: t };
-    mainCards(is).forEach((c, j) => { c.hx = t.frames[j].x / s + (CELL.w - c.w) / 2; c.hy = t.frames[j].y / s + CELL.h - c.h; });
-  });
+  home = { s, fits: p.fits, box: { x: 0, y: 0, w: p.w / s, h: p.h / s }, titles: new Map(all.map((b, i) => [b.title, { x: 0, y: p.groups[i].y / s, w: p.w }])) };
+  all.forEach((b, gi) => b.list.forEach((is, i) => {
+    const t = p.groups[gi].tiles[i]; is.tray = { x: t.x / s, y: t.y / s, w: t.w / s, h: t.h / s, px: t }; is.small = b.small;
+    is.pic.style.cssText = `width:${t.pic.w}px;height:${t.pic.h}px`; is.place.classList.toggle('small', !!b.small);
+    // Closed, every screen waits behind the picture, and comes out from there.
+    const c0 = { x: (t.x + t.pic.w / 2) / s, y: (t.y + t.pic.h / 2) / s }; for (const c of mainCards(is)) { c.hx = c0.x - c.w / 2; c.hy = c0.y - c.h / 2; }
+  }));
+  // The Tab key and a screen reader follow the same order as the eye.
+  const order = all.flatMap(b => [...(b.title ? [titles.get(b.title)] : []), ...b.list.map(is => is.place)]), had = document.activeElement;
+  if (order.some((el, i) => i && !(order[i - 1].compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING))) { layer.prepend(...order); if (order.includes(had)) had.focus({ preventScroll: true }); }
+}
+const titles = new Map();
+/** The words above a group on the first page, with how many there are. */
+function titleOf({ title, list }) {
+  const el = titles.get(title), n = String(list.length); if (el.lastChild.textContent !== n) { el.lastChild.textContent = n; forget(el); } return el;
 }
 function arrange(is) {
   if (is.web) return arrangeMap(is);
@@ -221,6 +250,11 @@ const traced = c => !at.lit || !c.node || (B.paths[at.lit] ?? []).includes(c.nod
 function makeLabels() {
   labels = []; layer.replaceChildren(); gauge.replaceChildren(); wake();
   const add = (el, spot) => { layer.append(el); labels.push({ el, spot, on: null }); return el; };
+  titles.clear();
+  for (const [title] of [...BUNCH, ['Checked']]) {
+    const el = h('div', { class: 'rule bunch' }, h('h2', {}, title), h('small', {}, '')); titles.set(title, el);
+    add(el, () => { const t = home.titles.get(title), o = trayLight(); return !t || o < .02 ? null : { x: sx(t.x), y: sy(t.y), k: cam.s / home.s, w: t.w, o }; });
+  }
   for (const is of islands) {
     if (is.w) addTray(is, add);
     for (const g of is.groups) addHead(is, g, add);
@@ -229,13 +263,16 @@ function makeLabels() {
 }
 function addTray(is, add) {
   const w = is.w; is.head = h('div', { class: 'head' });
-  const el = h('button', { class: 'place', onclick: () => visit(is.id) }, is.head);
+  is.pic = h('span', { class: 'pic', 'aria-hidden': 'true' }); const el = is.place = h('button', { class: 'place', onclick: () => visit(is.id) }, is.pic, is.head);
   is.fill = () => {
-    const i = improvement(is.id), n = troubles(w), stage = B.live ? 'check' : stageOf(w), out = stage === 'out', done = stage === 'ready' || stage === 'done', fixes = X.ok[is.id] ? chosen(w).length : 0;
+    const i = improvement(is.id), n = troubles(w), stage = B.live ? 'check' : stageOf(w), out = stage === 'out', done = stage === 'ready' || stage === 'done', fixes = stage === 'ready' && !B.over ? chosen(w).length : 0;
     const said = stage === 'working' ? doingNow(w) : stage === 'waiting' ? 'In line' : out ? 'Left out' : stage === 'done' ? 'Done' : w.added ? `Added by you, ready to ${COPY ? 'copy' : 'send'}` : reworded(w) ? `You changed the steps, ready to ${COPY ? 'copy' : 'send'}` : done ? B.settledBefore?.includes(is.id) && !X.ok[is.id] ? 'Checked last time' : `${B.over ? 'Checked' : COPY ? 'Ready to copy' : 'Ready to send'}${fixes ? `, ${plural(fixes, 'fix', 'fixes')}` : ''}` : lineOf(w)?.back ? n ? `Back from your agent, ${plural(n, 'problem')} left` : restepped(w) ? 'Back from your agent with new steps' : 'Back from your agent' : n ? plural(n, 'problem') : 'No problems found';
-    const tests = B.live ? testsOn(w.id) : null, sig = `${said}${done}`; if (is.sig === sig) return; is.sig = sig;
-    is.head.replaceChildren(h('b', {}, w.title), ...(tests ? [checksLine(tests), foundLine(tests)].filter(Boolean) : [h('span', { class: done && !out ? 'said ok' : 'meta' }, done && !out ? icon('right') : null, said)]), ...(i ? [h('span', { class: `tag ${i.status}` }, BUILT[i.status])] : changes.has(is.id) ? [h('span', { class: 'tag' }, 'Changed since last run')] : []));
-    el.setAttribute('aria-label', `${w.title}. ${tests ? `${checksLine(tests).textContent}. ${foundLine(tests)?.textContent ?? 'Nothing found so far'}` : said}.`); forget(is.head);
+    const tests = B.live ? testsOn(w.id) : null, to = w.all.filter(s => s.screenshot || s.missed || s.phone || s.captureOmitted).length;
+    const built = i && i.status !== 'accepted' ? `, ${BUILT[i.status].toLowerCase()}` : '', line = tests ? testLine(tests) : B.live && !to ? 'Not recorded yet' : B.live?.stage === 3 && to < w.all.length ? `${to} of ${plural(w.all.length, 'step')} recorded` : recordingNow() && !n ? 'Recorded' : `${said}${built}`;
+    const sev = stage === 'check' && !tests && n ? Layout.worst({ friction: w.all.flatMap(s => s.friction) }) : tests?.found.some(f => f.state === 'confirmed') ? 'high' : null;
+    const sig = `${line}${done}${sev}`; if (is.sig === sig) return; is.sig = sig;
+    is.head.replaceChildren(h('b', {}, w.title), h('span', { class: done && !out ? 'said ok' : 'meta' }, done && !out ? icon('right') : sev ? h('i', { class: `sev ${sev}`, 'aria-hidden': 'true' }) : null, h('span', {}, line)));
+    el.setAttribute('aria-label', `${w.title}. ${line}.`); forget(is.head);
   };
   is.fill();
   add(el, () => { const o = trayLight() * (1 - is.on); if (o < .02 || !is.tray) return null; el.tabIndex = at.mode === 'home' ? 0 : -1; return { x: sx(is.seen.x), y: sy(is.seen.y), k: is.seen.w * cam.s / is.tray.px.w, w: is.tray.px.w, h: is.seen.h * is.tray.px.w / is.seen.w, o }; });
@@ -254,8 +291,6 @@ function addCard(is, c, add) {
     const press = () => c.node ? at.key === c.key ? goMap() : goPage(c.key) : at.walking || at.key !== c.key ? goStep(c.key) : goRoute(c.wf);
     const hit = h('button', { class: 'hit', tabindex: -1, 'data-step': c.step && c.kind !== 'prop' ? c.step.id : null, 'data-board': c.kind === 'prop' ? 'proposed' : null, 'aria-label': c.node ? `Screen: ${dot(c.name)} ${c.told}` : describe(c), onclick: press, onfocus: () => { if (tabbed && c.step && at.key !== c.key) goStep(c.key); } });
     add(hit, () => {
-      const small = c.kind === 'now' && trayLight() * (1 - is.on) > .5; hit.inert = small;
-      if (small) return { x: sx(c.x), y: sy(c.y), w: c.w * cam.s, h: c.h * cam.s };
       if (alive() < .5) { hit.tabIndex = -1; return is.on > .5 && c.a > .5 && c.live ? { x: 0, y: 0, w: 1, h: 1, o: 0, gone: true } : null; } hit.tabIndex = 0; return { x: sx(c.x), y: sy(c.y), w: c.w * cam.s, h: c.h * cam.s }; });
   }
   const then = c.kind === 'prop' ? c.step.next[0]?.label : c.then;
@@ -294,13 +329,12 @@ const phoneFacts = s => device !== 'phone' || s.wireframe ? [] : [s.wide && `The
 /** Every problem has a dot on the screen, which opens it in the list. */
 function addPins(is, c, add, alive, near) {
   c.step.friction.forEach((f, i) => {
-    const pin = h('button', { class: `pin ${f.severity}${at.mode === 'home' ? ' dot' : ''}`, 'data-pin': c.step.id, tabindex: -1, 'aria-label': `Problem: ${f.problem}`, title: f.problem, onclick: () => openNote(c, i) });
+    const pin = h('button', { class: `pin ${f.severity}`, 'data-pin': c.step.id, tabindex: -1, 'aria-label': `Problem: ${f.problem}`, title: f.problem, onclick: () => openNote(c, i) });
     add(pin, () => {
-      const inTray = trayLight() * (c.kind === 'now' ? 1 : 0) * (1 - is.on) * (is.ghost > .5 ? 0 : 1), o = Math.max(inTray, alive());
+      const o = alive();
       if (o < .02 || c.x === undefined || near() && at.walking && at.ring < .5) return null;
-      const size = inTray > .5 ? 10 : 18, open = near() && at.note === i;
-      pin.classList.toggle('dot', size === 10); pin.classList.toggle('open', open); pin.setAttribute('aria-expanded', String(open)); pin.tabIndex = size === 10 ? -1 : 0;
-      return { ...pinSpots(c, size === 10 ? size : 22)[i], o };
+      const open = near() && at.note === i; pin.classList.toggle('open', open); pin.setAttribute('aria-expanded', String(open)); pin.tabIndex = 0;
+      return { ...pinSpots(c, 22)[i], o };
     });
   });
 }
@@ -351,7 +385,7 @@ function placeLabels() {
 }
 
 // --- drawing --------------------------------------------------------------------------
-const INK = ['tray', 'pane', 'edge', 'wire', 'accent', 'sketch', 'sketch-ink', 'sketch-line', 'sketch-fill', 'new', 'empty', 'shade', 'low', 'medium', 'high', 'critical', 'flag'];
+const INK = ['card', 'pane', 'edge', 'wire', 'accent', 'sketch', 'sketch-ink', 'sketch-line', 'sketch-fill', 'new', 'empty', 'shade', 'low', 'medium', 'high', 'critical', 'flag'];
 function palette() { const s = getComputedStyle(root); for (const k of INK) C[k] = s.getPropertyValue(`--${k}`).trim(); sprites.clear(); wake(); }
 const inView = (r, m = 700) => sx(r.x + r.w + m) > 0 && sx(r.x - m) < W && sy(r.y + r.h + m) > 0 && sy(r.y - m) < H;
 const path = (r, rad) => { ctx.beginPath(); ctx.roundRect(r.x, r.y, r.w, r.h, rad); };
@@ -442,9 +476,29 @@ function sweep(c) {
 }
 function drawTray(is, a) {
   if (a < .01 || !is.seen || !inView(is.seen)) return;
-  path(is.seen, 24 / home.s); ctx.globalAlpha = a * (1 - is.ghost); ctx.fillStyle = C.tray; ctx.fill();
-  ctx.globalAlpha = a; ctx.strokeStyle = is.ghost > .5 ? C.wire : C.edge; ctx.lineWidth = 1 / cam.s; if (is.ghost > .5) ctx.setLineDash([5 / cam.s, 5 / cam.s]); ctx.stroke(); ctx.setLineDash([]);
-  if (is.lit > 0) { ctx.globalAlpha = a * Math.min(1, is.lit * 2); ctx.strokeStyle = C.accent; ctx.lineWidth = 3 / cam.s; ctx.stroke(); } ctx.globalAlpha = 1;
+  const { tray, seen, small } = is, u = seen.w / tray.w / home.s, r = (small ? 14 : 20) * u, pw = tray.px.pic.w * u, ph = tray.px.pic.h * u;
+  path(seen, r); ctx.globalAlpha = a; ctx.fillStyle = C.card; ctx.fill();
+  drawCover(is, a, { x: seen.x, y: seen.y, w: pw, h: small ? seen.h : ph }, r, u); path(seen, r);
+  ctx.globalAlpha = a; ctx.strokeStyle = C.edge; ctx.lineWidth = 1 / cam.s; ctx.stroke();
+  const lit = cards.get(newest())?.is === is ? 1 : is.lit;
+  if (lit > 0) { ctx.globalAlpha = a * Math.min(1, lit * 2); ctx.strokeStyle = C.accent; ctx.lineWidth = 3 / cam.s; ctx.stroke(); } ctx.globalAlpha = 1;
+}
+/** The picture on a tile, cut to the tile's own corners. A page shows its top. */
+function drawCover(is, a, box, r, u) {
+  const c = coverOf(is); if (!c) return;
+  const src = c.step.screenshot, ratio = c.w / c.h, has = !!pics.get(src)?.mips.length;
+  ctx.save(); path(is.seen, r); ctx.clip(); ctx.beginPath(); ctx.rect(box.x, box.y, box.w, box.h); ctx.clip();
+  ctx.globalAlpha = a * (1 - is.ghost * .5);
+  if (!handheld()) {
+    ctx.fillStyle = C.empty; ctx.fillRect(box.x, box.y, box.w, box.h);
+    const k = Math.max(box.w / c.w, box.h / c.h), at = { x: box.x, y: box.y, w: c.w * k, h: c.w * k / ratio };
+    if (has) picture(src, at); if (sweeping() && !has) { ctx.beginPath(); ctx.rect(box.x, box.y, box.w, box.h); sweep(at); }
+  } else {
+    // Beside the words there is only room for the top of a phone's page.
+    const { w } = is.small ? { w: 0 } : coverSize(is.tray.px.w), k = is.small ? box.w : w * u * (c.w / CELL.w), h = k / ratio, at = { x: box.x + (box.w - k) / 2, y: is.small ? box.y : box.y + (box.h - h) / 2, w: k, h };
+    ctx.save(); if (!is.small) { path(at, roundOf(at.w, at.h)); ctx.clip(); } picture(src, at); ctx.restore(); if (!is.small) phoneAround(at, src);
+  }
+  ctx.restore();
 }
 // The rest of the screen dims, and a clean outline draws itself around the control the open comment is about.
 function spotlight(c, u) {
@@ -459,7 +513,7 @@ function draw() {
   ctx.setTransform(dpr * cam.s, 0, 0, dpr * cam.s, dpr * (W / 2 - cam.x * cam.s), dpr * (H / 2 - cam.y * cam.s)); ctx.imageSmoothingQuality = 'high';
   const light = trayLight();
   for (const is of islands) if (is.w) drawTray(is, light * (1 - is.on));
-  for (const is of [...islands].sort((a, b) => a.on - b.on)) drawIsland(is, is.w ? Math.max(is.on, light) : is.on);
+  for (const is of [...islands].sort((a, b) => a.on - b.on)) drawIsland(is, is.w ? 1 : is.on);
   const c = focus(); if (c?.step?.friction.length && c.kind !== 'prop' && at.ring > 0 && c.dim < .5) spotlight(c, at.ring);
 }
 const smooth = u => u < .5 ? 4 * u * u * u : 1 - Math.pow(-2 * u + 2, 3) / 2;
@@ -480,7 +534,7 @@ function tick(t) {
     for (const c of is.cards) {
       if (c.move) { const u = clamp((t - c.move.t0) / c.move.ms, 0, 1), e = smooth(u); c.x = lerp(c.move.from[0], c.move.to[0], e); c.y = lerp(c.move.from[1], c.move.to[1], e); if (u >= 1) c.move = null; dirty = true; }
       if (c.tie < 1 && here && !c.move) { c.tie = calm() ? 1 : Math.min(1, c.tie + dt / 600); dirty = true; }
-      near(c, 'a', (here ? c.live : c.kind === 'now') ? 1 : 0); near(c, 'dim', here && close && close !== c ? 1 : 0);
+      near(c, 'a', here && c.live ? 1 : 0); near(c, 'dim', here && close && close !== c ? 1 : 0);
     }
   }
   if (!at.walking && at.ring < 1) near(at, 'ring', 1);
