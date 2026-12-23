@@ -451,6 +451,13 @@ test('sending another workflow does not make a skipped problem count as open', (
   const { open, leftAlone } = report(dir); assert.deepEqual([open.map(p => p.problem), leftAlone.map(p => p.problem)], [['Extra screen'], ['Gray text']]);
 });
 
+test('a problem skipped in an earlier audit counts as chosen in the next one, also when its workflow is not sent', () => {
+  const dir = projectWith([troubled('a'), flow('b')]), gray = [{ stepId: 'one', problem: 'Gray text' }, { stepId: 'one', problem: 'Extra screen' }];
+  sendOne(dir, 'a', right, { skipped: gray }); nextStep(dir); pass(dir, assignSent(dir, 'a')); finishItem(dir, 'a'); finish(dir);
+  sendOne(dir, 'b'); nextStep(dir); pass(dir, assignSent(dir, 'b')); finishItem(dir, 'b');
+  const { open, leftAlone } = report(dir); assert.deepEqual([open, leftAlone.map(p => p.problem).sort()], [[], ['Extra screen', 'Gray text']]);
+});
+
 test('the report names a bug from testing that the person chose to leave', () => {
   const dir = projectWith([flow('a')]); sendOne(dir, 'a'); nextStep(dir); pass(dir, assignSent(dir, 'a')); bug(dir, again); finishItem(dir, 'a');
   assert.deepEqual(report(dir).leftAlone, []); yesDone(dir, [lost]);

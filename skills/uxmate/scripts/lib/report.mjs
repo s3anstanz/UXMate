@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { boardCopy } from './review.mjs';
 import { isAbout, isTested, listed, wasSkipped } from './standing.mjs';
 import { loadLine } from './line.mjs';
-import { improvementStatus, loadMemory } from './memory.mjs';
+import { carriedDecisions, improvementStatus, loadMemory } from './memory.mjs';
 import { hasState, listPending, listState, readState, stateDir, workflowHash } from './state.mjs';
 
 const ORDER = ['critical', 'high', 'medium', 'low'];
@@ -84,12 +84,14 @@ export function report(dir, { issueIds } = {}) {
   const repaired = target ? [] : (loadLine(dir).repaired ?? []).filter(r => !still(r));
   // Problems on the steps that nobody fixed, apart from the ones the person chose to leave. A workflow that was left out has none.
   // The line knows best what was skipped. A workflow that came back has no approval until it gets a new answer.
-  const said = hasState(dir, 'approval') ? readState(dir, 'approval').decisions : {}, left = target ? [] : workflows.filter(w => said[w.id]?.verdict !== 'not_real').flatMap(w => listed(w).map(p => ({ workflowId: w.id, ...p, chosen: wasSkipped(sent.find(i => i.id === w.id) ?? said[w.id] ?? {}, p, w) })));
+  // What was skipped in an earlier audit still counts for a workflow that was not sent in this one.
+  const said = { ...carriedDecisions(dir), ...(hasState(dir, 'approval') ? readState(dir, 'approval').decisions : {}) }, answerTo = w => sent.find(i => i.id === w.id) ?? said[w.id] ?? {};
+  const left = target ? [] : workflows.filter(w => said[w.id]?.verdict !== 'not_real').flatMap(w => listed(w).map(p => ({ workflowId: w.id, ...p, chosen: wasSkipped(answerTo(w), p, w) })));
   const open = left.filter(p => !p.chosen), leftAlone = left.filter(p => p.chosen);
   // A bug that testing shows is in its own list already. It is named here as well when the person chose to leave it.
   for (const f of [...bugs, ...known, ...unconfirmed]) {
-    const w = workflows.find(w => w.id === about(f)), item = sent.find(i => i.id === w?.id), p = { workflowId: w?.id, stepId: `found-${f.id}`, problem: f.title };
-    if (item && wasSkipped(item, p, w) && !leftAlone.some(x => x.workflowId === p.workflowId && x.problem === p.problem)) leftAlone.push(p);
+    const w = workflows.find(w => w.id === about(f)), p = { workflowId: w?.id, stepId: `found-${f.id}`, problem: f.title };
+    if (w && wasSkipped(answerTo(w), p, w) && !leftAlone.some(x => x.workflowId === p.workflowId && x.problem === p.problem)) leftAlone.push(p);
   }
   const out = { partial: target, bugs, known, fixed, repaired, open, leftAlone, ignored, ux, unconfirmed, untested, improvements };
 
