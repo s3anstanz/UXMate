@@ -110,7 +110,9 @@ test('CLI hands off a saved issue and reports a single blocked recheck as partia
   for (const ext of ['html', 'md']) {
     assert.match(readFileSync(join(dir, '.uxmate', 'report.' + ext), 'utf8'), /Partial coverage: issue-1 only.*No fixture/s);
   }
-  assert.equal((await run(dir, 'finish')).code, 0);
+  const finished = await run(dir, 'finish');
+  assert.equal(finished.code, 0);
+  assert.ok(existsSync(join(dir, finished.out.match(/\.uxmate\/runs\/\d+\/report\.html/)[0])));
   assert.equal(readState(dir, 'memory').issues[0].status, 'open');
 });
 

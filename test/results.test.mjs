@@ -4,7 +4,7 @@ import { readFileSync, writeFileSync, symlinkSync, unlinkSync } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { launchBrowser } from '../skills/uxmate/scripts/lib/drivers/web.mjs';
-import { assign } from '../skills/uxmate/scripts/lib/assign.mjs';
+import { assign, handoff } from '../skills/uxmate/scripts/lib/assign.mjs';
 import { submit } from '../skills/uxmate/scripts/lib/review.mjs';
 import { finish } from '../skills/uxmate/scripts/lib/finish.mjs';
 import { report } from '../skills/uxmate/scripts/lib/report.mjs';
@@ -423,4 +423,24 @@ test('a finding shows its phone picture on every phone the walk recorded, and so
   await board.getByRole('button', { name: /^Phone/ }).click();
   await board.locator('select.model').waitFor(); // the menu appears once the phone pictures have loaded
   assert.deepEqual((await board.locator('select.model option').allTextContents()).map((n) => n.replace(/ [·⚠].*/, '')), names);
+});
+
+test('an iPhone audit names the simulator it used, and its requests say how to test a new build', async (t) => {
+  const dir = fixture(), config = readState(dir, 'config');
+  delete config.baseUrl;
+  writeState(dir, 'config', { ...config, platform: 'ios', ios: { bundleId: 'example.tidy', appPath: 'Tidy.app', device: 'iPhone 17', testBackendConfirmed: true } });
+  const page = await browser.newPage({ viewport: { width: 402, height: 874 }, deviceScaleFactor: 3 });
+  await page.screenshot({ path: file(dir, 'shots/x/one.png') });
+  await page.close();
+  report(dir);
+  const p = await open(t, dir);
+  await p.locator('figure .shot.phone').waitFor();
+  assert.match(await p.innerText('#detail'), /iPhone 17 · 402 × 874/);
+  for (const button of ['Copy fix request', 'Prepare verification']) {
+    await p.locator('#detail').getByText(button).click();
+    assert.match(await p.locator('dialog textarea').inputValue(), /Rebuild the simulator app.*uxmate confirm-backend.*uxmate walk a --approve-actions/);
+    await p.keyboard.press('Escape');
+  }
+  finish(dir);
+  assert.match(handoff(dir, 'issue-1'), /Rebuild the simulator app.*uxmate walk a --approve-actions/);
 });

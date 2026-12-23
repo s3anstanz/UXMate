@@ -52,7 +52,7 @@ The person signs in once, by hand, on a simulator made for it. Every path then w
 - The simulator is deleted by `uxmate finish`, by the next `uxmate init`, and after 30 minutes without use when no live page is open.
 - If nobody is at this Mac, use `login` steps with a test account whose `$NAME` variables are already set (see `schemas.md`). No pictures are taken after such a value is typed. If they are not set, audit what works signed out, and say in the report what sign-in kept you from.
 
-The pinned Appium is installed in the skill's `ios-tools` folder. To use another trusted copy, set `UXMATE_IOS_TOOLS` to its absolute path. The combination that has been tested is Xcode 27.3, iOS 27.3, iPhone 16 or 17, and Node 24.19.0.
+The pinned Appium is installed in the skill's `ios-tools` folder, so installing the skill again removes it. `uxmate setup-ios --fix --yes` puts it back. To use another trusted copy, set `UXMATE_IOS_TOOLS` to its absolute path. The combination that has been tested is Xcode 27.3, iOS 27.3, iPhone 16 or 17, and Node 24.19.0.
 
 ## What changes in each stage
 
