@@ -858,6 +858,18 @@ test('the sending page follows the text list, and Enter after removing a fix sen
   await remove('Gray text').waitFor();
 });
 
+test('an answer that another browser already sent does not count again when the workflow comes back', async t => {
+  const { page, dir } = await board(t, [flow('a', { steps: [step('one', [], { ...shot('one'), friction })] }), flow('b')]), dock = page.locator('#dock');
+  await page.keyboard.press('a'); const dialog = page.getByRole('dialog'); await dialog.getByRole('textbox').first().fill('My flow'); await dialog.getByRole('textbox').last().fill('Open it'); await dialog.getByRole('button', { name: 'Add' }).last().click();
+  await visit(page, /Flow a/); await saveForLater(page); const { added } = await page.evaluate(() => JSON.parse(localStorage.getItem(Object.keys(localStorage).find(k => /^uxmate-.*-1$/.test(k)))));
+  await page.goto('about:blank'); openLine(dir);
+  send(dir, { run: 1, workflows: [parcel(dir, 'a', { ...right, verdict: 'bad_ux', proposal: 'keep_current' }, { fixes: [{ stepId: 'one', problem: 'Extra screen' }] })], added });
+  const line = readState(dir, 'line'); Object.assign(line.items[0], { state: 'done', assigned: true, back: true, left: ['Extra screen'], note: 'Not possible' }); writeState(dir, 'line', line);
+  await page.goBack(); await page.locator('html[data-ready]').waitFor();
+  await visit(page, /Flow a/); await dock.getByRole('heading', { name: 'What next for “Flow a”?' }).waitFor();
+  await pressButton(page, 'All workflows'); assert.equal(await page.locator('.place', { hasText: 'My flow' }).count(), 1);
+});
+
 test('answers saved later in another browser win over older ones in this one', async t => {
   const { page, dir } = await board(t, [flow('a'), flow('b')]);
   await visit(page, /Flow a/); await saveForLater(page);

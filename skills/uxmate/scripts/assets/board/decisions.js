@@ -29,7 +29,7 @@ const comment = spot => drafts[spot] ?? X.comments[spot] ?? said(spot)?.comment 
 const spotsIn = id => [...new Set([...(said(id)?.comment ? [id] : []), ...Object.keys(X.comments), ...Object.keys(drafts)])].filter(s => s === id || s.startsWith(`${id}/`));
 /** Remembers how a workflow was answered, so one undo brings it back. */
 function change(id, what, act) { mark(id, what); act(); save(); wake(); }
-function mark(id, what) { past.push({ id, what: `${byId.get(id).title}, ${what}`, was: X.decisions[id], open: X.open[id], ok: X.ok[id], edit: X.edits[id], hash: B.hashes?.[id] }); }
+function mark(id, what) { past.push({ id, what: `${byId.get(id).title}, ${what}`, was: X.decisions[id], open: X.open[id], ok: X.ok[id], edit: X.edits[id], hash: versionOf(id) }); }
 /** The answer in the words the engine uses, worked out from what was chosen. */
 function reckon(w) {
   const way = wayOf(w), some = chosen(w).length || spotsIn(w.id).some(s => comment(s));
@@ -310,7 +310,7 @@ async function sendAll() { if (await deliver(inStage('ready'))) { goHome(); say(
 async function takeItBack(id = at.wf) {
   const r = await fetch(link('back'), { method: 'POST', body: JSON.stringify({ run: B.run, id }) }).catch(() => null);
   if (r?.ok) {
-    const { marks, decision, edit, added, hash } = await r.json();
+    const { marks, decision, edit, added, hash, before } = await r.json(); B.line = B.line.flatMap(i => i.id !== id ? [i] : before ? [before] : []);
     Object.assign(X.picks, marks?.picks); Object.assign(X.comments, marks?.comments); if (decision) { X.ok[id] = true; decide(id, decision); }
     // What they changed or added is theirs again, on the version from before that.
     if (edit) X.edits[id] = edit; if (added) { X.added.push(added); if (at.wf === id) at.wf = added.id; } else B.hashes[id] = hash; save();

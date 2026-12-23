@@ -69,7 +69,7 @@ async function take(data) {
   Object.assign(B, data);
   readSizes(); readMap(); recall(); refresh();
   // An answer from another review, or on a version that is gone or was sent, cannot be undone here.
-  past = had.live || B.live ? [] : past.filter(p => byId.has(p.id) && !shut(byId.get(p.id)) && p.hash === B.hashes?.[p.id]);
+  past = had.live || B.live ? [] : past.filter(p => byId.has(p.id) && !shut(byId.get(p.id)) && p.hash === versionOf(p.id));
   if (!hasPhone) device = 'desktop'; else if (phoneOnly()) device = 'phone'; if (!PHONES.some(p => p.id === model)) model = PHONES[0]?.id; root.dataset.device = device;
   await Promise.all(sources().map(loadPic)); findUsual(); findChanges();
   const place = new Map(cards), scenes = new Map(islands.map(is => [is.id, is]));
