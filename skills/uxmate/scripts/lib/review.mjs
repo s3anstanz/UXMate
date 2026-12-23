@@ -11,7 +11,7 @@ import { compareFlows } from './compare.mjs';
 import { isVerified } from './evidence.mjs';
 import { carriedDecisions, loadMemory, markedAccurate, remember } from './memory.mjs';
 import { forget, isSent, joinLine, lineNow, loadLine, settle, settleLine, testedSoFar } from './line.mjs';
-import { isSettled, isTested, pathOf, standing } from './standing.mjs';
+import { isSettled, isTested, pathOf, standing, wasSkipped } from './standing.mjs';
 import { screenshot } from './results.mjs';
 import { hasState, listState, readState, stateDir, workflowHash, writeState } from './state.mjs';
 
@@ -165,8 +165,9 @@ export function send(dir, { run, workflows = [], added = [], notes = '' }) {
     const redo = labels !== labelsOf(w);
     if (redo) accurate[id] = false; else now[id] = skipped.length ? { ...decision, skipped } : decision;
     if (decision?.verdict === 'not_real') { out.push(id); continue; }
-    const last = line.items.find(i => i.id === id);
-    items.push({ id, ...(last?.recheck ? { recheck: last.recheck } : {}), test: !redo && isTested(decision), steps: pathOf(w), ...(redo ? {} : { decision }), ...(marks ? { marks } : {}), ...(edit ? { was, became: structuredClone(w), edit } : {}), had: { ...(memory.verdicts[id] ? { verdict: memory.verdicts[id] } : {}), ...(memory.accurate?.[id] ? { accurate: memory.accurate[id] } : {}), improvements: memory.improvements.filter(i => i.workflowId === id) }, notes, skipped,
+    // A finding they chose to leave needs no new test. Ideas are left unless they ask for them.
+    const recheck = line.items.find(i => i.id === id)?.recheck?.filter(f => f.state !== 'ux' && !wasSkipped({ skipped }, { stepId: foundStep(f).id, problem: f.title }, w));
+    items.push({ id, ...(recheck?.length ? { recheck } : {}), test: !redo && isTested(decision), steps: pathOf(w), ...(redo ? {} : { decision }), ...(marks ? { marks } : {}), ...(edit ? { was, became: structuredClone(w), edit } : {}), had: { ...(memory.verdicts[id] ? { verdict: memory.verdicts[id] } : {}), ...(memory.accurate?.[id] ? { accurate: memory.accurate[id] } : {}), improvements: memory.improvements.filter(i => i.workflowId === id) }, notes, skipped,
       fixes: redo ? [] : findFixes([w], fixes.map(f => ({ ...f, workflowId: id, finding: tests[id]?.found.find(x => foundStep(x).id === f.stepId) }))).map(({ s, f, note, finding }) => ({ stepId: s.id, problem: f.problem, ...(note ? { comment: note } : {}), ...(finding ? { finding: copyOf(finding) } : {}) })) });
   }
   for (const a of added) {

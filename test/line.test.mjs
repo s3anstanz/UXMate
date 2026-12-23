@@ -370,6 +370,12 @@ test('a bug is not called fixed while the check that found it is blocked', () =>
   done = finishItem(dir, 'a'); assert.deepEqual([done.fixed, done.back, done.recheck], [['Lost value'], false, undefined], 'a blocked check of another kind changes nothing');
 });
 
+test('a bug whose fix was not tested needs no new test once the person skips it', () => {
+  const dir = projectWith([flow('a')]); sentAgain(dir); pass(dir, assignSent(dir, 'a'), 'blocked'); finishItem(dir, 'a'); yesDone(dir, [lost]);
+  sendOne(dir, 'a', right, { skipped: [lost] }); assert.equal(nextStep(dir).recheck, undefined);
+  pass(dir, assignSent(dir, 'a'), 'blocked'); const { back, recheck } = finishItem(dir, 'a'); assert.deepEqual([back, recheck], [false, undefined]);
+});
+
 test('"Yes, done" counts only for the round and the version that were on screen', async () => {
   const dir = projectWith([flow('a')]); sendOne(dir, 'a'); nextStep(dir); pass(dir, assignSent(dir, 'a')); finishItem(dir, 'a'); const old = onScreen(dir);
   await new Promise(r => setTimeout(r, 5));
