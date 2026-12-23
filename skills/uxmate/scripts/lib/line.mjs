@@ -164,8 +164,8 @@ export function finishItem(dir, id, note = '') {
   const { found: all = [], checks = [] } = testing(dir)[id] ?? {}, found = item.assigned ? all.filter(f => !f.again) : [], old = all.filter(f => !found.includes(f)), of = state => found.filter(f => f.state === state).map(f => f.title);
   const once = of('checking'), titles = new Set([...of('confirmed'), ...once, ...of('ux')]), still = f => titles.has(f.problem) || listed(w).some(p => isAbout(f, p, w));
   const testable = item.test && sameSteps(item, w);
-  // Only the kind of check that found something can show that it is gone. While that check is blocked, the finding stays open.
-  const repeated = f => { const own = checks.filter(c => c.name === f.check); return testable && checks.length > 0 && (titles.has(f.title) || (own.length ? own : checks).every(c => c.outcome && c.outcome !== 'blocked')); };
+  // Only the kind of check that found something can show that it is gone. Until that check is really done, the finding stays open.
+  const repeated = f => { const own = checks.filter(c => c.name === f.check); return testable && checks.length > 0 && (titles.has(f.title) || (own.length ? own : checks).every(c => c.done)); };
   const asked = [...item.fixes.filter(f => !f.finding || repeated(f.finding)), ...old.filter(f => isBug(f) && !leaves(item, f, w) && repeated(f)).map(f => ({ problem: f.title, finding: f }))];
   const waiting = old.some(f => !repeated(f) && (isBug(f) && !leaves(item, f, w) || item.fixes.some(x => x.finding?.title === f.title)));
   const gone = asked.filter(f => !still(f)), left = [...new Set(asked.filter(still).map(f => f.problem))], fixed = [...new Set(gone.map(f => f.problem))].filter(p => !left.includes(p));

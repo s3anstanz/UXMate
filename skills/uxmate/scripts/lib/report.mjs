@@ -23,6 +23,15 @@ export function doubt(f) {
   return '';
 }
 
+/** Why a check does not count as done, or nothing when it does. `found` holds what was recorded since the check was handed out. */
+export function whyUndone(a, result, found) {
+  if (!result) return 'No result was recorded';
+  if (result.outcome === 'blocked') return result.notes.trim() || 'Blocked';
+  if (a.lens === 'recheck' && result.outcome === 'passed' && !result.notes.trim()) return 'Missing recheck observation in notes';
+  if (result.outcome === 'issues' && !['recheck', 'verify'].includes(a.lens) && !found.some(f => f.assignmentId === a.id)) return 'It reported issues, but its finding is missing. Another finding with the same id may have replaced it';
+  return '';
+}
+
 export function report(dir, { issueIds } = {}) {
   // Without assignments nothing was tested, but the workflows are still worth handing back.
   const started = hasState(dir, 'assignments');
@@ -54,14 +63,8 @@ export function report(dir, { issueIds } = {}) {
   const untested = [];
   const completed = new Map();
   for (const a of assignments) {
-    const result = results.find(r => r.assignmentId === a.id);
-    if (!result) untested.push({ ...a, reason: 'No result was recorded' });
-    else if (result.outcome === 'blocked') untested.push({ ...a, reason: result.notes.trim() || 'Blocked' });
-    else if (a.lens === 'recheck' && result.outcome === 'passed' && !result.notes.trim()) {
-      untested.push({ ...a, reason: 'Missing recheck observation in notes' });
-    } else if (result.outcome === 'issues' && !['recheck', 'verify'].includes(a.lens) && !findings.some(f => f.assignmentId === a.id && !pending.includes(f))) {
-      untested.push({ ...a, reason: 'It reported issues, but its finding is missing. Another finding with the same id may have replaced it' });
-    } else completed.set(a.id, result);
+    const result = results.find(r => r.assignmentId === a.id), reason = whyUndone(a, result, findings.filter(f => !pending.includes(f)));
+    if (reason) untested.push({ ...a, reason }); else completed.set(a.id, result);
   }
   if (target && findings.length && completed.get(assignments[0].id)?.outcome === 'passed') {
     throw new Error('The recheck says passed but records a finding. Resolve the conflicting evidence first.');

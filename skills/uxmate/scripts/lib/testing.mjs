@@ -2,7 +2,7 @@ import { readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { withCode } from './code.mjs';
 import { loadMemory } from './memory.mjs';
-import { doubt, LENS } from './report.mjs';
+import { doubt, LENS, whyUndone } from './report.mjs';
 import { hasState, readState, stateDir } from './state.mjs';
 
 /** Every file of one kind that can be read now. A tester may be halfway through writing one, or have got one wrong. */
@@ -29,7 +29,8 @@ export function testing(dir) {
   const findings = [...now, ...earlier].filter(f => known(f)?.status !== 'ignored').sort((a, b) => b.at - a.at);
   for (const a of assignments) {
     const w = out[a.workflowId] ??= { checks: [], found: [] };
-    w.checks.push({ name: LENS[a.lens], outcome: results.find(r => r.assignmentId === a.id)?.outcome ?? null });
+    const result = results.find(r => r.assignmentId === a.id);
+    w.checks.push({ name: LENS[a.lens], outcome: result?.outcome ?? null, done: !whyUndone(a, result, now) });
     w.found.push(...findings.filter(f => f.assignmentId === a.id).map(f => withCode(dir, f)).map(f => ({
       id: f.id, check: LENS[a.lens], title: f.title, severity: f.severity, steps: f.steps, expected: f.expected, actual: f.actual, at: f.at, known: !!known(f), ...(f.again ? { again: true } : {}), ...pictureOf(f), ...(f.code ? { code: f.code } : {}),
       // A bug counts once somebody other than its finder repeats it, exactly as in the report.
