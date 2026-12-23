@@ -15,8 +15,8 @@ const wanted = p => {
 const chosen = w => problemsOf(w).filter(wanted);
 /** Which way of doing it to go with: "accept" for the better way, "retry" for another one, or today's. */
 const wayOf = w => { const way = X.ways[w.id] ?? D[w.id]?.proposal; return way === 'retry' || way === 'accept' && w.proposal ? way : 'keep_current'; };
-/** A fix asked for in an earlier round stays asked for until its workflow gets a new answer. */
-const stillAsked = p => !X.ok[p.w.id] && !!B.asked?.[p.w.id]?.includes(p.spot) && !reworded(p.w) && D[p.w.id]?.verdict !== 'not_real';
+/** A fix asked for in an earlier round stays asked for until it is removed, or its workflow gets a new answer. */
+const stillAsked = p => !X.ok[p.w.id] && !!B.asked?.[p.w.id]?.includes(p.spot) && X.picks[p.spot] !== false && !reworded(p.w) && D[p.w.id]?.verdict !== 'not_real';
 /** Everything the agent is asked to fix, worst first: what was chosen in this review, and what is still asked for. */
 const fixList = () => WF.flatMap(w => X.ok[w.id] ? tested(D[w.id]) ? chosen(w) : [] : problemsOf(w).filter(stillAsked)).sort((a, b) => RANK[a.f.severity] - RANK[b.f.severity]);
 const noteFor = p => [comment(p.spot), comment(spotOf(p.w.id, p.s.id)), comment(p.w.id)].filter(Boolean).join('\n');
@@ -264,6 +264,7 @@ async function send() {
   try {
     const mine = WF.filter(w => !w.added), sure = w => settled(D[w.id]) ? D[w.id].verdict !== 'not_real' : reworded(w) ? false : undefined;
     const r = await fetch(link('submit'), { method: 'POST', body: JSON.stringify({ action: kind, base: B.base, run: B.run, notes: reviewText(), decisions: Object.fromEntries(mine.filter(w => settled(D[w.id])).map(w => [w.id, { ...D[w.id], comment: comment(w.id) }])), accurate: Object.fromEntries(mine.map(w => [w.id, sure(w)])), edits: X.edits,
+      dropped: mine.flatMap(problemsOf).filter(p => !X.ok[p.w.id] && X.picks[p.spot] === false).map(p => ({ workflowId: p.w.id, stepId: p.s.id, problem: p.f.problem })),
       fixes: fixList().filter(p => X.ok[p.w.id]).map(p => ({ workflowId: p.w.id, stepId: p.s.id, problem: p.f.problem, comment: noteFor(p) })), checked: mine.filter(w => X.ok[w.id] || D[w.id]?.verdict === 'not_real').map(w => w.id), added: X.added.map(({ title, goal, steps }) => ({ title, goal, steps })) }) });
     if (!r.ok) at.problem = await r.text();
   } catch { at.problem = GONE; }

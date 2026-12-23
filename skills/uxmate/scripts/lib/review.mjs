@@ -104,9 +104,9 @@ const slug = s => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, 
 /**
  * Records a person's reactions. `base` guards against answering an out-of-date board. Approving covers the workflows
  * they checked, and lists the rest as `unchecked`. With `checked`, the ids answered in this round, fixes asked for on
- * other workflows in an earlier round stay, unless their steps turned out to be wrong.
+ * other workflows in an earlier round stay, unless their steps turned out to be wrong or the person removed them (`dropped`).
  */
-export function submit(dir, { action, decisions = {}, edits = {}, added = [], fixes = [], accurate = {}, notes = '', base, checked }) {
+export function submit(dir, { action, decisions = {}, edits = {}, added = [], fixes = [], accurate = {}, notes = '', base, checked, dropped = [] }) {
   const state = readState(dir, 'workflows');
   if (base && base !== workflowHash(state.workflows)) throw new Error('The workflows changed after this board was opened. Reload it to see the latest version.');
   const labels = w => JSON.stringify(w.steps.map(s => s.label)), corrected = new Set();
@@ -128,7 +128,7 @@ export function submit(dir, { action, decisions = {}, edits = {}, added = [], fi
   for (const w of state.workflows) if (known[w.id]?.proposal === 'accept' && !w.proposal) throw new Error(`"${w.title}" has no proposal to accept`);
   const unchecked = state.workflows.filter(w => !isSettled(known[w.id])).map(w => w.id);
   if (action === 'approve' && unchecked.length === state.workflows.length) throw new Error('Nobody has checked a workflow yet. Check at least one first.');
-  const earlier = checked && hasState(dir, 'approval') ? (readState(dir, 'approval').fixes ?? []).filter(x => !checked.includes(x.workflowId) && !corrected.has(x.workflowId) && accurate[x.workflowId] !== false) : [];
+  const earlier = checked && hasState(dir, 'approval') ? (readState(dir, 'approval').fixes ?? []).filter(x => !checked.includes(x.workflowId) && !corrected.has(x.workflowId) && accurate[x.workflowId] !== false && !dropped.some(d => d.workflowId === x.workflowId && d.stepId === x.stepId && d.problem === x.problem)) : [];
   const asked = findFixes(state.workflows, [...(Array.isArray(fixes) ? fixes : []), ...earlier]);
   const approval = {
     status: action === 'approve' ? 'approved' : 'changes_requested', hash: workflowHash(state.workflows), notes, decisions: known,
@@ -241,6 +241,8 @@ export function boardData(dir, live, { crawl, walks = [] } = {}) {
   // What was asked for in an earlier round of this run, so a problem that was skipped then still shows as skipped.
   const sent = hasState(dir, 'approval') ? readState(dir, 'approval') : { decisions: {} };
   const asked = Object.fromEntries(Object.keys(sent.decisions).map(id => [id, (sent.fixes ?? []).filter(f => f.workflowId === id).map(f => `${id}/${f.stepId}/${f.problem}`)]));
+  // Notes on those fixes. The workflow's own note was added to each, and it is kept with the decision.
+  const notes = Object.fromEntries(findFixes(workflows, sent.fixes ?? []).map(({ w, s, f, note }) => { const own = sent.decisions[w.id]?.comment; return [`${w.id}/${s.id}/${f.problem}`, own && note.endsWith(own) ? note.slice(0, -own.length).trim() : note]; }).filter(([, note]) => note));
   const draft = hasState(dir, 'review-draft') ? readState(dir, 'review-draft') : null;
   const previous = Object.fromEntries(workflows.filter(w => memory.verdicts[w.id] && !decisions[w.id]).map(w => [w.id, memory.verdicts[w.id]]));
   const last = new Map((judged && hasState(dir, 'baseline/workflows') ? readState(dir, 'baseline/workflows').workflows : []).map(w => [w.id, w]));
@@ -256,7 +258,7 @@ export function boardData(dir, live, { crawl, walks = [] } = {}) {
       const w = workflows.find(w => w.id === i.workflowId);
       return w ? [{ id: w.id, unchanged: i.hash === workflowHash([w]) }] : [];
     }),
-    project: basename(resolve(dir)), workflows, decisions, asked, previous, compare,
+    project: basename(resolve(dir)), workflows, decisions, asked, notes, previous, compare,
     accurate: judged ? markedAccurate(dir, workflows).filter(id => !decisions[id]) : [], isFirstRun: !last.size,
     settledBefore: Object.keys(decisions).filter(id => memory.verdicts[id].run < memory.run), improvements: checkable, issues: memory.issues.filter(i => i.status === 'open'), base: workflowHash(workflows), runsPerWorkflow: LENSES.length, phone: phones[0] ?? PHONE, phones, ios,
     map: exploration ? buildMap(exploration, workflows) : null, limitHit: exploration?.limitHit ?? false,

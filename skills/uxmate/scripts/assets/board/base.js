@@ -46,6 +46,7 @@ function recall() {
   Object.assign(X, { decisions: B.decisions ?? {}, edits: {}, added: [], drafts: {}, accurate: {}, comments: {}, picks: {}, ways: {}, ok: {}, hold: false, ...B.draft?.state });
   // While the audit is still running, only what was already decided shows. Answers come at the review.
   if (!B.live) try { Object.assign(X, JSON.parse(localStorage.getItem(store)) ?? {}); } catch {}
+  X.comments = { ...B.notes, ...X.comments };
   D = X.decisions; drafts = X.drafts;
 }
 recall();

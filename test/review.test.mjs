@@ -724,6 +724,19 @@ test('a fix from an earlier round is listed before sending, also when only anoth
   assert.deepEqual((await review.done).fixes.map(f => f.problem), ['Extra screen']);
 });
 
+test('a fix from an earlier round keeps its note, and can be removed before sending', async t => {
+  const asked = { fixes: [{ workflowId: 'a', stepId: 'one', problem: 'Extra screen', comment: 'Keep the focus on Save' }] }, flows = () => [flow('a', { steps: [step('one', [], { ...shot('one'), friction })] }), flow('b')];
+  const kept = await board(t, flows(), { setup: dir => submit(dir, { action: 'feedback', decisions: { a: right }, ...asked }) }), list = listOf(kept.page);
+  await visit(kept.page, /Flow a/); await list.getByRole('textbox', { name: 'Anything else about “Flow a”?' }).fill('Thanks'); await pressButton(list, 'Save');
+  await visit(kept.page, /Flow b/); await pressButton(kept.page.locator('#dock'), 'Yes, next'); await sendIt(kept.page);
+  assert.equal((await kept.review.done).fixes[0].comment, 'Keep the focus on Save\nThanks');
+  // Without a decision that still counts, removing the fix is enough. Nobody has to say yes first.
+  const { page, review } = await board(t, flows(), { setup: dir => { submit(dir, { action: 'feedback', decisions: { a: right }, ...asked }); const s = readState(dir, 'workflows'); s.workflows[0].proposal = proposal; writeState(dir, 'workflows', s); } });
+  await visit(page, /Flow b/); await pressButton(page.locator('#dock'), 'Yes, next'); await page.keyboard.press('h'); await pressButton(page.locator('#dock'), 'Send these now');
+  await page.locator('#page').getByRole('button', { name: 'Remove Extra screen' }).click(); await page.locator('#page').getByText('Extra screen').waitFor({ state: 'detached' });
+  await sendIt(page); assert.deepEqual((await review.done).fixes, []);
+});
+
 test('changing one answer from an earlier round leaves the other skipped problems skipped', async t => {
   const small = { problem: 'Gray text', why: 'Hard to read', severity: 'low' };
   const { page, review } = await board(t, [flow('a', { steps: [step('one', [], { ...shot('one'), friction: [...friction, small] })] }), flow('b')], { setup: dir => submit(dir, { action: 'feedback', decisions: { a: right } }) }), list = listOf(page);
