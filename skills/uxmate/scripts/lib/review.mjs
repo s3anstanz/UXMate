@@ -234,7 +234,7 @@ export function boardData(dir, live, { crawl, walks = [] } = {}) {
   const last = new Map((judged && hasState(dir, 'baseline/workflows') ? readState(dir, 'baseline/workflows').workflows : []).map(w => [w.id, w]));
   const compare = Object.fromEntries(workflows.filter(w => last.has(w.id)).map(w => [w.id, { ...compareFlows(last.get(w.id), w), steps: last.get(w.id).steps.map(s => ({ ...fromBaseline(s), ...(s.phone ? { phone: fromBaseline(s.phone) } : {}), ...(s.otherPhones ? { otherPhones: Object.fromEntries(Object.entries(s.otherPhones).map(([k, v]) => [k, fromBaseline(v)])) } : {}) })) }]));
   const exploration = crawl ? { pages: crawl.pages, limitHit: false } : shows('exploration') && hasState(dir, 'exploration') ? readState(dir, 'exploration') : null;
-  let phones = []; try { phones = phonesFor(readState(dir, 'config')).map(({ id, name, width, height }) => ({ id, name, width, height })); } catch {}
+  let phones = [], ios = false; try { ios = readState(dir, 'config').platform === 'ios'; phones = phonesFor(readState(dir, 'config')).map(({ id, name, width, height }) => ({ id, name, width, height })); } catch {}
   const shape = url => { try { return shapeOf(url); } catch { return null; } };
   return {
     agreement: agreements(dir, workflows),
@@ -245,7 +245,7 @@ export function boardData(dir, live, { crawl, walks = [] } = {}) {
       return w ? [{ id: w.id, unchanged: i.hash === workflowHash([w]) }] : [];
     }),
     project: basename(resolve(dir)), workflows, decisions, previous, compare, isFirstRun: !last.size,
-    settledBefore: Object.keys(decisions).filter(id => memory.verdicts[id].run < memory.run), improvements: checkable, issues: memory.issues.filter(i => i.status === 'open'), base: workflowHash(workflows), runsPerWorkflow: LENSES.length, phone: phones[0] ?? PHONE, phones,
+    settledBefore: Object.keys(decisions).filter(id => memory.verdicts[id].run < memory.run), improvements: checkable, issues: memory.issues.filter(i => i.status === 'open'), base: workflowHash(workflows), runsPerWorkflow: LENSES.length, phone: phones[0] ?? PHONE, phones, ios,
     map: exploration ? buildMap(exploration, workflows) : null, limitHit: exploration?.limitHit ?? false,
     paths: Object.fromEntries(workflows.map(w => [w.id, [...new Set(w.steps.map(s => s.url && shape(s.url)).filter(Boolean))]])),
     coverage: exploration && !crawl && hasState(dir, 'inventory') ? coverage(readState(dir, 'inventory'), exploration, walkedUrls(workflows)) : null,
