@@ -109,12 +109,14 @@ const slug = s => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, 
 export function submit(dir, { action, decisions = {}, edits = {}, added = [], fixes = [], accurate = {}, notes = '', base, checked }) {
   const state = readState(dir, 'workflows');
   if (base && base !== workflowHash(state.workflows)) throw new Error('The workflows changed after this board was opened. Reload it to see the latest version.');
+  const labels = w => JSON.stringify(w.steps.map(s => s.label)), corrected = new Set();
   for (const w of state.workflows) {
-    const e = edits[w.id];
+    const e = edits[w.id], before = labels(w);
     if (!e) continue;
     if (e.title?.trim()) w.title = e.title.trim();
     if (e.goal?.trim()) w.goal = e.goal.trim();
     if (e.steps) w.steps = editSteps(w.steps, e.steps.filter(s => s.label?.trim()));
+    if (labels(w) !== before) corrected.add(w.id);
   }
   for (const a of added) {
     let id = slug(a.title), n = 2;
@@ -126,7 +128,7 @@ export function submit(dir, { action, decisions = {}, edits = {}, added = [], fi
   for (const w of state.workflows) if (known[w.id]?.proposal === 'accept' && !w.proposal) throw new Error(`"${w.title}" has no proposal to accept`);
   const unchecked = state.workflows.filter(w => !isSettled(known[w.id])).map(w => w.id);
   if (action === 'approve' && unchecked.length === state.workflows.length) throw new Error('Nobody has checked a workflow yet. Check at least one first.');
-  const earlier = checked && hasState(dir, 'approval') ? (readState(dir, 'approval').fixes ?? []).filter(x => !checked.includes(x.workflowId) && !edits[x.workflowId]?.steps && accurate[x.workflowId] !== false) : [];
+  const earlier = checked && hasState(dir, 'approval') ? (readState(dir, 'approval').fixes ?? []).filter(x => !checked.includes(x.workflowId) && !corrected.has(x.workflowId) && accurate[x.workflowId] !== false) : [];
   const asked = findFixes(state.workflows, [...(Array.isArray(fixes) ? fixes : []), ...earlier]);
   const approval = {
     status: action === 'approve' ? 'approved' : 'changes_requested', hash: workflowHash(state.workflows), notes, decisions: known,

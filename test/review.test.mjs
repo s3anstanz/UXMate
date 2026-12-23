@@ -324,6 +324,9 @@ test('only checked workflows are tested, and fixes asked for earlier stay until 
   const second = submit(dir, { action: 'approve', decisions: { a: right, b: right }, fixes: [fix('b')], checked: ['b'] });
   assert.deepEqual(second.fixes.map(x => [x.workflowId, x.comment]).sort(), [['a', 'note a'], ['b', 'note b']]);
   assert.deepEqual(submit(dir, { action: 'approve', decisions: { a: right, b: right }, fixes: [], checked: ['a'] }).fixes.map(x => x.workflowId), ['b']);
+  // A new name changes nothing about the steps, even though the board sends them along.
+  const same = readState(dir, 'workflows').workflows[1].steps.map(({ id, label }) => ({ id, label }));
+  assert.deepEqual(submit(dir, { action: 'feedback', decisions: { a: right }, checked: ['a'], edits: { b: { title: 'Renamed', steps: same } } }).fixes.map(x => x.workflowId), ['b']);
   // Its steps were wrong, so what was asked for on them no longer holds.
   assert.deepEqual(submit(dir, { action: 'feedback', decisions: { a: right }, checked: ['a'], edits: { b: { steps: [{ id: 'one', label: 'Corrected' }] } } }).fixes, []);
 });
