@@ -2,6 +2,7 @@
 import { resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { assign, handoff } from './lib/assign.mjs';
+import { isFresh } from './lib/audit.mjs';
 import { auto } from './lib/auto.mjs';
 import { coverage } from './lib/coverage.mjs';
 import { crawl } from './lib/crawl.mjs';
@@ -9,7 +10,7 @@ import { launchBrowser, phonesFor } from './lib/drivers/web.mjs';
 import { evidenceProblems } from './lib/evidence.mjs';
 import { completeFinish, finish } from './lib/finish.mjs';
 import { askOnPage, awaitSignIn, beginAudit, noBrowser, openBrowser, serveLive, serving, showSignIn, startLive, takeOver, wasSeen } from './lib/live.mjs';
-import { carriedDecisions, describeMemory, ignoreIssue, isFresh, loadMemory } from './lib/memory.mjs';
+import { carriedDecisions, describeMemory, ignoreIssue, loadMemory } from './lib/memory.mjs';
 import { nameProblems } from './lib/names.mjs';
 import { report } from './lib/report.mjs';
 import { agreements, startReview, submit, walkedUrls } from './lib/review.mjs';

@@ -5,7 +5,7 @@ import { brief } from './crawl.mjs';
 import { resolveValue } from './safety.mjs';
 import { openIos } from './drivers/ios.mjs';
 import { findAll, headingOf, screenOf, scrollsOf, skipReason } from './drivers/ios-screen.mjs';
-import { currentMarks } from './memory.mjs';
+import { currentMarks } from './audit.mjs';
 import { hasState, readState, stateDir, writeState } from './state.mjs';
 
 function proposal(page, root) {

@@ -1,7 +1,7 @@
 import { mkdirSync, readdirSync, rmSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import { openWeb, phonesFor } from './drivers/web.mjs';
-import { currentMarks } from './memory.mjs';
+import { currentMarks } from './audit.mjs';
 import { stateDir, writeState } from './state.mjs';
 import { isAllowed, isOffLimits, isRiskyLink } from './safety.mjs';
 import { reporter } from './underway.mjs';
