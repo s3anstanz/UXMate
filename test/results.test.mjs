@@ -348,8 +348,15 @@ test('the report always opens on the whole workflow board, with findings beside 
   assert.equal(size, 1);
   // This copy cannot send anything, so it ends on a button that copies.
   await board.getByRole('button', { name: 'Start with Flow a' }).click();
+  await board.getByRole('button', { name: 'Not quite' }).click();
+  await board.getByRole('button', { name: /The steps are wrong/ }).click();
+  await board.getByLabel('What the user wants').fill('Buy a plan');
+  await board.getByRole('button', { name: 'Done' }).click();
   await board.getByRole('button', { name: 'Yes, next' }).click();
-  await board.getByRole('button', { name: 'Copy for your agent' }).waitFor();
+  await p.evaluate(() => { document.querySelector('#board').contentWindow.navigator.clipboard.writeText = async text => { window.copied = text; }; });
+  await board.getByRole('button', { name: 'Copy for your agent' }).click();
+  await p.waitForFunction(() => window.copied);
+  assert.match(await p.evaluate(() => window.copied), /What the user wants — Buy a plan/);
   assert.equal(await board.getByRole('button', { name: /^Send/ }).count(), 0);
   await p.click('[data-view=results]');
   assert.match(await p.innerText('main'), /Nothing has been tested yet/);

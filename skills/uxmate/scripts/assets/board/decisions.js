@@ -61,16 +61,22 @@ function confirm(id = at.wf) {
 function leaveOut(id = at.wf) {
   const w = byId.get(id); if (!w || shut() || w.added) return;
   if (at.walking) { hush(); stop(); at.mode = 'route'; at.key = null; }
+  const edited = X.edits[id];
   change(id, 'left out', () => { delete X.ok[id]; delete X.edits[id]; D[id] = { verdict: 'not_real', comment: comment(id), accurate: false, testCurrent: false }; });
+  if (edited) rebuild();
   say(`${w.title}: left out`); redraw(); refit();
 }
+/** Screens are drawn from the edited steps, so they are built again when edits are dropped or come back. */
+function rebuild() { if (dialog.open) { reshape = true; refresh(); } else relayout(); }
 function putBack(id = at.wf) { change(id, 'put back', () => { delete X.ok[id]; delete D[id]; }); redraw(); refit(); }
 function onward() { const t = todo(at.wf); stage.focus({ preventScroll: true }); t ? visit(t.id) : openSend(); }
 function undo() {
   const last = past.pop(); if (!last || shut()) return;
   const put = (all, value) => { if (value === undefined) delete all[last.id]; else all[last.id] = value; };
+  const edit = X.edits[last.id];
   put(D, last.was); put(X.ok, last.ok); put(X.edits, last.edit);
-  save(); refresh(); dialog.open ? openList() : goRoute(last.id); say(`Undone. ${byId.get(last.id).title} is back as it was.`);
+  save(); if (edit !== last.edit) rebuild(); else refresh();
+  dialog.open ? openList() : goRoute(last.id); say(`Undone. ${byId.get(last.id).title} is back as it was.`);
 }
 /** Everything that shows an answer, drawn again. */
 function redraw() { if (dialog.open && dialog.classList.contains('all')) return openList(); if (page) renderPage(); renderTop(); renderDock(); wake(); }
@@ -222,6 +228,7 @@ function reviewText() {
       `    ${answer(w)} · ${plural(willTest() ? checks(w) : 0, 'check')}`,
       wayOf(w) === 'accept' && settled(D[w.id]) && '    Better way — Build it',
       wayOf(w) === 'retry' && settled(D[w.id]) && '    Better way — Suggest another one',
+      X.edits[w.id] && `    What the user wants — ${literal(w.goal)}`,
       (w.added || X.edits[w.id]) && '    Steps — ' + literal(w.steps.map(s => s.label).join(' → ')),
       ...(X.ok[w.id] ? problemsOf(w).map(p => `    ${wanted(p) ? 'Fix' : 'Skip'} — ${literal(`${p.f.problem} (step: ${p.s.label}${p.f.only ? `, ${SIZE[p.f.only]}` : ''})`)}`) : []),
       ...notesIn(w).map(n => `    Note${n.step ? ` on step “${literal(n.step.label)}”` : ''}${n.problem ? `, ${literal(n.problem)}` : ''} — ${literal(n.text)}`),

@@ -243,6 +243,17 @@ test('notes reach the agent with the place they belong to', async t => {
   assert.match(readFileSync(join(dir, '.uxmate', 'fixes.md'), 'utf8'), /Keep the title field/);
 });
 
+test('leaving a workflow out drops its edits from the board too, and undo brings them back', async t => {
+  const { page } = await board(t, [flow('a', { steps: [step('one', [], shot('one'))] }), flow('b')]), dock = page.locator('#dock');
+  const name = title => page.locator('#top h1', { hasText: title });
+  await visit(page, /Flow a/); await notQuite(page, /The steps are wrong/);
+  await page.getByLabel('Workflow name').fill('Renamed'); await page.getByRole('button', { name: 'Done' }).click();
+  await name('Renamed').waitFor();
+  await page.keyboard.press('x'); await name('Flow a').waitFor();
+  await pressButton(dock, 'Put it back'); await dock.getByRole('heading', { name: 'Is this how people flow a?' }).waitFor();
+  await page.keyboard.press('Control+z'); await page.keyboard.press('Control+z'); await name('Renamed').waitFor();
+});
+
 test('answers, edits, and additions survive a reload', async t => {
   const { page } = await board(t, [flow('a', { steps: [step('one', [], { ...shot('one'), friction })] }), flow('b')]), list = listOf(page);
   await visit(page, /Flow a/);
