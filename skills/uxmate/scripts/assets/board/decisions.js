@@ -242,7 +242,7 @@ let page = null;
 function closePage() { if (!page) return; page = null; renderPage(); }
 function renderPage() {
   const el = $('#page'); el.hidden = !page; stage.classList.toggle('paged', !!page); stage.inert = !!page; if (!page) return el.replaceChildren();
-  const fixes = fixList(), on = WF.filter(w => tested(D[w.id])), way = v => WF.filter(w => !w.added && settled(D[w.id]) && wayOf(w) === v && D[w.id].verdict !== 'not_real'), build = way('accept'), rethink = way('retry');
+  const fixes = fixList(), on = WF.filter(checks), way = v => WF.filter(w => !w.added && settled(D[w.id]) && wayOf(w) === v && D[w.id].verdict !== 'not_real'), build = way('accept'), rethink = way('retry');
   const redo = WF.filter(reworded), added = WF.filter(w => w.added), out = WF.filter(w => D[w.id]?.verdict === 'not_real'), open = WF.filter(w => !reviewed(w)), said = WF.flatMap(w => notesIn(w).filter(n => !n.problem || !X.ok[w.id] || !settled(D[w.id])).map(n => [w, n]));
   const part = (title, sub, ...kids) => h('section', {}, h('h3', {}, title), sub ? h('p', {}, sub) : null, kids);
   const names = (list, more = () => null) => h('ul', {}, list.map(w => h('li', {}, h('i', { 'aria-hidden': 'true' }), h('span', {}, w.title), more(w))));
@@ -272,6 +272,6 @@ async function send() {
   sending = false;
   if (at.problem) return renderDock();
   try { localStorage.removeItem(store); } catch {}
-  past.length = 0; if (dialog.open) dialog.close(); at.sum = { kind, runs: runs(), on: WF.filter(w => tested(D[w.id])).length, fixes: fixList().length }; at.done = kind; at.since = performance.now();
+  past.length = 0; if (dialog.open) dialog.close(); at.sum = { kind, runs: runs(), on: WF.filter(checks).length, fixes: fixList().length }; at.done = kind; at.since = performance.now();
   closePage(); Object.assign(at, { mode: 'home', wf: null, key: null }); settle({ ms: 1000 }); stage.focus({ preventScroll: true });
 }

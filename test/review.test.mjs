@@ -509,6 +509,17 @@ test('notes alone can be sent or copied, without approving checks', async t => {
   assert.equal(existsSync(join(dir, '.uxmate', 'review-draft.json')), false);
 });
 
+test('a change that only has to be checked again is listed as a test, and can wait too', async t => {
+  const { page } = await board(t, [flow('a', { proposal })], { setup: dir => {
+    submit(dir, { action: 'approve', decisions: { a: { ...bad, proposal: 'accept', testCurrent: false } } });
+    writeState(dir, 'memory', { ...readState(dir, 'memory'), run: 2 });
+  } });
+  await pressButton(page.locator('#dock'), 'See what you are sending');
+  const send = page.locator('#page');
+  await send.getByRole('heading', { name: 'Test 1 workflow' }).waitFor(); await send.getByText('1 check, starting right away.').waitFor();
+  await pressButton(send, 'Don’t test yet'); await send.getByRole('heading', { name: 'Not testing yet' }).waitFor();
+});
+
 test('testing can wait: the answers go to the agent and nothing is approved', async t => {
   const { page, review } = await board(t, [flow('a')]);
   await visit(page, /Flow a/); await pressButton(page.locator('#dock'), 'Yes, next');
