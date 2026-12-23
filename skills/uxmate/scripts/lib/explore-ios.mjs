@@ -90,12 +90,11 @@ function offers(tree, navigation, skip) {
 }
 
 /** Whether a control leads to the same place from every screen: a real tab, or one in a row of three or more like it at the bottom of the screen, outside anything that scrolls. */
-function inTabBar(c, tree) {
+function inTabBar(c, tree, height) {
   if (c.containers.includes('TabBar')) return true;
   if (!c.frame || c.containers.some((k) => ['ScrollView', 'Table', 'CollectionView', 'Cell'].includes(k))) return false;
-  const bottom = Math.max(...tree.map((x) => (x.frame ? x.frame[1] + x.frame[3] : 0)));
   const row = tree.filter((x) => x.role === c.role && x.frame?.[1] === c.frame[1] && x.frame[3] === c.frame[3]);
-  return row.length > 2 && c.frame[1] > bottom - 150;
+  return row.length > 2 && c.frame[1] > height - 150;
 }
 /** What a person typed is not needed to tell screens apart, so it is not saved. */
 const unfilled = (tree) => tree.map(({ value, ...c }) => c); // eslint-disable-line no-unused-vars
@@ -128,6 +127,7 @@ export async function exploreIos(
   const driver = await open(dir, config, { approveActions });
   const start = now();
   let actions = 0,
+    height,
     current,
     root,
     remaining = 0,
@@ -165,6 +165,7 @@ export async function exploreIos(
       throw Error('Login data visible in accessibility tree. Capture suppressed');
     }
     const screen = screenOf(tree);
+    ({ height } = await driver.size());
     return { ...screen, tree };
   }
   /** Looks again for a moment when a known screen seems different, because details can load late. */
@@ -230,7 +231,7 @@ export async function exploreIos(
     if (!stays || !current) return false;
     const { tree } = await observe();
     const found = findAll(tree, action);
-    return found.length === 1 && inTabBar(found[0], tree) && !skipReason(found[0], navigation) && !tree.some((c) => c.role === 'dialog');
+    return found.length === 1 && inTabBar(found[0], tree, height) && !skipReason(found[0], navigation) && !tree.some((c) => c.role === 'dialog');
   }
   function enqueue(view, page, path) {
     const local = [];
@@ -238,7 +239,7 @@ export async function exploreIos(
       const scroll = action.type === 'swipe';
       const c = !scroll && findAll(view.tree, action)[0];
       // A tab leads to the same place from every screen, so each is followed once. The segments of one screen are not tabs.
-      const stays = Boolean(c && inTabBar(c, view.tree)), tab = stays && action.role === 'tab';
+      const stays = Boolean(c && inTabBar(c, view.tree, height)), tab = stays && action.role === 'tab';
       const key = JSON.stringify([tab ? 'tabs' : page.url, scroll ? view.viewport : null, action]);
       if (offered.has(key)) continue;
       offered.add(key);
