@@ -359,3 +359,24 @@ test('excluding a rewritten workflow also excludes its previous improvement chec
   writeState(dir, 'workflows', { workflows: [flow('a', { steps: [step('short')] })] });
   assert.deepEqual(nextRun(dir, { a: d('not_real') }), []);
 });
+
+test('old iPhone recordings are cleared, except the ones something still points to', async () => {
+  const dir = projectWith([]), root = join(dir, '.uxmate'), hours = n => `ios-${Date.now() - n * 3600000}`;
+  const add = at => { mkdirSync(join(root, 'shots', at), { recursive: true }); writeFileSync(join(root, 'shots', at, 'one.png'), PNG); return at; };
+  const there = at => existsSync(join(root, 'shots', at, 'one.png'));
+  const current = add(`a/${hours(5)}`), found = add(`a/${hours(6)}`), earlier = add(`a/${hours(7)}`), recent = add(`a/${hours(0.5)}`);
+  const unused = [add(`a/${hours(8)}`), add(`_looks/b/${hours(9)}`), add(`pages/${hours(10)}`)], web = add('x');
+  writeState(dir, 'workflows', { workflows: [flow('a', { steps: [step('one', [], { screenshot: `shots/${current}/one.png` })] })] });
+  mkdirSync(join(root, 'runs', '0', 'findings'), { recursive: true });
+  writeFileSync(join(root, 'runs', '0', 'findings', 'old.json'), JSON.stringify({ evidence: [`shots/${earlier}/one.png`] }));
+  submit(dir, { action: 'approve', decisions: { a: d('right') } });
+  assign(dir);
+  writeState(dir, 'findings/b1', bug('b1', { evidence: [`shots/${found}/one.png`] }));
+  finish(dir);
+  for (const at of [current, found, earlier, recent, web]) assert.ok(there(at), at);
+  for (const at of unused) assert.ok(!there(at), at);
+  assert.ok(!existsSync(join(root, 'baseline', 'shots', unused[0])), 'nor copied for the next run');
+  const late = add(`a/${hours(11)}`);
+  await beginAudit(dir);
+  assert.ok(!there(late) && there(found) && there(earlier));
+});

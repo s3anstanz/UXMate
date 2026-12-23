@@ -6,6 +6,7 @@ import { SIGN_IN_PHONE } from './drivers/simulator.mjs';
 import { openWeb } from './drivers/web.mjs';
 import { keepUnfinished } from './finish.mjs';
 import { loadMemory } from './memory.mjs';
+import { clearOldRecordings } from './recordings.mjs';
 import { hasLoginSteps } from './safety.mjs';
 import { confirmSignIn, forgetSession, setSignInUrl, signInStatus, startSignIn } from './session.mjs';
 import { boardData, serveBoard } from './review.mjs';
@@ -35,6 +36,7 @@ export async function beginAudit(dir) {
   if (live.run === run && await serving(dir)) return 0;
   // What an earlier audit left may be damaged. That never stops a new one.
   let kept = 0; try { kept = keepUnfinished(dir); } catch {}
+  try { clearOldRecordings(dir); } catch {}
   rmSync(firstShot(dir), { force: true });
   rmSync(join(stateDir(dir), 'looks.json'), { force: true }); // what an earlier audit looked at proves nothing about this one
   await forgetSession(dir); // a sign-in lasts for one audit
