@@ -384,6 +384,17 @@ test('a bug is not called fixed while the check that found it is blocked', () =>
   done = finishItem(dir, 'a'); assert.deepEqual([done.fixed, done.back, open(dir)], [['Lost value'], false, []], 'a blocked check of another kind changes nothing');
 });
 
+test('a bug stays open when its check reports issues but its finding is missing', () => {
+  const dir = projectWith([flow('a')]); sentAgain(dir); pass(dir, assignSent(dir, 'a'), 'issues');
+  const { fixed, back } = finishItem(dir, 'a'); assert.deepEqual([fixed, back, open(dir)], [[], true, ['Lost value']]);
+});
+
+test('an answer given in chat reaches a board that is open', () => {
+  const dir = projectWith([flow('a'), flow('b')]); openLine(dir); let was = roundOf(dir);
+  submit(dir, { action: 'feedback', decisions: { a: { ...right, verdict: 'not_real' } } }); assert.notEqual(roundOf(dir), was); was = roundOf(dir); assert.equal(roundOf(dir), was);
+  assert.equal(reviewData(dir).decisions.a.verdict, 'not_real');
+});
+
 test('a bug whose fix was not tested needs no new test once the person skips it', () => {
   const dir = projectWith([flow('a')]); sentAgain(dir); pass(dir, assignSent(dir, 'a'), 'blocked'); finishItem(dir, 'a'); yesDone(dir, [lost]);
   sendOne(dir, 'a', right, { skipped: [lost] }); assert.equal(nextStep(dir).recheck, undefined);
