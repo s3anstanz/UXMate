@@ -716,6 +716,14 @@ test('the text list leads to the end too', async t => {
   await page.locator('#page').getByText('5 checks, starting right away').waitFor();
 });
 
+test('a fix from an earlier round is listed before sending, also when only another workflow was checked', async t => {
+  const { page, review } = await board(t, [flow('a', { steps: [step('one', [], { ...shot('one'), friction })] }), flow('b')], { setup: dir => submit(dir, { action: 'feedback', decisions: { a: right }, fixes: [{ workflowId: 'a', stepId: 'one', problem: 'Extra screen' }] }) });
+  await visit(page, /Flow b/); await pressButton(page.locator('#dock'), 'Yes, next');
+  await page.locator('#page').getByText('Extra screen').waitFor();
+  await sendIt(page);
+  assert.deepEqual((await review.done).fixes.map(f => f.problem), ['Extra screen']);
+});
+
 test('changing one answer from an earlier round leaves the other skipped problems skipped', async t => {
   const small = { problem: 'Gray text', why: 'Hard to read', severity: 'low' };
   const { page, review } = await board(t, [flow('a', { steps: [step('one', [], { ...shot('one'), friction: [...friction, small] })] }), flow('b')], { setup: dir => submit(dir, { action: 'feedback', decisions: { a: right } }) }), list = listOf(page);
