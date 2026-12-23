@@ -253,18 +253,14 @@ test('a new screen’s arrow draws itself in, and is there at once with reduced 
   }
 });
 
-test('trays and their screens move together when the board makes room', async t => {
+test('workflows glide to their new places when the board makes room', async t => {
   const dir = await project(), { url } = await live(t, dir), some = n => ({ workflows: 'abcdefg'.slice(0, n).split('').map(recorded) });
   writeState(dir, 'exploration', pages(1)); writeState(dir, 'workflows', some(2));
   const { page } = await watch(t, url, { motion: true });
   await until(async () => await page.locator('.place:visible').count() === 2); await sleep(1500);
-  await page.evaluate(() => { window.out = 0; window.seen = new Set(); const look = () => {
-    const shown = q => [...document.querySelectorAll(q)].filter(e => e.style.display !== 'none').map(e => e.getBoundingClientRect()), trays = shown('.place');
-    const loose = shown('.hit').filter(r => r.width > 4 && !trays.some(p => r.left >= p.left - 2 && r.right <= p.right + 2 && r.top >= p.top - 2 && r.bottom <= p.bottom + 2));
-    window.out = Math.max(window.out, loose.length); window.seen.add(Math.round(trays[0]?.width)); requestAnimationFrame(look); }; look(); });
+  await page.evaluate(() => { window.seen = new Set(); const look = () => { window.seen.add(Math.round(document.querySelector('.place').getBoundingClientRect().left)); requestAnimationFrame(look); }; look(); });
   writeState(dir, 'workflows', some(7)); await until(async () => await page.locator('.place:visible').count() === 7); await sleep(1200);
-  const { out, sizes } = await page.evaluate(() => ({ out: window.out, sizes: window.seen.size }));
-  assert.ok(sizes > 3, 'the trays were seen moving'); assert.equal(out, 0);
+  assert.ok(await page.evaluate(() => window.seen.size) > 3, 'the workflows were seen moving'); assert.deepEqual(await page.evaluate(collisions), []);
 });
 
 test('a file caught halfway through being written changes nothing on the page', async t => {
@@ -350,13 +346,19 @@ test('a bug on the live page counts only when the report would count it', async 
   assert.equal(progress(dir).note, 'So far: 1 confirmed bug, 1 possible bug to repeat, 1 UX finding.');
 });
 
+test('a workflow says all checks passed only when they did', async t => {
+  const dir = await project(), { url } = await live(t, dir), jobs = approved(dir, 'a', 'b'), { page } = await watch(t, url), tile = name => page.locator('.place', { hasText: name });
+  for (const j of jobs) result(dir, j.id, j.id === 'b--edge' ? 'blocked' : 'passed');
+  await tile('Flow a').getByText('All checks passed').waitFor(); await tile('Flow b').getByText('1 could not finish', { exact: true }).waitFor();
+});
+
 test('checks and findings land on their workflow, and the tab becomes the report', async t => {
   const dir = await project(), { url } = await live(t, dir), jobs = approved(dir, 'a', 'b'), { page, errors } = await watch(t, url), tray = page.locator('.place', { hasText: 'Flow a' });
   await tray.getByText('0 of 5 checks done').waitFor();
   finding(dir, 'x', 'a--edge'); result(dir, 'a--edge', 'issues');
-  await tray.getByText('1 of 5 checks done').waitFor(); await tray.getByText('1 possible bug').waitFor();
+  await tray.getByText('1 of 5 checks done, 1 possible bug').waitFor();
   finding(dir, 'x', 'a--edge', { title: '<img src=x onerror=alert(1)>', ...repeated() });
-  await tray.getByText('1 bug', { exact: true }).waitFor();
+  await tray.getByText('1 of 5 checks done, 1 bug', { exact: true }).waitFor();
   await page.getByRole('button', { name: 'Results' }).click();
   await page.locator('#dialog').getByText('Confirmed bug, high severity').waitFor(); await page.locator('#dialog').getByText('<img src=x onerror=alert(1)>').waitFor();
   await page.getByRole('button', { name: 'Close' }).click();
@@ -449,7 +451,7 @@ test('nothing on the live page covers or cuts off anything else, at any size', a
       found.push(...await page.evaluate(() => {
         const out = [], box = q => document.querySelector(q)?.getBoundingClientRect(), dock = box('#dock');
         if (document.documentElement.scrollWidth > innerWidth) out.push('scrolls sideways');
-        for (const el of document.querySelectorAll('#dock .doing *, #dock .side *')) { const r = el.getBoundingClientRect(); if (r.width && (r.right > dock.right || r.bottom > dock.bottom + 1 || r.top < dock.top - 1)) out.push(`${el.textContent} leaves the panel`); }
+        for (const el of document.querySelectorAll('#dock .turn, #dock .q *, #dock .acts *')) { const r = el.getBoundingClientRect(); if (r.width && (r.right > dock.right || r.bottom > dock.bottom + 1 || r.top < dock.top - 1)) out.push(`${el.textContent} leaves the panel`); }
         if (!document.querySelector('#wait').hidden) for (const el of document.querySelectorAll('#wait .frame')) { const r = el.getBoundingClientRect(); if (r.width && (r.bottom > dock.top || r.top < 60)) out.push('a frame runs under a bar'); }
         return out;
       }).then(all => all.map(b => `${name} ${at}: ${b}`)));
@@ -462,8 +464,8 @@ test('nothing on the live page covers or cuts off anything else, at any size', a
       await page.route('**/pulse*', async r => { const got = await (await r.fetch()).json(); await r.fulfill({ json: { live: { ...got.live, quiet: 0, stage: 0, signIn: { ...signIn, url: 'https://auth.a-rather-long-practice-name.example.com/sign-in' } } } }); });
       await page.waitForTimeout(1300);
       found.push(...await page.evaluate(() => {
-        const out = [], dock = document.querySelector('#dock').getBoundingClientRect(), kids = [...document.querySelectorAll('#dock .doing > *, #dock .side > *')];
-        for (const el of document.querySelectorAll('#dock .doing *, #dock .side *')) { const r = el.getBoundingClientRect(); if (r.width && (r.right > dock.right + 1 || r.left < dock.left - 1 || r.bottom > dock.bottom + 1 || r.top < dock.top - 1)) out.push(`${el.textContent} leaves the panel`); }
+        const out = [], dock = document.querySelector('#dock').getBoundingClientRect(), kids = [...document.querySelectorAll('#dock .turn, #dock .q > *, #dock .acts > *')];
+        for (const el of document.querySelectorAll('#dock .turn, #dock .q *, #dock .acts *')) { const r = el.getBoundingClientRect(); if (r.width && (r.right > dock.right + 1 || r.left < dock.left - 1 || r.bottom > dock.bottom + 1 || r.top < dock.top - 1)) out.push(`${el.textContent} leaves the panel`); }
         const card = document.querySelector('#signin .gate'), room = document.querySelector('#signin');
         if (card) { if (room.getBoundingClientRect().bottom > dock.top + 1) out.push('the card runs under the panel'); const c = card.getBoundingClientRect(), all = [...card.querySelectorAll('h2, p, input, button')].filter(e => e.offsetWidth); if (c.left < 0 || c.right > innerWidth) out.push('the card runs off the side'); if (innerHeight >= 640 && room.scrollHeight > room.clientHeight + 1) out.push(`the card does not fit by ${room.scrollHeight - room.clientHeight}`);
           for (const el of all) if (el.scrollWidth > el.clientWidth + 1 && el.tagName !== 'INPUT') out.push(`${el.textContent} is cut off`);

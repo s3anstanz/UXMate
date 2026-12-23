@@ -111,8 +111,9 @@ and Apple's license are always left to the person, with the exact step to take.
 
 ## The workflow board
 
-- **All workflows** - the home view. Each workflow is a panel of small screens with its
-  rough spots marked.
+- **All workflows** - the home view. Each workflow is one picture, its name and one
+  line that says where it stands. Workflows to check come first and are large. Those that are
+  ready to send, with the agent or finished are small rows under them.
 - **One workflow** - real screenshots in order, each with its step and what is wrong.
   Side paths sit in their own panel, numbered 1a, 1b.
 - **What to decide** - a list beside the screens, or under them in a narrow window. It holds
@@ -156,6 +157,8 @@ How it does that:
   Screens that were already there keep their place, and an arrow draws itself to each new one.
 - The view follows the newest screen, then the workflow being recorded. It stops when the person scrolls away
   or opens something, and **Follow** starts it again.
+- The bar at the bottom is the same one as in the review. It says what the agent is doing, or that it is the
+  person's turn, such as when the app needs a sign-in.
 - It never looks blank or falsely busy. The app's first screen shows while the code is read, light passes over
   the screens during stages with no pictures of their own, and after ten quiet minutes the motion
   stops and the page says the agent may have stopped.

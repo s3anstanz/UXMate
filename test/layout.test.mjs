@@ -47,18 +47,18 @@ test('a side path shares the last row when there is space, and starts a new one 
   assert.equal(own[1][0].row, own[0][4].row + 1);
 });
 
-test('trays never touch, are equally wide, and hold all of their screens', () => {
+test('workflows on the wall never touch, stay inside the width, and keep room for their words', () => {
   const roll = dice(11);
   for (let run = 0; run < 600; run++) {
-    const items = Array.from({ length: roll(1, 20) }, () => ({ n: roll(1, 14), head: wraps(roll(4, 60)) }));
-    const room = { w: roll(340, 2500), h: roll(300, 1200) }, o = { aspect: 1024 / 700, gap: 16, pad: 16, between: 10, most: 240, least: 40, cozy: 72, narrowest: 150 };
-    const p = Layout.shelf(items, room, o);
-    p.trays.forEach((a, i) => p.trays.slice(i + 1).forEach(b => assert.ok(apart(a, b), `run ${run}`)));
-    p.trays.forEach((t, i) => {
-      assert.equal(t.w, p.trays[0].w); assert.equal(t.frames.length, items[i].n);
-      assert.ok(t.x >= 0 && t.x + t.w <= room.w + .01, `run ${run}: inside the width`);
-      for (const f of t.frames) assert.ok(f.x >= t.x + o.pad - .01 && f.x + p.k <= t.x + t.w - o.pad + .01 && f.y >= t.y + items[i].head(t.w) - .01 && f.y + p.k / o.aspect <= t.y + t.h - o.pad + .01, `run ${run}`);
-    });
+    const groups = Array.from({ length: roll(1, 4) }, (_, g) => ({ small: g > 0, head: () => 40, items: Array.from({ length: roll(1, 12) }, () => wraps(roll(4, 60))) }));
+    const room = { w: roll(340, 2500), h: roll(300, 1200) }, o = { gap: 16, apart: 28, most: 320, least: 150, cozy: 200, low: 64, thumb: 90, pic: w => Math.round(w * .62) };
+    const p = Layout.wall(groups, room, o), tiles = p.groups.flatMap((g, n) => g.tiles.map((t, i) => ({ ...t, words: groups[n].items[i], small: groups[n].small, top: g.y + 40 })));
+    p.groups.forEach((g, n) => assert.equal(g.tiles.length, groups[n].items.length));
+    tiles.forEach((a, i) => tiles.slice(i + 1).forEach(b => assert.ok(apart(a, b), `run ${run}`)));
+    for (const t of tiles) {
+      assert.ok(t.x >= 0 && t.x + t.w <= room.w + .01, `run ${run}: inside the width`); assert.ok(t.y >= t.top, `run ${run}: below its title`);
+      assert.ok(t.small ? t.h >= t.words(t.w - o.thumb) : t.h - t.pic.h >= t.words(t.w), `run ${run}: the words fit`);
+    }
     assert.equal(p.fits, p.h <= room.h);
   }
 });

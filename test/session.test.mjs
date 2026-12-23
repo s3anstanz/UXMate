@@ -211,7 +211,7 @@ test('the live page asks for the sign-in, holds the crawl until it is there, and
   const [r] = await Promise.all([run(dir, 'crawl'), page.locator('#signin').getByText('You\u2019re in').waitFor()]);
   assert.equal(readState(dir, 'config').signInUrl, `${app.url}/enter`);
   assert.equal(r.code, 0, r.err); assert.match(r.out, /Opened 3 pages/);
-  await page.locator('#dock').getByText('You are signed in').waitFor();
+  await page.locator('#dock').getByRole('button', { name: 'Switch account' }).waitFor();
   await page.locator('#signin').waitFor({ state: 'hidden' });
   // Switching account happens in the same place, and can be left again.
   await page.getByRole('button', { name: 'Switch account' }).click();

@@ -225,8 +225,7 @@ function sendBar() {
 }
 function renderDock() {
   const el = $('#dock'), w = byId.get(at.wf); let kids;
-  el.className = B.live ? 'live' : 'ask';
-  if (B.live) kids = [h('div', {}, h('h1', {}, B.live.report ? 'The audit is finished' : B.project), h('p', { class: 'goal' }, B.live.note ?? WHILE[B.live.stage])), liveNow(), liveWhen()];
+  if (B.live) kids = liveBar();
   else if (page) kids = sendBar();
   else if (w) kids = question(w);
   else if (at.mode === 'map') {

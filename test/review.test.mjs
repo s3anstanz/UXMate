@@ -253,6 +253,17 @@ test('notes reach the agent with the place they belong to', async t => {
   assert.match(readFileSync(join(dir, '.uxmate', 'fixes.md'), 'utf8'), /Keep the title field/);
 });
 
+test('leaving a workflow out drops its edits from the board too, and undo brings them back', async t => {
+  const { page } = await board(t, [flow('a', { steps: [step('one', [], shot('one'))] }), flow('b')]), dock = page.locator('#dock');
+  const name = title => page.locator('#top h1', { hasText: title });
+  await visit(page, /Flow a/); await notQuite(page, /The steps are wrong/);
+  await page.getByLabel('Workflow name').fill('Renamed'); await page.getByRole('button', { name: 'Done' }).click();
+  await name('Renamed').waitFor();
+  await page.keyboard.press('x'); await name('Flow a').waitFor();
+  await pressButton(dock, 'Put it back'); await dock.getByRole('heading', { name: 'Is this how people flow a?' }).waitFor();
+  await page.keyboard.press('Control+z'); await page.keyboard.press('Control+z'); await name('Renamed').waitFor();
+});
+
 test('answers, edits, and additions survive a reload', async t => {
   const { page } = await board(t, [flow('a', { steps: [step('one', [], { ...shot('one'), friction })] }), flow('b')]), list = listOf(page);
   await visit(page, /Flow a/);
@@ -835,6 +846,14 @@ test('a workflow whose better way was built can be renamed and sent again', asyn
   await visit(page, /Flow a/); await page.keyboard.press('e'); await page.getByRole('textbox', { name: 'Workflow name' }).fill('Better name'); await pressButton(page.getByRole('dialog'), 'Done');
   await sendNow(page); while (loadLine(dir).items[0].state === 'done') await page.waitForTimeout(50);
   assert.equal(loadLine(dir).items[0].decision.proposal, 'keep_current');
+});
+
+test('the Tab key goes through the workflows in the order they are shown', async t => {
+  const { page } = await board(t, [flow('a'), flow('b'), flow('c')], { setup: dir => writeState(dir, 'line', finished) });
+  const names = () => page.locator('.place').evaluateAll(all => all.map(e => e.getAttribute('aria-label')));
+  assert.deepEqual(await names(), ['Flow b. No problems found.', 'Flow c. No problems found.', 'Flow a. Done.']);
+  await visit(page, /Flow b/); await saveForLater(page); await pressButton(page, 'All workflows');
+  await page.locator('.place').first().waitFor(); assert.deepEqual(await names(), ['Flow c. No problems found.', 'Flow b. Ready to send.', 'Flow a. Done.']);
 });
 
 test('undo takes back an edit first, and only then the answer before it', async t => {
