@@ -105,7 +105,7 @@ async function pulse() {
     const r = await fetch(link('pulse')); if (!r.ok) throw 0;
     const { live, round } = await r.json(), changed = !live !== !B.live || (live ? live.version !== B.live.version : round !== B.round);
     lost = 0;
-    if (changed && !race && !at.walking && !fingers.size && !dialog.open && performance.now() - lastInput > SETTLE) {
+    if (changed && !at.walking && !fingers.size && !dialog.open && performance.now() - lastInput > SETTLE) {
       const d = await fetch(link('data')); if (d.ok) await take(await d.json());
     } else if (live && B.live) { Object.assign(B.live, live, { version: B.live.version }); waitingRoom(); showLive(); }
   } catch { lost++; showLive(); }
@@ -138,7 +138,7 @@ const tellServer = async (path, body) => {
 };
 const KEY = 'M15.5 3a5.5 5.5 0 0 0-5.3 7L3 17.2V21h3.8v-2.4h2.4v-2.4h2.3l1.6-1.6A5.5 5.5 0 1 0 15.5 3Zm1.6 5.6a1.6 1.6 0 1 1 0-3.2 1.6 1.6 0 0 1 0 3.2Z';
 const TICK = 'M9.6 17.6 4.4 12.4l1.9-1.9 3.3 3.3 8.1-8.1 1.9 1.9z';
-let gate = null, wanted = false, welcome = false, was = '';
+let gate = null, askedIn = false, welcome = false, was = '';
 /**
  * Signing in, the one place it happens: the app behind frosted glass, in a browser window of its own. The button opens
  * Chrome at the address in the bar. Once the person is in, the glass clears and their app is there.
@@ -150,7 +150,7 @@ function buildGate() {
   el.behind = h('div', { class: 'behind' }); el.badge = h('div', { class: 'badge', 'aria-hidden': 'true' }, svg);
   el.title = h('h2', {}); el.text = h('p', { role: 'status' }); el.oops = h('p', { class: 'oops', role: 'alert' });
   el.go = h('button', { class: 'btn go big', type: 'submit' }); el.other = h('button', { class: 'quiet', type: 'button', onclick: () => el.instead() });
-  const open = async e => { e.preventDefault(); if (el.go.hidden) return; el.go.disabled = true; const s = B.live.signIn, said = await (s.phone && s.state === 'open' ? tellServer('signedin') : tellServer('signin', { url: el.field.value })); el.go.disabled = false; el.oops.textContent = said; if (!said) wanted = false; };
+  const open = async e => { e.preventDefault(); if (el.go.hidden) return; el.go.disabled = true; const s = B.live.signIn, said = await (s.phone && s.state === 'open' ? tellServer('signedin') : tellServer('signin', { url: el.field.value })); el.go.disabled = false; el.oops.textContent = said; if (!said) askedIn = false; };
   el.box = h('form', { class: 'gate', onsubmit: open }, h('div', { class: 'bar' }, h('i', { 'aria-hidden': 'true' }), h('i', { 'aria-hidden': 'true' }), h('i', { 'aria-hidden': 'true' }), B.live.signIn.phone ? h('span', { class: 'phone-name' }, B.live.signIn.phone) : h('label', { for: 'where' }, h('span', {}, 'Sign-in page'), el.field)),
     h('div', { class: 'view' }, el.behind, h('div', { class: 'ask-in' }, el.badge, el.title, el.text, el.oops, el.go, el.other, h('p', { class: 'small' }, B.live.signIn.phone ? 'UXMate never sees your password, and deletes this simulator when the audit ends.' : 'UXMate never sees your password, and forgets the sign-in when this audit ends.'))));
   $('#signin').append(el.box);
@@ -170,7 +170,7 @@ function signInCard() {
   const on = !!B.live && (wantsSignIn() || welcome); document.body.classList.toggle('signing', on); room.hidden = !on;
   if (!on) { if (gate) { gate.box.remove(); gate = null; } return; }
   const fresh = !gate; gate ??= buildGate(); putBehind(gate);
-  const mode = welcome ? 'in' : s.state === 'open' ? s.checking === 'starting' ? 'starting' : s.checking ? 'checking' : 'open' : 'ask', sig = [mode, s.problem, s.url, wanted].join();
+  const mode = welcome ? 'in' : s.state === 'open' ? s.checking === 'starting' ? 'starting' : s.checking ? 'checking' : 'open' : 'ask', sig = [mode, s.problem, s.url, askedIn].join();
   if (gate.sig === sig) return; gate.sig = sig;
   const { box, field, path, title, text, oops, go, other } = gate, busy = mode !== 'ask';
   box.dataset.mode = mode; path.setAttribute('d', mode === 'in' ? TICK : KEY);
@@ -181,10 +181,10 @@ function signInCard() {
   const inPhone = mode === 'open' && s.phone;
   go.textContent = inPhone ? 'I\u2019m signed in' : s.phone ? s.problem ? 'Try again' : 'Open the simulator' : s.problem ? 'Try again in Chrome' : 'Sign in with Chrome'; go.hidden = busy && !inPhone;
   other.hidden = ['in', 'checking', 'starting'].includes(mode) || !!inPhone;
-  other.textContent = busy ? 'I\u2019m in, but the window is still open' : wanted ? 'Not now' : 'Continue without signing in';
-  gate.instead = () => busy ? tellServer('signedin') : wanted ? (wanted = false, signInCard(), showLive()) : tellServer('skip');
+  other.textContent = busy ? 'I\u2019m in, but the window is still open' : askedIn ? 'Not now' : 'Continue without signing in';
+  gate.instead = () => busy ? tellServer('signedin') : askedIn ? (askedIn = false, signInCard(), showLive()) : tellServer('skip');
 }
-const wantsSignIn = () => lost <= 15 && !B.live.report && (['needed', 'open'].includes(B.live.signIn?.state) || wanted && !!B.live.signIn);
+const wantsSignIn = () => lost <= 15 && !B.live.report && (['needed', 'open'].includes(B.live.signIn?.state) || askedIn && !!B.live.signIn);
 /** For an app that opens on a public page, or after changing your mind. */
 const canSignIn = () => !wantsSignIn() && !stuck() && !B.live.report && B.live.stage < 4 && ['none', 'skipped', 'done'].includes(B.live.signIn?.state);
 
@@ -199,7 +199,7 @@ function liveNow() {
 }
 const canSee = () => at.wf ? !!testsOn(at.wf) : B.live.stage === 5 && !!B.testing && WF.some(w => testsOn(w.id));
 const liveWhen = () => h('div', { class: 'side' }, h('p', { class: stuck() ? 'warn' : null }, lost > 15 ? 'The audit carries on. Ask your agent to run “uxmate live” to bring this page back.' : stuck() ? 'The agent may have stopped, so check on it. Everything so far is saved.' : B.live.report ? 'Everything is saved.' : B.live.quiet > QUIET ? `Last update ${minutes(B.live.quiet)} ago` : B.live.signIn?.state === 'done' ? 'You are signed in' : 'Updated just now'),
-  canSignIn() || canFollow() || canSee() ? h('div', {}, canSee() ? h('button', { class: 'btn', onclick: () => openFound(at.wf) }, 'Results') : null, canFollow() ? h('button', { class: 'btn', title: 'Keep the newest screens in view', onclick: followAgain }, 'Follow') : null, canSignIn() ? h('button', { class: 'btn', onclick: () => { wanted = true; showLive(); } }, B.live.signIn.state === 'done' ? 'Switch account' : 'Sign in') : null) : null);
+  canSignIn() || canFollow() || canSee() ? h('div', {}, canSee() ? h('button', { class: 'btn', onclick: () => openFound(at.wf) }, 'Results') : null, canFollow() ? h('button', { class: 'btn', title: 'Keep the newest screens in view', onclick: followAgain }, 'Follow') : null, canSignIn() ? h('button', { class: 'btn', onclick: () => { askedIn = true; showLive(); } }, B.live.signIn.state === 'done' ? 'Switch account' : 'Sign in') : null) : null);
 /** Draws the panel again only when its words change, so it never takes the focus away. */
 function showLive() {
   signInCard();

@@ -59,7 +59,7 @@ During an interactive audit, screens and workflows appear in a browser tab as UX
 1. **Map.** Your assistant reads the code to identify screens, forms, roles and states.
 2. **Explore.** UXMate opens the running app, captures what it can reach and lists anything it missed and why.
 3. **Define workflows.** Reviewers compare evidence from the code, the live app, and the docs and tests. The board shows disagreements. If one agent handled all three reviews, its agreement counts once.
-4. **Review.** Mark the steps **Accurate** and rate whether the workflow **Feels good**. Choose **Flag friction** to compare a proposed improvement with the current flow.
+4. **Review.** For each workflow, say whether this is how people do it, and choose which problems to fix. Where a better way is suggested, compare it with today's steps.
 5. **Test.** Simulated users and QA testers work through the checks you approved. A bug stays unconfirmed until a second tester reproduces it.
 
 In the sample sales app below, the tester entered **$12,500** and the app saved **$12**. Checking that the Save button worked would have missed the bug.
@@ -71,13 +71,13 @@ In the sample sales app below, the tester entered **$12,500** and the app saved 
 
 ## Review workflows and send feedback
 
-Start in **Overview** or **All screens**. Open a workflow to correct its steps or exclude it. Select a marker to inspect the evidence, or choose **View phone issue** to jump to the affected step.
+Start in **Workflows** or **All screens**. Open a workflow and the bar at the bottom asks one question: is this how people do it?
 
-- **Save comment** lets you leave feedback without rating the workflow. **Save review** stores the whole draft so you can resume with `uxmate review` on the same run and workflow version.
-- **Add to fixes** (F) selects a problem for your assistant. **Agent notes** previews the request. Sending or approving the review writes the selected requests to `.uxmate/fixes.md`.
-- **Send feedback to agent** returns your review to the waiting assistant. Ask it to revise the workflows and reopen the board. Use **Copy for chat** to take the review to another conversation.
+- **Fix it** or **Skip** sits on every problem in the list beside the screens, including the ones that only happen on a phone. Problems start as **Fix it**. Select one to see it on its screen, and **What your agent gets** to preview the request.
+- **Yes, next** says the steps are right and moves on. **Not quite** lets you correct the steps, leave the workflow out or ask for an easier way.
+- **Tell your agent** takes a note on a problem, a step or the whole workflow. A green check shows it is saved. Everything saves by itself, so you can resume with `uxmate review` on the same run and workflow version.
 
-Select **Finish review** to check the decisions and test count. Only **Approve and run** starts the displayed checks. If all decisions are settled and the count is zero, choose **Finalize without testing**. Accepted proposals go to `.uxmate/ux-backlog.md`. You decide separately which changes to implement.
+You can send after checking only some of the workflows. The last page lists what will be tested, fixed and built, and what is left alone. **Send to your agent** starts the tests it lists. Choose **Don't test yet** there to send your answers without testing, or **Copy instead** to take the review to another conversation. Fix requests go to `.uxmate/fixes.md` and accepted proposals to `.uxmate/ux-backlog.md`. Your assistant asks you before it changes any code.
 
 ## Read your results
 

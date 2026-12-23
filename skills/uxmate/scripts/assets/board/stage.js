@@ -14,11 +14,12 @@ const mainCards = is => is.cards.filter(c => c.kind === 'now');
 const narrow = () => W <= 760;
 /** The one screen being looked at closely, if any. */
 const focus = () => (at.mode === 'step' || at.mode === 'map') && cards.get(at.key) || null;
-const compares = is => !!is.w?.proposal && D[is.id]?.verdict === 'bad_ux';
 /** The part of the window that no bar covers. */
 function room() {
   const side = narrow() ? 16 : 32, gap = narrow() ? 14 : 20;
-  return { x: side + railWidth(), y: TOP + gap, w: W - side * 2 - railWidth(), h: Math.max(120, H - TOP - DOCK - gap * 2) };
+  // The list to decide sits beside the screens, or under them on a narrow window.
+  const wide = panelWide() ? panelWide() + 4 : 0, under = at.wf && sheetTall ? sheetTall + 10 : 0;
+  return { x: side, y: TOP + gap, w: W - side * 2 - wide, h: Math.max(110, H - TOP - DOCK - gap * 2 - under) };
 }
 
 // How tall a piece of text is at a given width. A hidden twin is measured, once per width.
@@ -104,11 +105,10 @@ function layHome() {
 }
 function arrange(is) {
   if (is.web) return arrangeMap(is);
-  const slim = narrow(), cell = is.cell ?? CELL, both = compares(is), cls = both ? 'foot brief' : 'foot';
-  const groups = is.groups.filter(g => !is.w || (both ? g.kind !== 'side' : g.kind !== 'prop')), titled = g => g.head && (both || !['now', 'prop'].includes(g.kind));
+  const slim = narrow(), cell = is.cell ?? CELL, both = !!is.w?.proposal, cls = 'foot', groups = is.groups;
   const p = Layout.story(groups.map(g => ({
     n: g.cards.length, join: g.kind === 'side', wide: g.kind !== 'side', flat: g.flat,
-    head: titled(g) ? w => tall(g.head, w) + (slim ? 8 : 12) : null, foot: (i, w) => tall(g.cards[i].foot, w, g.cards[i].step ? cls : g.cards[i].foot.className),
+    head: g.head ? w => tall(g.head, w) + (slim ? 8 : 12) : null, foot: (i, w) => tall(g.cards[i].foot, w, g.cards[i].step ? cls : g.cards[i].foot.className),
   })), room(), { aspect: cell.w / cell.h, gap: slim ? 24 : 40, row: slim ? 26 : 34, most: 460, least: slim ? 84 : 100, cozy: (slim ? 150 : 200) * (is.w && !both ? 1 : .7) });
   const s = p.k / cell.w, anchor = is.tray ?? home.box, x0 = anchor.x + anchor.w / 2 - p.w / 2 / s, y0 = anchor.y + anchor.h / 2 - p.h / 2 / s, out = slim ? 9 : 15;
   is.cards.forEach(c => { c.live = false; });
@@ -161,19 +161,15 @@ function rest({ s, box: b }, from) {
   const [x0, x1] = axis(b.x, b.w, r.x, r.w, W), [y0, y1] = axis(b.y, b.h, r.y, r.h, H);
   return { s, x: from ? clamp(from.x, x0, x1) : x0, y: from ? clamp(from.y, y0, y1) : y0 };
 }
-const NOTES = 312, ASIDE = 30;
-/** One screen, as large as it can be with its caption below and its comments beside it, or under it on a narrow window.
+/** Room for the line above a screen that says which step it is. */
+const TRAIL = 46;
+/** One screen, as large as it can be with its caption below and the way to the next step above.
  *  On a narrow window the caption gets the full width, because a phone screen is too thin to wrap words under. */
 function stepView(c) {
-  const r = room(), slim = narrow(), nw = slim ? r.w : NOTES, full = c.notes ? c.notesTall(nw) : 0, side = full && !slim ? NOTES + ASIDE : 0, body = c.h + rim(c) * 2;
-  let s = 1, text = 44, most = r.h, nh = Math.min(full, most), under = 0;
-  for (let i = 0; i < 4; i++) {
-    // Under the screen, long comments scroll, so the screen itself stays worth looking at.
-    if (full && slim) { most = Math.max(72, r.h - text - 14 - Math.min(body * r.w / c.w, r.h * .42)); nh = Math.min(full, most); under = nh + 14; }
-    s = Math.min((r.w - side) / c.w, Math.max(48, r.h - text - under) / body, 1 / (c.big ?? 1)); text = tall(c.foot, slim ? r.w : c.w * s, c.step ? 'foot big' : c.foot.className);
-  }
-  const left = r.x + (r.w - c.w * s - side) / 2, top = r.y + Math.max(0, r.h - Math.max(body * s + text + under, slim ? 0 : nh)) / 2 + rim(c) * s;
-  return { s, x: c.rx + (W / 2 - left) / s, y: c.ry + (H / 2 - top) / s, text, most, nw };
+  const r = room(), slim = narrow(), head = c.step ? TRAIL : 0, body = c.h + rim(c) * 2; let s = 1, text = 44;
+  for (let i = 0; i < 4; i++) { s = Math.min(r.w / c.w, Math.max(48, r.h - head - text) / body, 1 / (c.big ?? 1)); text = tall(c.foot, slim ? r.w : c.w * s, c.step ? 'foot big' : c.foot.className); }
+  const left = r.x + (r.w - c.w * s) / 2, top = r.y + head + Math.max(0, r.h - head - body * s - text) / 2 + rim(c) * s;
+  return { s, x: c.rx + (W / 2 - left) / s, y: c.ry + (H / 2 - top) / s, text };
 }
 function view(from = tracking() ? aim() : null) {
   const c = focus(); if (c) return stepView(c);
@@ -234,23 +230,21 @@ function makeLabels() {
 function addTray(is, add) {
   const w = is.w; is.head = h('div', { class: 'head' });
   const el = h('button', { class: 'place', onclick: () => visit(is.id) }, is.head);
-  const phones = phoneSteps(w).length;
-  const size = [plural(is.main, 'step'), is.sides && plural(is.sides, 'side path'), troubles(w) && plural(troubles(w), 'rough spot')].filter(Boolean).join(', ');
   is.fill = () => {
-    const d = D[is.id], v = d?.verdict, i = improvement(is.id);
-    const said = v === 'bad_ux' && d.proposal ? { accept: 'Bad UX, replace it', retry: 'Bad UX, rethink it', keep_current: 'Bad UX, keep for now' }[d.proposal] : w.added ? 'Added by you' : `${SAID[v]}${B.settledBefore?.includes(is.id) ? ', last time' : ''}`;
-    const tests = testsOn(w.id), sig = JSON.stringify([v, d?.proposal]); if (is.sig === sig) return; is.sig = sig;
-    is.head.replaceChildren(h('b', {}, w.title), ...(phones ? [h('span', { class: 'phone-alert' }, plural(phones, 'phone issue'))] : []), ...(tests ? [checksLine(tests), foundLine(tests)].filter(Boolean) : [v ? h('span', { class: `said ${v}` }, icon(v), said) : h('span', { class: 'meta' }, size)]), ...(i ? [h('span', { class: `tag ${i.status}` }, BUILT[i.status])] : changes.has(is.id) ? [h('span', { class: 'tag' }, 'Changed since last run')] : []));
-    el.setAttribute('aria-label', `${w.title}. ${tests ? `${checksLine(tests).textContent}. ${foundLine(tests)?.textContent ?? 'Nothing found so far'}` : v ? said : 'Needs your call'}. ${size}. ${phones ? plural(phones, 'phone issue') : ''}`); forget(is.head);
+    const i = improvement(is.id), n = troubles(w), out = D[is.id]?.verdict === 'not_real', done = !B.live && reviewed(w), fixes = X.ok[is.id] ? chosen(w).length : 0;
+    const said = w.added ? 'Added by you' : out ? 'Left out' : reworded(w) ? 'You changed the steps' : done ? B.settledBefore?.includes(is.id) && !X.ok[is.id] ? 'Checked last time' : fixes ? `Checked, ${plural(fixes, 'fix', 'fixes')}` : 'Checked' : n ? plural(n, 'problem') : 'No problems found';
+    const tests = testsOn(w.id), sig = `${said}${done}`; if (is.sig === sig) return; is.sig = sig;
+    is.head.replaceChildren(h('b', {}, w.title), ...(tests ? [checksLine(tests), foundLine(tests)].filter(Boolean) : [h('span', { class: done && !out ? 'said ok' : 'meta' }, done && !out ? icon('right') : null, said)]), ...(i ? [h('span', { class: `tag ${i.status}` }, BUILT[i.status])] : changes.has(is.id) ? [h('span', { class: 'tag' }, 'Changed since last run')] : []));
+    el.setAttribute('aria-label', `${w.title}. ${tests ? `${checksLine(tests).textContent}. ${foundLine(tests)?.textContent ?? 'Nothing found so far'}` : said}.`); forget(is.head);
   };
   is.fill();
   add(el, () => { const o = trayLight() * (1 - is.on); if (o < .02 || !is.tray) return null; el.tabIndex = at.mode === 'home' ? 0 : -1; return { x: sx(is.seen.x), y: sy(is.seen.y), k: is.seen.w * cam.s / is.tray.px.w, w: is.tray.px.w, h: is.seen.h * is.tray.px.w / is.seen.w, o }; });
 }
 function addHead(is, g, add) {
-  const p = is.w?.proposal, fewer = is.main - is.propMain;
+  const p = is.w?.proposal, title = (text, ...more) => h('div', { class: 'rule' }, h('h2', {}, text), more);
   const el = g.kind === 'side' ? h('div', { class: 'branch', 'aria-hidden': 'true' }, g.title) : g.kind === 'gap' || g.kind === 'loose' ? h('div', { class: 'rule' }, g.title)
-    : g.kind === 'now' && p ? h('div', { class: 'rule' }, 'Now', h('small', {}, plural(is.main, 'step')))
-    : g.kind === 'prop' ? h('div', { class: 'lead' }, h('div', { class: 'rule prop' }, 'Proposed', h('small', {}, plural(is.propMain, 'step')), fewer > 0 ? h('em', {}, `${fewer} fewer`) : null), h('p', {}, p.rationale), p.tradeoffs.length ? h('p', { class: 't' }, `Trade-offs: ${dot(p.tradeoffs.join('. '))}`) : null) : null;
+    : g.kind === 'now' && is.main ? title('What people do today', h('small', {}, plural(is.main, 'step')), is.main > 1 ? h('button', { class: 'text', onclick: () => play(is.id) }, icon('play'), 'Play') : null)
+    : g.kind === 'prop' ? h('div', { class: 'lead' }, title('A better way your agent suggests', h('small', {}, `${plural(is.propMain, 'step')} instead of ${is.main}`)), h('p', {}, p.rationale), p.tradeoffs.length ? h('p', { class: 't' }, `Trade-offs: ${dot(p.tradeoffs.join('. '))}`) : null) : null;
   if (!el) return;
   g.head = add(el, () => { const hd = is.at?.heads.get(g), o = is.on * is.show * (1 - is.near); return !hd || o < .02 ? null : { x: sx(hd.x), y: sy(hd.y), k: Math.min(1, cam.s / is.at.s), w: hd.w, o }; });
 }
@@ -266,8 +260,8 @@ function addCard(is, c, add) {
   }
   const then = c.kind === 'prop' ? c.step.next[0]?.label : c.then;
   c.foot = c.step ? h('div', { class: 'foot', 'aria-hidden': 'true' }, h('div', { class: 'cap' }, h('span', { class: 'num' }, c.n), h('span', { class: 't' }, c.step.label)), then ? h('div', { class: 'then' }, `Then ${then}`) : null, differs(c) ? h('div', { class: 'diff' }, differs(c)) : null,
-    phoneFacts(c.step).map(t => h('div', { class: 'or wide' }, t)), checkFacts(c.step).map(([t, unmet]) => h('div', { class: unmet ? 'or wide' : 'or' }, t)),
-    c.step.friction.map((f, i) => h('div', { class: `snag ${f.severity}`, onclick: () => openNote(c, i) }, c.step.friction.length > 1 ? h('b', {}, badge(c, i)) : h('i', {}), h('span', {}, f.problem))), c.ors.map(t => h('div', { class: 'or' }, t)))
+    phoneFacts(c.step).map(t => h('div', { class: 'or wide' }, t)), checkFacts(c.step).map(([t, unmet]) => h('div', { class: unmet ? 'or wide fact' : 'or fact' }, t)),
+    c.ors.map(t => h('div', { class: 'or' }, t)))
     : h('div', { class: `foot ${c.kind}`, 'aria-hidden': c.kind === 'page' ? 'true' : null }, h('b', {}, c.name), c.sub ? h('small', {}, c.sub) : null);
   add(c.foot, () => {
     const o = alive() * is.show * traced(c); if (o < .02 || !is.at) return null;
@@ -279,7 +273,7 @@ function addCard(is, c, add) {
     const why = c.step.missed ?? 'No screenshot yet', brief = why.split('. ')[0], el = h('div', { class: 'blank', 'aria-hidden': 'true' }, brief);
     add(el, () => { const o = alive() * is.show, full = near() ? why : brief; if (o < .02) return null; if (el.textContent !== full) el.textContent = full; return { x: sx(c.x), y: sy(c.y), w: c.w * cam.s, h: c.h * cam.s, o }; });
   }
-  if (c.step?.friction.length) addNotes(is, c, add, alive, near);
+  if (c.step?.friction.length) addPins(is, c, add, alive, near);
 }
 const ROLE = { textbox: 'text field', searchbox: 'search field', combobox: 'dropdown', listbox: 'list', menuitem: 'menu item', tabpanel: 'tab', gridcell: 'cell', columnheader: 'column heading', img: 'picture', image: 'picture', alertdialog: 'dialog', text: '', generic: '' };
 /** The words in a name made for code: "task.saveButton" is "task save button". */
@@ -297,33 +291,17 @@ const expectation = ({ url, absent, on, value, ...what }, shown) => url !== unde
 const checkFacts = s => s.wireframe || !s.checked ? [] : [].concat(s.expect ?? []).map((e, i) => [s.checked[i]?.passed ? `Checked: ${expectation(e, s.checked[i].name)}` : `Check failed: ${expectation(e, s.checked[i]?.name)}.${s.checked[i]?.saw ? ` ${s.checked[i].saw}` : ''}`, !s.checked[i]?.passed]).sort((a, b) => b[1] - a[1]);
 /** What the phone showed that the picture alone may not make plain. */
 const phoneFacts = s => device !== 'phone' || s.wireframe ? [] : [s.wide && `The page is ${s.wide} px wide, and this ${PHONES.length > 1 ? phoneNow().name : 'phone'} screen is ${phoneNow().width} px`, s.phoneFirst?.length && `Extra on a phone: ${s.phoneFirst.map(a => a.name || a.value || a.type).join(', then ')}`].filter(Boolean);
-const badge = (c, i) => c.step.friction.length > 1 ? LETTERS[i % 26].toUpperCase() : '!';
-/** Every problem has a pin on the screen that opens its own comment. Comments sit in space kept for them, never on a screen. */
-function addNotes(is, c, add, alive, near) {
-  const all = c.step.friction;
-  all.forEach((f, i) => {
-    const pin = h('button', { class: `pin ${f.severity}${at.mode === 'home' ? ' dot' : ''}`, 'data-pin': c.step.id, tabindex: -1, 'aria-label': `Comment ${badge(c, i)}: ${f.problem}`, title: f.problem, onclick: () => openNote(c, i) }, badge(c, i));
+/** Every problem has a dot on the screen, which opens it in the list. */
+function addPins(is, c, add, alive, near) {
+  c.step.friction.forEach((f, i) => {
+    const pin = h('button', { class: `pin ${f.severity}${at.mode === 'home' ? ' dot' : ''}`, 'data-pin': c.step.id, tabindex: -1, 'aria-label': `Problem: ${f.problem}`, title: f.problem, onclick: () => openNote(c, i) });
     add(pin, () => {
       const inTray = trayLight() * (c.kind === 'now' ? 1 : 0) * (1 - is.on) * (is.ghost > .5 ? 0 : 1), o = Math.max(inTray, alive());
       if (o < .02 || c.x === undefined || near() && at.walking && at.ring < .5) return null;
-      const size = inTray > .5 ? 10 : near() ? 28 : 22, open = near() && at.note === i;
+      const size = inTray > .5 ? 10 : 18, open = near() && at.note === i;
       pin.classList.toggle('dot', size === 10); pin.classList.toggle('open', open); pin.setAttribute('aria-expanded', String(open)); pin.tabIndex = size === 10 ? -1 : 0;
-      return { ...pinSpots(c, size)[i], o };
+      return { ...pinSpots(c, size === 10 ? size : 22)[i], o };
     });
-  });
-  const items = all.map((f, i) => h('section', { class: 'remark' }, h('button', { class: 'ask-note', onclick: () => openNote(c, i) }, h('span', { class: `mark ${f.severity}` }, badge(c, i)), h('span', {}, f.problem)),
-    h('div', { class: 'body' }, h('p', {}, dot(f.why)), h('p', { class: 'src' }, `${f.severity[0].toUpperCase()}${f.severity.slice(1)} severity${isVerified(f, c.step) ? '' : ', not verified'}.${f.evidence ? ` ${dot(f.evidence)}` : ''}`, f.box ? '' : ' Applies to the whole screen.'), c.kind === 'prop' || B.live ? null : fixActions(c.wf, c.step.id, f))));
-  c.notes = h('div', { class: 'notes', role: 'group', 'aria-label': 'Comments on this screen' }, items);
-  c.mark = (n, root = c.notes) => [...root.children].forEach((el, i) => { el.classList.toggle('open', i === n); el.firstChild.setAttribute('aria-expanded', String(i === n)); if (i === n && root.isConnected && root.scrollHeight > root.clientHeight) root.scrollTop = el.offsetTop - 6; });
-  c.mark(0);
-  // Enough room for the longest comment, so nothing moves when another one is opened.
-  const twin = c.notes.cloneNode(true), seen = new Map(); gauge.append(twin);
-  c.notesTall = w => { if (!seen.has(w)) { twin.style.width = `${w}px`; seen.set(w, Math.max(...all.map((_, i) => { c.mark(i, twin); return Math.ceil(twin.getBoundingClientRect().height); }))); } return seen.get(w); };
-  add(c.notes, () => {
-    if (!near() || at.walking && (at.hurt !== c.key || at.ring < .3)) return null;
-    const v = stepView(c), o = alive() * is.show * clamp((at.walking ? at.ring - .3 : 1) * 2, 0, 1) * (cam.s > v.s * 1.12 ? 0 : 1); if (o < .02) return null;
-    c.notes.style.maxHeight = `${v.most}px`;
-    return narrow() ? { x: room().x, y: sy(c.y + c.h + rim(c)) + v.text + 14, w: v.nw, o } : { x: sx(c.x + c.w) + ASIDE, y: Math.max(room().y, sy(c.y)), w: v.nw, o };
   });
 }
 /** Pins sit on the control they are about. Ones that would touch move apart. */
@@ -524,7 +502,7 @@ function tick(t) {
   if (!at.walking && at.ring < 1) near(at, 'ring', 1);
   if (sweeping()) dirty = true;
   if (at.done === 'approve' && !still.matches) dirty = true;
-  if (!dirty || race) return; dirty = false;
+  if (!dirty) return; dirty = false;
   placeLabels(); draw(t);
 }
 
@@ -540,7 +518,7 @@ function zoomAt(px, py, k) {
 function grab() { if (at.walking) { hush(); at.mode = 'step'; renderDock(); } stop(); glide = null; clearTimeout(quiet); }
 function landed() {
   clearTimeout(quiet); quiet = setTimeout(() => {
-    if (at.done || race || fingers.size) return;
+    if (at.done || page || fingers.size) return;
     const r = room(), cx = cam.x + (r.x + r.w / 2 - W / 2) / cam.s, cy = cam.y + (r.y + r.h / 2 - H / 2) / cam.s, away = b => Math.hypot(Math.max(b.x - cx, 0, cx - b.x - b.w), Math.max(b.y - cy, 0, cy - b.y - b.h));
     const nearest = (list, of) => list.reduce((a, b) => !a || away(of(b)) < away(of(a)) ? b : a, null), c = focus(), zoom = cam.s / here().s;
     if (at.mode === 'home') { const is = zoom > 1.25 && nearest(islands.filter(i => i.tray), i => i.tray); if (is) return goRoute(is.id); strayed(rest(home, cam)); return fly(rest(home, cam), 260); }
@@ -550,8 +528,7 @@ function landed() {
     strayed(rest(here(), cam)); fly(rest(here(), cam), 260);
   }, 140);
 }
-const overText = e => e.target.closest?.('.notes') && e.target.closest('.notes').scrollHeight > e.target.closest('.notes').clientHeight + 1;
-stage.addEventListener('pointerdown', e => { if (e.button > 1 || e.target.closest('#float,#race') || overText(e)) return; tabbed = false; fingers.set(e.pointerId, { x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY }); if (fingers.size === 1) moved = false; vel = { x: 0, y: 0 }; glide = null; lastT = e.timeStamp; });
+stage.addEventListener('pointerdown', e => { if (e.button > 1 || false) return; tabbed = false; fingers.set(e.pointerId, { x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY }); if (fingers.size === 1) moved = false; vel = { x: 0, y: 0 }; glide = null; lastT = e.timeStamp; });
 addEventListener('pointermove', e => {
   const f = fingers.get(e.pointerId); if (!f) return;
   if (!moved && Math.hypot(e.clientX - f.x0, e.clientY - f.y0) < 6) return;
@@ -567,9 +544,9 @@ const lift = e => {
   if (!calm() && e.timeStamp - lastT < 60 && flick > .1) glide = vel; else landed();
 };
 addEventListener('pointerup', lift); addEventListener('pointercancel', lift);
-stage.addEventListener('click', e => { if (moved) { e.stopPropagation(); e.preventDefault(); moved = false; return; } if ([stage, cv, layer].includes(e.target) && !race && !skipWalk() && !at.done) up(); }, true);
+stage.addEventListener('click', e => { if (moved) { e.stopPropagation(); e.preventDefault(); moved = false; return; } if ([stage, cv, layer].includes(e.target) && !skipWalk() && !at.done) up(); }, true);
 stage.addEventListener('wheel', e => {
-  if (race || overText(e)) return; e.preventDefault(); grab();
+  e.preventDefault(); grab();
   const k = e.deltaMode === 1 ? 33 : 1;
   if (e.ctrlKey || e.metaKey) zoomAt(e.clientX, e.clientY, Math.exp(-clamp(e.deltaY * k, -60, 60) * .011)); else { cam.x += e.deltaX * k / cam.s; cam.y += e.deltaY * k / cam.s; leash(); wake(); }
   landed();
@@ -578,14 +555,13 @@ let pinch0 = 1;
 stage.addEventListener('gesturestart', e => { e.preventDefault(); pinch0 = 1; grab(); }); stage.addEventListener('gesturechange', e => { e.preventDefault(); zoomAt(e.clientX, e.clientY, e.scale / pinch0); pinch0 = e.scale; landed(); });
 
 // --- the window ------------------------------------------------------------------------
-function measure() { W = innerWidth; H = innerHeight; dpr = Math.min(2, devicePixelRatio || 1); cv.width = W * dpr; cv.height = H * dpr; TOP = $('#top').offsetHeight || 64; root.style.setProperty('--top', `${TOP}px`); wake(); }
+function measure() { W = innerWidth; H = innerHeight; dpr = Math.min(2, devicePixelRatio || 1); cv.width = W * dpr; cv.height = H * dpr; wake(); }
 let sizing = 0;
 // Laid out again for every new size, so dragging the window gives the same result as opening it that way.
 addEventListener('resize', () => { sizing ||= requestAnimationFrame(() => {
   sizing = 0; const was = narrow(); measure(); stop(); glide = null;
   if (at.walking) { hush(); at.mode = 'route'; at.key = null; renderDock(); }
   // Drawing the panel again would steal the cursor from someone who is typing.
-  if (was !== narrow() && !document.activeElement?.matches('#dock input')) { renderTop(); renderDock(); } else { renderTop(); sizeDock(); }
-  if (race) return race.fit();
+  renderTop(); if (document.activeElement?.matches('#panel textarea')) { sizeDock(); sizePanel(); } else { renderDock(); if (was !== narrow()) renderDock(); }
   layHome(); const open = scene(); if (open) arrange(open); islands.forEach(is => moveCards(is, 0)); Object.assign(cam, view());
 }); });

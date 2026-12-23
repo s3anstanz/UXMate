@@ -116,10 +116,14 @@ const schemas = {
     decisions: map(decision), drafts: map(str), accurate: map(bool), comments: map(str),
     edits: map(obj({ title: str, goal: str, steps: list(obj({ 'id?': str, label: str })) })),
     added: list(obj({ id, title: text, 'goal?': str, steps: list(str) })),
+    // Which problems to fix, which flow to use, and the workflows checked in this review.
+    'picks?': map(bool), 'ways?': map(one('accept', 'retry', 'keep_current')), 'ok?': map(bool), 'hold?': bool,
   }) }),
   approval: obj({
     status: one('approved', 'changes_requested'), hash: text, notes: str,
     decisions: map(decision), 'firstRound?': bool,
+    // Workflows the person has not checked yet, so nothing about them is approved.
+    'unchecked?': list(id),
   }),
   assignments: obj({ 'target?': id, assignments: list(obj({ id, workflowId: id, lens: one('ux', 'happy', 'edge', 'accessibility', 'device', 'recheck', 'verify'), 'issueId?': id })) }),
   findings: obj({

@@ -49,13 +49,20 @@ The skill uses no tools specific to one assistant, and a test checks that it sta
 
 ## Review workflows and send feedback
 
-Start with **Overview** or **All screens**. Open a workflow to confirm its steps, correct them or exclude it. Rate the experience separately. Switch between **Desktop** and **Phone** to see the same workflow at each size. On a phone, every screen sits inside the phone you choose, such as iPhone 18 Pro or iPhone SE, and a warning sign marks the phones a page is too wide for. The time, address and bars around a web page are drawn, not captured. **View phone issue** takes you to the affected step. You can leave a comment without rating anything.
+The bar at the bottom always asks one question and has one main button. Press it, or Enter, to move on. Your answers are saved as you go, in this browser and in `.uxmate/review-draft.json`, so you can close the page and run `uxmate review` again later.
 
-- **Save comment** stores your comment in the project. **Edit comment** lets you revise it. **Save review** saves the whole board to `.uxmate/review-draft.json`. Run `uxmate review` again to resume the same run and workflow version.
-- Every flagged problem has **Add to fixes** (key F) and **Agent notes**. Add to fixes keeps the problem for your agent: sending or approving the review writes one fix request per problem to `.uxmate/fixes.md`. Agent notes shows that request, so you can copy it to any agent right away.
-- Open **Finish review** to check decisions and test counts. **Send feedback to agent** returns all workflows and comments, including text still in the editor, to the process waiting on `uxmate review`. Ask the agent to group requests by workflow, propose changes and reopen the board. Review rounds are recorded in `.uxmate/review-feedback.md` and archived under `.uxmate/runs/<run>/` at finish.
-- **Copy for chat** copies the same summary for you to paste into another chat. Check for private data before sharing. Copying leaves the board open.
-- **Approve and run** authorizes the displayed checks. If every decision is settled and the count is zero, choose **Finalize without testing** to complete the review. Saving, copying and sending feedback never start tests. Accepted proposals go to `.uxmate/ux-backlog.md`. Ask your coding agent separately to implement any changes.
+1. **Open a workflow.** It shows what people do today, screen by screen, and the list beside it holds everything to decide.
+2. **Choose what to fix.** Every problem starts as **Fix it**. Choose **Skip** to leave one alone. Select a problem to see it on its screen, add a note, or read **What your agent gets**. Where your agent suggests a better way, choose **Use it**, **Keep today's** or **Try another**.
+3. **Say if it is right.** Choose **Yes, next** if this is how people do it. Choose **Not quite** to correct the steps, leave the workflow out, or ask for an easier way. A workflow whose steps you change is recorded again and comes back to you.
+4. **Send it.** Once every workflow is checked, the last page lists what your agent will test, fix and build. **Send to your agent** hands it over and starts the tests. You can also choose **Send these now** after checking only some: the rest stay untouched until you check them. **Don't test yet** sends your answers without starting any tests.
+
+Add a note to a workflow, a step or a problem at any time, and press **Save** or **Confirm**. A green check shows it is saved to that place.
+
+The two pictures at the top switch between desktop and phone. The phone opens a list of the phones you can choose, such as iPhone 18 Pro or iPhone SE, and says how many screens are too wide for each. On a phone, every screen sits inside the one you choose. The time, address and bars around a web page are drawn, not captured. A problem that only happens on a phone opens at that size by itself.
+
+What you send goes to the process waiting on `uxmate review`. Each problem to fix becomes one request in `.uxmate/fixes.md`, and better ways you chose go to `.uxmate/ux-backlog.md`. Your agent asks in chat before it changes any code. Every round is recorded in `.uxmate/review-feedback.md` and archived under `.uxmate/runs/<run>/` at finish. **Copy instead** copies the same text to paste into a chat. Check it for private data before sharing.
+
+Press ? on the board for every keyboard shortcut.
 
 ## Read your results
 

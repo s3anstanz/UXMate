@@ -42,7 +42,7 @@ test('approving in chat cannot reuse a verdict on a workflow that changed', () =
   const dir = projectWith([flow('a')]);
   submit(dir, { action: 'feedback', decisions: { a: d('right') } });
   writeState(dir, 'workflows', { workflows: [flow('a', { goal: 'Changed' })] });
-  assert.throws(() => submit(dir, { action: 'approve', decisions: carriedDecisions(dir) }), /Flow a/);
+  assert.throws(() => submit(dir, { action: 'approve', decisions: carriedDecisions(dir) }), /Nobody has checked a workflow yet/);
 });
 
 test('finishing a run saves known issues, archives results, and locks testing again', () => {
@@ -260,19 +260,21 @@ test('the board shows before and after, visual changes, and what was settled bef
   const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, reducedMotion: 'reduce' });
   await page.goto(review.url);
   await page.locator('html[data-ready]').waitFor();
-  const visit = async name => { await page.locator('#top').getByRole('button', { name: 'All workflows' }).click(); await page.locator('#labels .place').and(page.getByRole('button', { name })).click(); };
+  const visit = async name => { await page.locator('#top').getByRole('button', { name: /^(All w|W)orkflows$/ }).click(); await page.locator('#labels .place').and(page.getByRole('button', { name })).click(); };
   await visit(/Flow a/);
-  await page.getByText(/Since the last run: 1 step added, 1 removed, 1 looks different/).waitFor();
+  await page.getByText(/Since the last run: 1 step added, 1 removed \(Step old\), 1 looks different/).waitFor();
   assert.equal(await page.locator('#labels .foot', { hasText: 'Step fresh' }).getByText('New step').count(), 1);
   assert.equal(await page.locator('#labels .foot', { hasText: 'Step two' }).getByText('Looks different').count(), 1);
   assert.equal(await page.locator('#labels .foot', { hasText: 'Step one' }).getByText('Looks different').count(), 0);
-  await page.getByRole('button', { name: 'Since last run', exact: true }).click();
-  const race = page.getByRole('region', { name: /race/i });
-  await race.getByText('Last run').first().waitFor();
-  await race.getByText(/Removed: Step old/).waitFor();
   await visit(/Flow calm/);
-  await page.getByText(/settled this before/).waitFor();
-  assert.equal(await page.getByRole('button', { name: 'Feels good', exact: true }).getAttribute('aria-pressed'), 'true');
+  await page.getByText('You checked this before, and nothing has changed.').waitFor();
+  await page.getByRole('heading', { name: 'You said yes to this one' }).waitFor();
+});
+
+test('an improvement on a workflow nobody checked this time is not tested', () => {
+  const dir = firstRun([flow('a', { proposal: checked }), flow('b')], { a: d('bad_ux', { proposal: 'accept' }), b: d('right') });
+  assert.deepEqual(submit(dir, { action: 'approve', decisions: { b: d('right') } }).unchecked, ['a']);
+  assert.ok(assign(dir).every(j => j.workflowId === 'b'));
 });
 
 test('the board says whether an accepted improvement was built', async t => {
