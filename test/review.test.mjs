@@ -755,6 +755,12 @@ test('a new note on a fix from an earlier round replaces the old one, also when 
   assert.deepEqual((await review.done).fixes.map(f => f.comment), ['New words']);
 });
 
+test('a note on a workflow from an earlier round is listed before sending and is in the text for the agent', async t => {
+  const { page, review } = await board(t, [flow('a'), flow('b')], { setup: dir => submit(dir, { action: 'feedback', decisions: { a: { ...right, comment: 'Keep the focus on Save' } } }) });
+  await visit(page, /Flow b/); await pressButton(page.locator('#dock'), 'Yes, next');
+  await page.locator('#page').getByText('“Keep the focus on Save”').waitFor({ timeout: 4000 });
+  await sendIt(page); assert.match((await review.done).notes, /Note — Keep the focus on Save/);
+});
 test('a fix that is still asked for shows on the board, also when its workflow has no decision any more', () => {
   const dir = projectWith([flow('a', { steps: [step('one', [], { ...shot('one'), friction })] }), flow('b')]);
   submit(dir, { action: 'feedback', decisions: { a: right }, fixes: [{ workflowId: 'a', stepId: 'one', problem: 'Extra screen' }] });

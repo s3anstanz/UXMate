@@ -27,7 +27,8 @@ const tooWide = w => w.all.filter(s => tooWideOn(s).length && !s.friction.some(f
 
 // --- answers -------------------------------------------------------------------
 const comment = spot => drafts[spot] ?? X.comments[spot] ?? D[spot]?.comment ?? '';
-const spotsIn = id => [...new Set([...Object.keys(X.comments), ...Object.keys(drafts)])].filter(s => s === id || s.startsWith(`${id}/`));
+/** Where a workflow has notes, with one that was kept from an earlier round. */
+const spotsIn = id => [...new Set([...(D[id]?.comment ? [id] : []), ...Object.keys(X.comments), ...Object.keys(drafts)])].filter(s => s === id || s.startsWith(`${id}/`));
 /** Remembers how a workflow was answered, so one undo brings it back. */
 function change(id, what, act) { past.push({ id, what: `${byId.get(id).title}, ${what}`, was: D[id] && { ...D[id] }, ok: X.ok[id], edit: X.edits[id] }); act(); save(); wake(); }
 /** The answer in the words the engine uses, worked out from what was chosen. */
