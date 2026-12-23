@@ -202,6 +202,7 @@ function copyButton() {
   return copy;
 }
 function reviewScope(message) {
+  if (B.over) return; // the review of a finished report is over
   const waiting = WF.filter(missing), count = runs();
   const next = waiting.find(w => !judged(D[w.id]));
   show('Finish review', 'sheet scope',

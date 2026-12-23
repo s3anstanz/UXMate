@@ -266,7 +266,9 @@ function boardPage() {
  * and answers leave by "Copy for chat", because nothing is waiting to receive them.
  */
 export function boardCopy(dir) {
-  const data = boardData(dir), shots = {};
+  // Once a person's review has led to testing, there is no review left to finish. A first round had none, so it still asks for one.
+  const over = hasState(dir, 'assignments') && !(hasState(dir, 'approval') && readState(dir, 'approval').firstRound);
+  const data = { ...boardData(dir), over }, shots = {};
   const collect = v => {
     if (!v || typeof v !== 'object') return;
     if (typeof v.screenshot === 'string' && !(v.screenshot in shots)) {

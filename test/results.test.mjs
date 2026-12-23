@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { launchBrowser } from '../skills/uxmate/scripts/lib/drivers/web.mjs';
 import { assign, handoff } from '../skills/uxmate/scripts/lib/assign.mjs';
-import { submit } from '../skills/uxmate/scripts/lib/review.mjs';
+import { approveFirstRound, submit } from '../skills/uxmate/scripts/lib/review.mjs';
 import { finish } from '../skills/uxmate/scripts/lib/finish.mjs';
 import { report } from '../skills/uxmate/scripts/lib/report.mjs';
 import { readState, writeState } from '../skills/uxmate/scripts/lib/state.mjs';
@@ -358,10 +358,29 @@ test('the report always opens on the whole workflow board, with findings beside 
   const later = await open(t, done, 'runs/1/report.html', 'light', null);
   await later.frameLocator('#board').locator('html[data-ready]').waitFor();
   assert.equal(await later.locator('main').isVisible(), false);
+  // Its review is over, so nothing asks to finish one. The board itself stays, and so does the way to copy it.
+  const old = later.frameLocator('#board');
+  for (const at of ['home', 'workflow', 'list']) {
+    if (at === 'workflow') await old.locator('#labels .place').getByText('Flow a').click();
+    if (at === 'list') await old.getByRole('button', { name: 'List', exact: true }).click();
+    for (const name of ['Finish review', 'Add a workflow']) assert.equal(await old.getByRole('button', { name }).count(), 0, `${name}, ${at}`);
+    await old.getByRole('button', { name: 'Copy for chat' }).last().waitFor();
+    if (at !== 'list') for (const key of ['a', 'Enter']) { await old.locator('body').press(key); assert.equal(await old.locator('dialog[open]').count(), 0, key); }
+  }
+  await later.keyboard.press('Escape');
   await later.click('[data-view=results]');
   assert.match(await later.innerText('#detail'), /Notes revert/);
   await later.click('[data-view=workflows]');
   assert.equal(await later.locator('#board').isVisible(), true);
+});
+
+test('a first round that nobody reviewed still asks for a review', async (t) => {
+  const dir = projectWith([flow('a')]);
+  approveFirstRound(dir);
+  assign(dir);
+  report(dir);
+  const p = await open(t, dir, undefined, 'light', null);
+  await p.frameLocator('#board').getByRole('button', { name: 'Finish review' }).waitFor();
 });
 
 test('evidence opens large, and a phone picture shows in a phone of the right shape', async (t) => {
