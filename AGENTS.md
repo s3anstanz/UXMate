@@ -95,12 +95,13 @@ affects.
    test the ones that apply.
 3. **See each new test fail** without the change, then pass with it.
 4. **Get a review with fresh eyes.** Someone or something that did not write
-   the change reads the full diff against the base branch: `/code-review high`
-   in Claude Code, `/review` in Codex, or a new agent given this file and the
-   diff. Reproduce what it finds, fix what is real, and review again. Stop when
-   a review finds nothing real. If the third one still finds something, the
-   design is probably wrong or the change does several things at once. Simplify
-   it, or split it where it divides naturally, instead of patching on.
+   the change reads the full diff against the base branch. Any of these works
+   equally well: `/review` in Codex, a new agent given this file and the diff,
+   or `/code-review medium` in Claude Code. Reproduce what it finds, fix what is
+   real, and review again. Stop when a review finds nothing real. If the third
+   one still finds something, the design is probably wrong or the change does
+   several things at once. Simplify it, or split it where it divides naturally,
+   instead of patching on.
 
 Situations that have been missed before:
 
