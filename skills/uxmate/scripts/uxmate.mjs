@@ -6,6 +6,7 @@ import { auto } from './lib/auto.mjs';
 import { coverage } from './lib/coverage.mjs';
 import { crawl } from './lib/crawl.mjs';
 import { launchBrowser, phonesFor } from './lib/drivers/web.mjs';
+import { evidenceProblems } from './lib/evidence.mjs';
 import { completeFinish, finish } from './lib/finish.mjs';
 import { askOnPage, awaitSignIn, beginAudit, noBrowser, openBrowser, serveLive, serving, showSignIn, startLive, takeOver, wasSeen } from './lib/live.mjs';
 import { carriedDecisions, describeMemory, ignoreIssue } from './lib/memory.mjs';
@@ -185,8 +186,9 @@ const commands = {
     for (const u of c.undocumented) say(`  not in the inventory: ${u}`);
   },
   validate() {
-    readState(dir, need(args[0], 'state file name'));
+    const data = readState(dir, need(args[0], 'state file name'));
     say(`${args[0]}.json is valid`);
+    if (args[0] === 'workflows') for (const p of evidenceProblems(data.workflows)) say(`  check again: ${p}`);
   },
   async walk() {
     const ids = opt.all ? readState(dir, 'workflows').workflows.map(w => w.id) : [need(args[0], 'workflow id or --all')];
@@ -221,6 +223,7 @@ const commands = {
         }
       }
     }
+    for (const p of evidenceProblems(workflows.filter(w => ids.includes(w.id)))) say(`Check again: ${p}`);
     if (opt.all) say('Next, show the person the workflow board: "uxmate review" if they are at this computer, or "uxmate report" and send them .uxmate/report.html. A text list is not enough to judge workflows.');
     if (failed) process.exitCode = 2;
   },

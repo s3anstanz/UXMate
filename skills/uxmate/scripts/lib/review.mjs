@@ -7,6 +7,7 @@ import { coverage } from './coverage.mjs';
 import { shapeOf } from './crawl.mjs';
 import { PHONE, phonesFor } from './drivers/web.mjs';
 import { compareFlows } from './compare.mjs';
+import { isVerified } from './evidence.mjs';
 import { carriedDecisions, loadMemory, remember } from './memory.mjs';
 import { screenshot } from './results.mjs';
 import { hasState, readState, stateDir, workflowHash, writeState } from './state.mjs';
@@ -201,7 +202,7 @@ export function writeReviewMarkdown(dir) {
 
 ${w.persona}: ${w.goal}
 ${found[w.id] ? `\n${found[w.id].note}\n` : ''}
-${w.steps.map((s, i) => `${i + 1}. ${s.label}${s.friction.map(f => `\n   - Friction (${f.severity}${f.only ? `, ${f.only} only` : ''}): ${f.problem}. ${f.why}`).join('')}`).join('\n')}
+${w.steps.map((s, i) => `${i + 1}. ${s.label}${s.friction.map(f => `\n   - Friction (${f.severity}${f.only ? `, ${f.only} only` : ''}${isVerified(f, f.only === 'phone' ? s.phone ?? {} : s) ? '' : ', not verified'}): ${f.problem}. ${f.why}`).join('')}`).join('\n')}
 ${w.proposal ? `\n**Proposed:** ${w.proposal.rationale}\n\n${numbered(w.proposal.steps)}\n` : ''}`).join('\n')}`);
 }
 
@@ -255,7 +256,7 @@ export function boardData(dir, live, { crawl, walks = [] } = {}) {
 /** The whole board as one page, so it needs nothing from the network. */
 function boardPage() {
   const read = name => readFileSync(new URL(`../assets/board/${name}`, import.meta.url), 'utf8');
-  const shared = `${editSteps}\n${fixRequest}\n${isTested.toString().replace(/^/, 'const isTested = ')};\n${isSettled.toString().replace(/^/, 'const isSettled = ')};`;
+  const shared = `${editSteps}\n${fixRequest}\n${isTested.toString().replace(/^/, 'const isTested = ')};\nconst isVerified = ${isVerified};\n${isSettled.toString().replace(/^/, 'const isSettled = ')};`;
   return read('index.html').replace(/\/\* @include (\S+) \*\//g, (_, name) => name === 'shared' ? shared : read(name));
 }
 
