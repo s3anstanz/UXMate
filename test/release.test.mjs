@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { mkdtempSync, readFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, symlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -59,4 +59,28 @@ test('commit rules allow agent credit but reject generic merge titles and sessio
   assert.equal(result.status, 1);
   assert.match(result.stdout, /session link/);
   assert.doesNotMatch(result.stdout, /claude\.ai/);
+});
+
+test('commit rules reject committed links and a pull request without a self-review', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'uxmate-commits-'));
+  const env = { ...process.env, GIT_AUTHOR_NAME: 'Someone', GIT_AUTHOR_EMAIL: 'someone@example.test', GIT_COMMITTER_NAME: 'Someone', GIT_COMMITTER_EMAIL: 'someone@example.test' };
+  const git = (...args) => execFileSync('git', args, { cwd: dir, encoding: 'utf8', env }).trim();
+  const check = (more = {}) => spawnSync('bash', [join(root, '.github/scripts/check-commits.sh'), 'HEAD~1', 'HEAD'], { cwd: dir, encoding: 'utf8', env: { ...env, PR_TITLE: 'Add a page', PR_AUTHOR: 'Someone', ...more } });
+  git('init', '-q');
+  git('commit', '-q', '--allow-empty', '-m', 'Start');
+  git('commit', '-q', '--allow-empty', '-m', 'Add a page');
+
+  assert.equal(check({ PR_REVIEWED: 'true' }).status, 0);
+  assert.match(check({ PR_REVIEWED: 'false' }).stdout, /::error::.*Self-review/);
+  assert.equal(check({ PR_REVIEWED: 'false', PR_AUTHOR: 'dependabot[bot]' }).status, 0);
+  // The workflow, the template and the rules have to name the same section.
+  for (const file of ['.github/workflows/commits.yml', '.github/pull_request_template.md']) assert.match(readFileSync(join(root, file), 'utf8'), /## Self-review/);
+
+  symlinkSync('/somewhere/else', join(dir, 'node_modules'));
+  symlinkSync('../other', join(dir, 'café menu'));
+  git('add', '-f', '.');
+  git('commit', '-q', '-m', 'Add links');
+  const linked = check();
+  assert.equal(linked.status, 1);
+  assert.deepEqual([...linked.stdout.matchAll(/::error::(.+) is a link/g)].map(m => m[1]).sort(), ['café menu', 'node_modules']);
 });

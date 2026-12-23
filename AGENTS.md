@@ -75,6 +75,76 @@ Use the descriptive PR title as the commit subject for both squash and
 regular merges. Squash changes into `dev`. Use a merge commit for releases
 from `dev` into `main` so the branches keep the same history.
 
+## Quality before review
+
+An outside review should confirm that a change is right, not find out what is
+wrong with it. Before you open a pull request, or push new work to one, do what
+its size and risk call for.
+
+**Small change:** docs, wording, styling, or a fix in one place that touches no
+saved data. Read the whole diff once as a stranger would, and run the tests it
+affects.
+
+**Any other change:**
+
+1. **Keep each rule in one place.** Before you write code, name the rule you
+   are adding or changing, such as "which fixes still count", and find every
+   place that applies it. Make them share one function. Most repeat findings
+   here came from a rule that two places worked out separately.
+2. **Trace it through the situations below.** Handle or rule out each one, and
+   test the ones that apply.
+3. **See each new test fail** without the change, then pass with it.
+4. **Get a review with fresh eyes.** Someone or something that did not write
+   the change reads the full diff against the base branch: `/code-review high`
+   in Claude Code, `/review` in Codex, or a new agent given this file and the
+   diff. Reproduce what it finds, fix what is real, and review again. Stop when
+   a review finds nothing real. If the third one still finds something, the
+   design is probably wrong or the change does several things at once. Simplify
+   it, or split it where it divides naturally, instead of patching on.
+
+Situations that have been missed before:
+
+- **Another round:** something is saved, then reopened, repeated, resumed after
+  an interruption, or carried into the next audit.
+- **Changed in between:** a workflow, proposal, setting or file was edited,
+  renamed, added or removed since the data was saved.
+- **Taken back:** undo, remove, leave out and put back.
+- **Every way in and out:** the board, the command line, the copied text, the
+  offline report and what is really sent all agree.
+- **Every kind of screen:** desktop, each phone size, narrow windows, touch
+  without a keyboard, and iOS.
+- **Every step of a walk:** the first and last step, side paths, steps with no
+  action, cleanup, and sign-in that starts or runs out partway.
+- **Failure partway:** a stopped command leaves the last good result and its
+  pictures intact.
+- **Slow answers:** something loads late, or the person acts before it does.
+
+**Keep it reviewable.** Aim for around 400 changed lines or fewer, tests
+included, because long rounds of findings happen on larger pull requests. This
+is a guide, not a limit. When a change needs more, finish it properly: never
+leave work out, cut tests or split it awkwardly to stay under the number. Give
+a larger pull request a more careful review instead.
+
+**When a review finds something:**
+
+1. Treat it as one example of a mistake. Look for the same mistake everywhere
+   else, and fix the shared cause.
+2. Fix everything from that round, review the fixes with fresh eyes, then push
+   once. Every push restarts the tests and the outside review.
+3. If a second round finds more real problems, stop answering them one by one.
+   Review the whole pull request again as in step 4 above.
+
+Say under "Self-review" in the pull request what you checked and what it
+caught. Never write that a review happened if it did not.
+
+## Code Review Rules
+
+- Report every problem you can find in one review, not only the first few.
+- When a rule is wrong in one place, check the other places that apply it and
+  report them together.
+- Check the change against the situations listed under "Quality before review".
+- Do not ask for a `CHANGELOG.md` entry. The release pull request adds it.
+
 ## Branches and releases
 
 - Open every pull request against `dev`. `main` holds released versions
@@ -105,16 +175,20 @@ Rules:
    `Fixes #123` or `Refs #123`.
 4. **Changes:** a bulleted list grouped by area when there are several. Each
    bullet starts with an imperative verb.
-5. **Testing:** the commands you ran and their results, plus any manual
+5. **Self-review:** what was reviewed before opening, how, and what it caught.
+   One line is enough for a small change.
+6. **Testing:** the commands you ran and their results, plus any manual
    checks. Add new or changed tests by name. If something is untested, say so.
-6. **Screenshots:** optional. Include them only when they help reviewers
+7. **Screenshots:** optional. Include them only when they help reviewers
    understand a significant visual or interaction change. Otherwise, delete
    the section. Never create a separate branch solely to host screenshots.
-7. **Risks and follow-ups:** anything a reviewer should watch, breaking
+8. **Risks and follow-ups:** anything a reviewer should watch, breaking
    changes, or work left for later. Write "None" if there is nothing.
-8. Remove template sections that do not apply rather than leaving them empty,
-   except Summary, Why, Changes and Testing, which are always required.
-9. Keep the description current. When later commits change the scope, update
-   the description to match.
-10. End with the footer described under Attribution when an agent wrote the
+9. Remove template sections that do not apply rather than leaving them empty,
+   except Summary, Why, Changes, Self-review and Testing, which are always
+   required. The "Commit rules" check fails if Self-review is missing, except on
+   a release from `dev` into `main`.
+10. Keep the description current. When later commits change the scope, update
+    the description to match.
+11. End with the footer described under Attribution when an agent wrote the
     pull request.
