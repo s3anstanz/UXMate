@@ -8,7 +8,7 @@ import { shapeOf } from './crawl.mjs';
 import { PHONE, phonesFor } from './drivers/web.mjs';
 import { compareFlows } from './compare.mjs';
 import { isVerified } from './evidence.mjs';
-import { carriedDecisions, loadMemory, remember } from './memory.mjs';
+import { carriedDecisions, loadMemory, markedAccurate, remember } from './memory.mjs';
 import { screenshot } from './results.mjs';
 import { hasState, readState, stateDir, workflowHash, writeState } from './state.mjs';
 
@@ -101,7 +101,7 @@ function editSteps(steps, wanted) {
 const slug = s => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40) || 'workflow';
 
 /** Records a person's reactions. `base` guards against answering an out-of-date board. */
-export function submit(dir, { action, decisions = {}, edits = {}, added = [], fixes = [], notes = '', base }) {
+export function submit(dir, { action, decisions = {}, edits = {}, added = [], fixes = [], accurate = {}, notes = '', base }) {
   const state = readState(dir, 'workflows');
   if (base && base !== workflowHash(state.workflows)) throw new Error('The workflows changed after this board was opened. Reload it to see the latest version.');
   for (const w of state.workflows) {
@@ -130,7 +130,7 @@ export function submit(dir, { action, decisions = {}, edits = {}, added = [], fi
   };
   writeState(dir, 'workflows', state);
   writeState(dir, 'approval', approval);
-  remember(dir, state.workflows, known);
+  remember(dir, state.workflows, known, accurate);
   writeBacklog(dir, state.workflows, known);
   writeFixes(dir, asked, known);
   if (base) {
@@ -246,7 +246,8 @@ export function boardData(dir, live, { crawl, walks = [] } = {}) {
       const w = workflows.find(w => w.id === i.workflowId);
       return w ? [{ id: w.id, unchanged: i.hash === workflowHash([w]) }] : [];
     }),
-    project: basename(resolve(dir)), workflows, decisions, previous, compare, isFirstRun: !last.size,
+    project: basename(resolve(dir)), workflows, decisions, previous, compare,
+    accurate: judged ? markedAccurate(dir, workflows).filter(id => !decisions[id]) : [], isFirstRun: !last.size,
     settledBefore: Object.keys(decisions).filter(id => memory.verdicts[id].run < memory.run), improvements: checkable, issues: memory.issues.filter(i => i.status === 'open'), base: workflowHash(workflows), runsPerWorkflow: LENSES.length, phone: phones[0] ?? PHONE, phones, ios,
     map: exploration ? buildMap(exploration, workflows) : null, limitHit: exploration?.limitHit ?? false,
     paths: Object.fromEntries(workflows.map(w => [w.id, [...new Set(w.steps.map(s => s.url && shape(s.url)).filter(Boolean))]])),

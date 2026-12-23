@@ -43,7 +43,7 @@ const X = {};
 /** Picks up the answers for the version of the workflows on screen. */
 function recall() {
   store = `uxmate-${B.run}-${B.base}`;
-  Object.assign(X, { decisions: B.decisions ?? {}, edits: {}, added: [], drafts: {}, accurate: {}, comments: {}, fixes: [], ...B.draft?.state });
+  Object.assign(X, { decisions: B.decisions ?? {}, edits: {}, added: [], drafts: {}, accurate: Object.fromEntries((B.accurate ?? []).map(id => [id, true])), comments: {}, fixes: [], ...B.draft?.state });
   // While the audit is still running, only what was already decided shows. Answers come at the review.
   if (!B.live) try { Object.assign(X, JSON.parse(localStorage.getItem(store)) ?? {}); } catch {}
   D = X.decisions; drafts = X.drafts;

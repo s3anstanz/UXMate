@@ -438,6 +438,32 @@ test('copy and send include saved and typed comment-only feedback, without appro
   assert.equal(existsSync(join(dir, '.uxmate', 'review-draft.json')), false);
 });
 
+test('"Accurate" is still marked when the board opens again after feedback, until the steps change', async t => {
+  const { page, review, dir } = await board(t, [flow('a'), flow('b'), flow('c')]);
+  for (const id of ['a', 'c']) { await visit(page, new RegExp(`Flow ${id}`)); await pressButton(page, 'Accurate'); }
+  await pressButton(page, 'Finish review');
+  await pressButton(page, 'Send feedback to agent');
+  assert.deepEqual((await review.done).decisions, {});
+  assert.deepEqual(boardData(dir).accurate, ['a', 'c']);
+  // A new proposal leaves the steps alone. New steps have to be looked at again.
+  writeState(dir, 'workflows', { workflows: [flow('a', { proposal }), flow('b'), flow('c', { steps: [step('one', [], { label: 'Changed' })] })] });
+  assert.deepEqual(boardData(dir).accurate, ['a']);
+  const again = await startReview(dir); t.after(() => again.close());
+  await page.goto(again.url);
+  await page.locator('html[data-ready]').waitFor();
+  const pressed = () => page.getByRole('button', { name: 'Accurate', exact: true }).getAttribute('aria-pressed');
+  await visit(page, /Flow a/);
+  assert.equal(await pressed(), 'true');
+  await visit(page, /Flow b/);
+  assert.equal(await pressed(), 'false');
+  await visit(page, /Flow a/);
+  await pressButton(page, 'Exclude');
+  await pressButton(page, 'Finish review');
+  await pressButton(page, 'Send feedback to agent');
+  await again.done;
+  assert.deepEqual(readState(dir, 'memory').accurate, {}, 'an excluded workflow loses its mark');
+});
+
 test('stale and unauthorized saves cannot overwrite the project and leave text available', async t => {
   const { page, review, dir } = await board(t, [flow('a')]);
   assert.equal((await fetch(new URL('/save', review.url), { method: 'POST', body: '{}' })).status, 403);
