@@ -41,7 +41,7 @@ function auditStart(dir) {
   return Math.max(hasState(dir, 'live') ? readState(dir, 'live').since : 0, changedAt(saved));
 }
 
-const DATA = ['inventory', 'exploration', 'workflows', 'approval', 'assignments', 'memory', 'live'];
+const DATA = ['inventory', 'exploration', 'looks', 'workflows', 'approval', 'assignments', 'memory', 'live'];
 /** Changes whenever the board has something new to show. */
 const versionOf = (dir, stage, { crawl, walks }) => [stage, ...[crawl, ...walks].filter(Boolean).map(r => `${r.file}:${r.n}`), ...DATA.map(n => changedAt(join(stateDir(dir), `${n}.json`))),
   ...(stage === 5 ? ['results', 'findings'].flatMap(f => jsonIn(join(stateDir(dir), f)).map(n => `${n}:${changedAt(join(stateDir(dir), f, n))}`)) : [])].join();

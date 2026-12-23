@@ -139,6 +139,13 @@ test('a crawl that is running shows as exploring, even when workflows are alread
   assert.match(progress(dir).doing, /Getting them ready/);
 });
 
+test('an open page hears about what a look reached', async t => {
+  const dir = await project(); await live(t, dir);
+  const version = async () => (await serving(dir)).live.version, before = await version();
+  writeState(dir, 'looks', { workflows: [recorded('peek')] });
+  assert.notEqual(await version(), before);
+});
+
 test('every screen of a crawl and every step of a walk is reported before the command ends', async t => {
   const app = await startSampleApp(0); t.after(() => app.close());
   const dir = tempProject(app.url, { phones: ['iphone-se'], maxPages: 4 }), seen = [];
