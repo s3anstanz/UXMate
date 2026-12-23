@@ -150,8 +150,11 @@ test('the commands say what to do next', () => {
   assert.match(readFileSync(join(dir, '.uxmate', 'fixes.md'), 'utf8'), /Sending them was the go-ahead/);
   assert.match(cli('assign', 'a'), /5 assignments/);
   pass(dir, readState(dir, 'assignments').assignments);
+  const id = 'a--edge--comma';
+  writeState(dir, `findings/${id}`, { id, assignmentId: 'a--edge', kind: 'bug', title: 'A comma is lost', severity: 'high', steps: ['Type 12,500'], expected: '12,500', actual: '12', evidence: ['notes.md'], foundBy: 'one', reproduction: { by: 'two', reproduced: true, notes: 'Lost again' }, code: { file: 'src/none.js', snippet: 'x', why: 'It stops at the comma', sure: true } });
+  assert.match(cli('validate', `findings/${id}`), /check again: the code for "A comma is lost" will not show/);
   assert.match(cli('done', 'a'), /Still listed as a problem/);
-  assert.match(cli('done', 'a', '--note', 'Not possible yet'), /a went back to the person, 1 not fixed\. They look at it again/);
+  assert.match(cli('done', 'a', '--note', 'Not possible yet'), /a went back to the person, 1 not fixed\. They look at it again.*the code for "A comma is lost" will not show/s);
 });
 
 test('taking a workflow back takes the approval back too, and shows the earlier round again', () => {

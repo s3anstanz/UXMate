@@ -2,6 +2,7 @@ import { lstatSync, readFileSync, writeFileSync } from 'node:fs';
 import { basename, join, resolve } from 'node:path';
 import { PHONES } from './drivers/web.mjs';
 import { rebuildSteps } from './assign.mjs';
+import { withCode } from './code.mjs';
 import { hasState, readState, stateDir } from './state.mjs';
 
 const asset = (name) => readFileSync(new URL('../assets/results/' + name, import.meta.url), 'utf8');
@@ -64,6 +65,7 @@ export function writeResults(
         note: note(f),
         observation: source.reproduction?.notes,
         evidence,
+        code: withCode(dir, source).code,
       };
     }),
   );

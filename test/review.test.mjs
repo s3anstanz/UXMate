@@ -1,6 +1,6 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, readFileSync, renameSync } from 'node:fs';
+import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { boardData, send, submit, workflowHash, buildMap, fixRequest, writeReviewMarkdown } from '../skills/uxmate/scripts/lib/review.mjs';
 import { loadMemory } from '../skills/uxmate/scripts/lib/memory.mjs';
@@ -300,6 +300,19 @@ test('leaving a workflow out drops its edits from the board too, and undo brings
   await page.keyboard.press('x'); await name('Flow a').waitFor();
   await pressButton(dock, 'Put it back'); await dock.getByRole('heading', { name: 'Is this how people flow a?' }).waitFor();
   await page.keyboard.press('Control+z'); await page.keyboard.press('Control+z'); await name('Renamed').waitFor();
+});
+
+test('a problem can show the code that causes it, and only then', async t => {
+  const why = 'parseInt stops at the comma', friction = [{ problem: 'The amount is wrong', why: 'It is cut off', severity: 'high', code: { file: 'deals.js', snippet: 'value: parseInt(form.value)', why, sure: false } }, { problem: 'Too many fields', why: 'It takes long', severity: 'low' }];
+  const { page } = await board(t, [flow('a', { steps: [step('one', [], { friction })] })], { setup: dir => writeFileSync(join(dir, 'deals.js'), 'const deal = {\n  value: parseInt(form.value)\n};\n') });
+  await visit(page, /Flow a/); const list = listOf(page);
+  await list.getByRole('button', { name: /^The amount is wrong/ }).click();
+  assert.equal(await list.getByText(why).count(), 0, 'closed until asked for');
+  await list.getByRole('button', { name: 'Show code' }).click();
+  await list.getByText('deals.js line 2').waitFor(); await list.getByText('Likely').waitFor(); await list.getByText(why).waitFor();
+  await list.getByRole('button', { name: 'Hide code' }).click(); assert.equal(await list.getByText(why).count(), 0);
+  await list.getByRole('button', { name: /^Too many fields/ }).click();
+  assert.equal(await list.getByRole('button', { name: 'Show code' }).count(), 0, 'no link without code');
 });
 
 test('on a phone, a workflow can be added from the More menu', async t => {

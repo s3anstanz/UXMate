@@ -839,8 +839,12 @@ summary {
   font-weight: 600;
 }
 details li,
+.code pre,
 dialog p {
   white-space: pre-wrap;
+}
+.code pre {
+  overflow-wrap: anywhere;
 }
 .layout {
   margin-top: 20px;

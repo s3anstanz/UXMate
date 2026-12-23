@@ -7,6 +7,7 @@ import { auto } from './lib/auto.mjs';
 import { coverage } from './lib/coverage.mjs';
 import { crawl } from './lib/crawl.mjs';
 import { launchBrowser, phonesFor } from './lib/drivers/web.mjs';
+import { codeProblems, findingCodeProblems } from './lib/code.mjs';
 import { evidenceProblems } from './lib/evidence.mjs';
 import { completeFinish, finish } from './lib/finish.mjs';
 import { askOnPage, awaitSignIn, beginAudit, noBrowser, openBrowser, serveLive, serving, showSignIn, startLive, wasSeen } from './lib/live.mjs';
@@ -22,7 +23,7 @@ import { SIGN_IN_PHONE } from './lib/drivers/simulator.mjs';
 import { verifiedBuild } from './lib/drivers/ios-build.mjs';
 import { checkIos, choosePhone, fixNext, runProgram } from './lib/setup-ios.mjs';
 import { serveSignIn } from './lib/signin.mjs';
-import { hasState, initProject, readState, writeState } from './lib/state.mjs';
+import { hasState, initProject, listState, readState, writeState } from './lib/state.mjs';
 import { update } from './lib/update.mjs';
 import { VERSION } from './lib/version.mjs';
 import { UNIQUE, walk } from './lib/walk.mjs';
@@ -211,7 +212,8 @@ const commands = {
     const data = readState(dir, need(args[0], 'state file name'));
     say(`${args[0]}.json is valid`);
     if (args[0] === 'workflows') for (const p of nameProblems(data.workflows)) say(`  name to fix: ${p}`);
-    if (args[0] === 'workflows') for (const p of evidenceProblems(data.workflows)) say(`  check again: ${p}`);
+    if (args[0] === 'workflows') for (const p of [...evidenceProblems(data.workflows), ...codeProblems(dir, data.workflows)]) say(`  check again: ${p}`);
+    if (args[0].startsWith('findings/')) for (const p of findingCodeProblems(dir, [data])) say(`  check again: ${p}`);
   },
   look: () => commands.walk('looks'),
   async walk(from = 'workflows') {
@@ -273,6 +275,8 @@ const commands = {
   done() {
     const { fixed, left, back } = finishItem(dir, need(args[0], 'workflow id'), opt.note);
     say(`${args[0]} went back to the person${fixed.length ? `, with ${fixed.length} fixed` : ''}${left.length ? `, ${left.length} not fixed` : ''}. ${back ? 'They look at it again. ' : ''}Run "uxmate review" for the next one.`);
+    const own = new Set(hasState(dir, 'assignments') ? readState(dir, 'assignments').assignments.filter(a => a.workflowId === args[0]).map(a => a.id) : []);
+    for (const p of findingCodeProblems(dir, listState(dir, 'findings').filter(f => own.has(f.assignmentId)))) say(`  check again: ${p}`);
   },
   decide() {
     const id = need(args[0], 'workflow id'), verdict = need(args[1], 'verdict');

@@ -52,7 +52,7 @@ The skill uses no tools specific to one assistant, and a test checks that it sta
 The bar at the bottom always says what is next and has one main button. Press it, or Enter, to move on. Your answers are saved as you go, in this browser and in `.uxmate/review-draft.json`, so you can close the page and run `uxmate review` again later.
 
 1. **Open a workflow.** It shows what people do today, screen by screen, and the list beside it holds everything to decide.
-2. **Choose what to fix.** Every problem starts as **Fix it**. Choose **Skip** to leave one alone. Select a problem to see it on its screen, add a note, or read **What your agent gets**. Where your agent suggests a better way, choose **Use it**, **Keep today's** or **Try another**.
+2. **Choose what to fix.** Every problem starts as **Fix it**. Choose **Skip** to leave one alone. Select a problem to see it on its screen, add a note, or read **What your agent gets**. **Show code** opens the lines that cause it, when your agent found them, and says if that is confirmed or only likely. Where your agent suggests a better way, choose **Use it**, **Keep today's** or **Try another**.
 3. **Say if it is right, and send it.** If this is how people do it, choose **Send now**: your agent starts on this workflow while you look at the next one. Or choose **Save, send later** and send everything together at the end. Choose **Not quite** to correct the steps, leave the workflow out, or ask for an easier way. A workflow whose steps you change is recorded again and comes back to you.
 4. **See what became of it.** Your agent takes one workflow at a time: it makes the fixes, records the workflow again and tests it. When it is done, the workflow comes back with what was fixed and what was not, and why. Bugs that testing found join its problems. Ideas that could make it better have their own list, and **See the ideas** shows all of them on one page. If something is left, you can send it again.
 5. **Finish.** When nothing is left to decide, **Finish the review** has your agent write the report. Workflows you never sent stay untouched. You can finish early from the board too.
@@ -75,7 +75,7 @@ Use **Copy fix request** to prepare a prompt for your assistant. **Recheck issue
 
 Click a screenshot to open it at window size, then zoom in if you need to. Phone screenshots appear in a phone of the right shape, with the model and screen size.
 
-The HTML works offline and contains every screenshot, so it can be large. Review sensitive content before sharing a report or pasting a draft.
+The HTML works offline and contains every screenshot, so it can be large. It also holds the short pieces of code that **Show code** opens. Review sensitive content before sharing a report or pasting a draft.
 
 ## Follow up on one bug
 
