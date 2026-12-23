@@ -57,7 +57,8 @@ const outcome = (v, at, out) => {
   if (v.value !== undefined && (v.absent || v.url !== undefined || v.on !== undefined)) out.push(`${at}: "value" is for a text field that shows, so it cannot go with absent, on or url`);
 };
 const outcomes = (v, at, out) => Array.isArray(v) ? list(outcome)(v, at, out) : outcome(v, at, out);
-const checked = list(obj({ passed: bool, 'saw?': str }));
+// "name" is what the control says on the screen, when the step only gave its name in the code.
+const checked = list(obj({ passed: bool, 'saw?': str, 'name?': str }));
 // "device" is the phone that took it, from the phones in config.json.
 const phone = obj({ 'device?': str, 'screenshot?': str, 'url?': str, 'ms?': num, 'missed?': str, 'wide?': num, 'checked?': checked });
 // Phones other than the main one, by id. "boxes" follows the step's friction, in order; "actionBox" is the action's.

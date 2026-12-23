@@ -137,6 +137,8 @@ export function iosDriver(api, config, { approveActions = false, patience = 1500
     if (same.length !== 1) return 'It was not on the screen';
     return sensitive ? 'It said something else' : `It said ${quote(same[0].name)}`;
   }
+  /** The words a control shows, for a check that only gave its name in the code. */
+  const onScreen = (found, { name }) => (name === undefined && !sensitive && found.length === 1 && found[0].name ? { name: found[0].name } : {});
   /**
    * Waits for an expected outcome, on a screen that has stopped changing. A screen that cannot be read
    * throws, so "it did not happen" is never confused with "it could not be checked". A loading screen is
@@ -157,13 +159,13 @@ export function iosDriver(api, config, { approveActions = false, patience = 1500
       const found = findAll(current.tree, locator);
       if (absent ? !found.length : found.length === 1 && (on === undefined || found[0].on === on) && (value === undefined || found[0].value === value)) {
         if (current.waiting) waitedFor = current.signature;
-        return { passed: true };
+        return { passed: true, ...onScreen(found, locator) };
       }
     } while (Date.now() < until);
     if (!still) throw Error('iOS screen did not settle');
     if (current.waiting) waitedFor = current.signature;
     if (!current.tree.length) throw Error('The iOS screen was empty, so it could not be checked');
-    return { passed: false, saw: said(current.tree, locator, absent, value) };
+    return { passed: false, saw: said(current.tree, locator, absent, value), ...onScreen(findAll(current.tree, locator), locator) };
   }
   async function launch(initial) {
     if (!initial) await mobile('terminateApp', { bundleId });

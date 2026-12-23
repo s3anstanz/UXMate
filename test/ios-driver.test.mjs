@@ -324,9 +324,9 @@ test('checks can say that something is gone, or that a switch is on or off', asy
   await driver.start();
   await driver.act({ type: 'click', accessibilityIdentifier: 'task.1' });
   assert.deepEqual(await driver.check({ accessibilityIdentifier: 'task.1', absent: true }), { passed: true });
-  assert.deepEqual(await driver.check({ accessibilityIdentifier: 'detail.title', absent: true }), { passed: false, saw: 'It was still on the screen' });
-  assert.deepEqual(await driver.check({ accessibilityIdentifier: 'remind', on: true }), { passed: true });
-  assert.deepEqual(await driver.check({ accessibilityIdentifier: 'remind', on: false }), { passed: false, saw: 'It was on' });
+  assert.deepEqual(await driver.check({ accessibilityIdentifier: 'detail.title', absent: true }), { passed: false, saw: 'It was still on the screen', name: 'Pick up coffee' });
+  assert.deepEqual(await driver.check({ accessibilityIdentifier: 'remind', on: true }), { passed: true, name: 'Remind me' });
+  assert.deepEqual(await driver.check({ accessibilityIdentifier: 'remind', on: false }), { passed: false, saw: 'It was on', name: 'Remind me' });
   assert.deepEqual(await driver.check({ accessibilityIdentifier: 'missing' }), { passed: false, saw: 'It was not on the screen' });
 });
 
@@ -444,6 +444,13 @@ test('checks can match the start of a label and what a text field holds', async 
   assert.deepEqual(await driver.check({ name: '*' }), { passed: false, saw: 'It was not on the screen' });
   assert.deepEqual(await driver.check({ role: 'textbox', name: 'Title', value: 'Buy milk' }), { passed: true });
   assert.deepEqual(await driver.check({ role: 'textbox', name: 'Title', value: 'Buy oat milk' }), { passed: false, saw: 'It held "Buy milk"' });
+});
+
+test('a check that only names a control in the code keeps what it says on the screen', async () => {
+  const driver = iosDriver(losesEdits(), config, { approveActions: true });
+  assert.deepEqual(await driver.check({ accessibilityIdentifier: 'task.1' }), { passed: true, name: 'Pick up coffee' });
+  assert.deepEqual(await driver.check({ accessibilityIdentifier: 'task.1', name: 'Pick up coffee' }), { passed: true });
+  assert.deepEqual(await driver.check({ accessibilityIdentifier: 'gone', absent: true }), { passed: true });
 });
 
 test('a tap can name the start of a label', async () => {

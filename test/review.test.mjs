@@ -562,6 +562,15 @@ test('a step shows the outcomes its walk checked, and why it is here says how in
   assert.deepEqual(errors, []);
 });
 
+test('checks are in plain words, never names from the code', async t => {
+  const expect = [{ accessibilityIdentifier: 'detail.title' }, { role: 'button', accessibilityIdentifier: 'task-list.saveButton' }, { role: 'textbox', name: 'Title', value: 'Milk {unique}' }, { accessibilityIdentifier: 'busySpinner', absent: true }, { accessibilityIdentifier: 'remind', on: false }];
+  const { page, errors } = await board(t, [flow('w', { steps: [step('one', [], { ...shot('one'), expect, checked: [{ passed: true, name: 'Pick up coffee' }, { passed: true }, { passed: true }, { passed: false, saw: 'It was still on the screen' }, { passed: false, name: 'Remind me', saw: 'It was on' }] })] })], { width: 1600 });
+  await visit(page, /Flow w/);
+  for (const text of ['Checked: "Pick up coffee" shows', 'Checked: the task list save button shows', 'Checked: the text field "Title" holds "Milk …"', 'Check failed: the busy spinner is gone. It was still on the screen', 'Check failed: "Remind me" is off. It was on'])
+    await page.locator('#labels .or').getByText(text, { exact: true }).waitFor({ timeout: 5000 });
+  assert.deepEqual(errors, []);
+});
+
 test('a flagged problem goes to the agent as a fix request in one click', async t => {
   const { page, review, dir, errors } = await board(t, [flow('a', { steps: [step('one', [['two', 'taps Next']], { ...shot('one'), friction }), step('two', [], shot('two'))] })]);
   await visit(page, /Flow a/);
