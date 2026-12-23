@@ -36,6 +36,11 @@ To go straight to a finished report without stopping for approval, use `/uxmate 
 
 A page opens in your browser at the start and fills in as the audit runs.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/live-dark.gif">
+  <img alt="The page during an audit, sped up: screens appear one by one and are joined by arrows, then eight workflows fill in with their steps" src="docs/images/live-light.gif">
+</picture>
+
 1. **Map.** It reads your code and lists every screen, form, role and state.
 2. **Explore.** It opens the running app and records everything it can reach, and lists what it could not.
 3. **Define.** Three reviewers work out the key workflows from different evidence, and any disagreements stay visible.
@@ -63,7 +68,7 @@ The [guide](docs/guide.md) covers the board, the report, signing in and rechecki
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/phone-dark.webp">
-  <img alt="The same board at iPhone size: a contact list runs off the right of the screen, hiding email and phone number" src="docs/images/phone-light.webp">
+  <img alt="The same board at phone size, with buttons for iPhone 18 Pro, 18 Pro Max and SE: on an iPhone 18 Pro, a contact list runs off the right of the screen, hiding email and phone number" src="docs/images/phone-light.webp">
 </picture>
 
 Your own assistant does the thinking, so the quality and cost depend on the model you use.
