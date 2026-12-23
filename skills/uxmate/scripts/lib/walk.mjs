@@ -257,10 +257,12 @@ async function record(dir, workflowId, { screens = ['desktop', 'phone'], from = 
     say();
     return r => { keep(r); done.add(r.id); say(); };
   };
+  /** Other workflows may have changed since this walk began, so only this one is put back. */
+  const store = () => { const latest = readState(dir, from), i = latest.workflows.findIndex(w => w.id === workflowId); if (i < 0) latest.workflows.push(workflow); else latest.workflows[i] = workflow; writeState(dir, from, latest); };
   /** The earlier pictures are gone by the time a walk stops, so what it did record is saved before the error goes on. */
   const kept = async (walking, keep) => {
     try { const steps = await walking; steps.forEach(keep); return steps; }
-    catch (e) { if (e.steps) { e.steps.forEach(keep); writeState(dir, from, state); } throw e; }
+    catch (e) { if (e.steps) { e.steps.forEach(keep); store(); } throw e; }
   };
   // No workflow id starts with "_", so these pictures never share a folder with a workflow's.
   const own = from === 'looks' ? `shots/_looks/${workflowId}` : `shots/${workflowId}`, folder = ios ? `${own}/ios-${Date.now()}` : own, root = join(stateDir(dir), folder);
@@ -311,7 +313,7 @@ async function record(dir, workflowId, { screens = ['desktop', 'phone'], from = 
       else out.otherPhones.push({ device, steps: results, notes });
     }
   }
-  writeState(dir, from, state);
+  store();
   out.outcomes = {};
   if (out.steps) out.outcomes.desktop = outcomes(workflow.steps, out.steps);
   if (out.phone) out.outcomes.phone = outcomes(workflow.steps, out.phone);

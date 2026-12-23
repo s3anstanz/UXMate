@@ -1,0 +1,141 @@
+import { existsSync, mkdirSync, renameSync, rmdirSync, rmSync, statSync } from 'node:fs';
+import { join } from 'node:path';
+import { loadMemory } from './memory.mjs';
+import { asOfNow, isNew, listed, isAbout, pathOf, samePath } from './standing.mjs';
+import { hasState, listState, readState, stateDir, writeState } from './state.mjs';
+
+// The line: workflows the person sent from the board. The agent takes them one at a time, and each goes back to the
+// person when it is done. The board stays open meanwhile, so more can join.
+
+/** The line of the current run. One left by an earlier run counts for nothing. */
+export function loadLine(dir) {
+  const { run } = loadMemory(dir), line = hasState(dir, 'line') ? readState(dir, 'line') : null;
+  return line?.run === run ? line : { run, open: false, items: [] };
+}
+
+/** The board's server and the agent's commands both change the line, so each waits for the other. */
+function change(dir, fn) {
+  const lock = join(stateDir(dir), 'line.lock');
+  for (const end = Date.now() + 5000; ;) {
+    try { mkdirSync(lock); break; } catch (e) {
+      if (e.code !== 'EEXIST') throw e;
+      // Whoever held it this long was stopped halfway.
+      let age = 0; try { age = Date.now() - statSync(lock).mtimeMs; } catch {}
+      if (age > 4000 || Date.now() > end) { try { rmdirSync(lock); } catch {} }
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20);
+    }
+  }
+  // Written only when something changed, because the board draws itself again when this file does.
+  try { const line = loadLine(dir), was = JSON.stringify(line), out = fn(line); if (JSON.stringify(line) !== was) writeState(dir, 'line', line); return out; } finally { try { rmdirSync(lock); } catch {} }
+}
+
+export const openLine = dir => { if (!loadLine(dir).open) change(dir, line => { line.open = true; delete line.finished; delete line.told; }); };
+/** The person has nothing more to send. */
+export const closeLine = dir => change(dir, line => {
+  if (line.items.some(i => i.state !== 'done')) throw new Error('Your agent is still working on what you sent.');
+  line.open = false; line.finished = true;
+});
+
+/** Whether the person said they are finished, and the agent was not told yet. */
+export const isFinished = dir => { const line = loadLine(dir); return !!line.finished && !line.told; };
+/** The agent was told. Until this is noted it hears it again, so a command that was cut off loses nothing. */
+export const toldFinished = dir => { if (isFinished(dir)) change(dir, line => { line.told = true; }); };
+
+/** Whether the agent has a workflow now, or will get to it. */
+export const isSent = (line, id) => line.items.some(i => i.id === id && i.state !== 'done');
+
+/** Puts workflows at the end of the line. One that was here before starts over. */
+export const joinLine = (dir, items) => change(dir, line => {
+  for (const item of items) {
+    if (isSent(line, item.id)) throw new Error('That one was already sent.');
+    const last = { ...line.items.find(i => i.id === item.id) }; delete last.before;
+    line.items = [...line.items.filter(i => i.id !== item.id), { ...item, sentAt: new Date().toISOString(), state: 'waiting', ...(last.id ? { before: last } : {}) }];
+  }
+});
+
+/** Takes a workflow out of the line again, as long as the agent has not started it. What came of an earlier round shows again. */
+export const takeBack = (dir, id) => change(dir, line => {
+  const item = line.items.find(i => i.id === id && i.state === 'waiting');
+  if (!item) throw new Error('Your agent has already started on this one.');
+  line.items = line.items.flatMap(i => i !== item ? [i] : item.before ? [item.before] : []); return item;
+});
+
+/** Takes out a workflow that is no longer in the audit, so it does not hold up the rest. */
+const dropItem = (dir, id) => change(dir, line => { line.items = line.items.filter(i => i.id !== id); });
+
+/** The workflow to work on now: one that was started and never finished, or else the first in line. */
+export const takeNext = dir => change(dir, line => {
+  const item = line.items.find(i => i.state === 'working') ?? line.items.find(i => i.state === 'waiting');
+  if (!item) return null;
+  item.state = 'working';
+  return { ...item, waiting: line.items.filter(i => i.state === 'waiting').length };
+});
+
+/** Whether the better way the person chose is still only proposed. */
+const isUnbuilt = (item, w) => item.decision?.proposal === 'accept' && !!w.proposal;
+/** Whether the agent may test a workflow. Building the better way changes the steps, as agreed, until the checks for them are handed out. */
+export const sameSteps = (item, w) => !item.assigned && item.decision?.proposal === 'accept' && !w.proposal || samePath(item, w);
+
+/** Moves what testers recorded on a workflow so far out of the way. Its checks stay listed, so without new results the report calls it untested. */
+export function setAside(dir, { id, sentAt }) {
+  const jobs = hasState(dir, 'assignments') ? readState(dir, 'assignments').assignments : [], old = new Set(jobs.filter(a => a.workflowId === id).map(a => a.id)), root = stateDir(dir);
+  for (const folder of ['results', 'findings']) for (const x of listState(dir, folder)) if (old.has(x.assignmentId)) {
+    const name = `${folder === 'results' ? x.assignmentId : x.id}.json`, to = join(root, 'earlier', sentAt.replace(/\D/g, ''), folder);
+    mkdirSync(to, { recursive: true }); if (existsSync(join(root, folder, name))) renameSync(join(root, folder, name), join(to, name));
+  }
+}
+
+/** Takes everything testing found on a workflow out of this audit, along with its checks. */
+export function forget(dir, id) {
+  const item = loadLine(dir).items.find(i => i.id === id) ?? { id, sentAt: new Date().toISOString() };
+  setAside(dir, item);
+  if (hasState(dir, 'assignments')) {
+    const all = readState(dir, 'assignments'), rest = all.assignments.filter(a => a.workflowId !== id);
+    if (!rest.length) rmSync(join(stateDir(dir), 'assignments.json')); else if (rest.length < all.assignments.length) writeState(dir, 'assignments', { ...all, assignments: rest });
+  }
+  dropItem(dir, id);
+}
+
+/** Decisions made in chat take the place of what came of an earlier round. */
+export function settleLine(dir, decisions) {
+  for (const { id } of loadLine(dir).items) if (decisions[id]?.verdict === 'not_real') forget(dir, id); else if (decisions[id]) dropItem(dir, id);
+}
+/** Work on one workflow can change the steps of another. What testing found there is about steps that are gone, so it no longer counts. */
+export function dropOutdated(dir) {
+  const { workflows } = readState(dir, 'workflows'), old = [];
+  for (const item of loadLine(dir).items.filter(i => i.state === 'done' && i.assigned)) {
+    const w = workflows.find(w => w.id === item.id);
+    if (!w) forget(dir, item.id); else if (!samePath(item, w)) { setAside(dir, item); old.push(item.id); }
+  }
+  if (old.length) change(dir, line => { for (const i of line.items) if (old.includes(i.id)) Object.assign(i, { assigned: false, back: true }); });
+}
+/** Each workflow in the line, as it is now. One that is no longer in the audit is left out. */
+export const lineNow = (dir, workflows) => loadLine(dir).items.flatMap(i => { const w = workflows.find(w => w.id === i.id); return w ? [asOfNow(i, w)] : []; });
+
+/** Gives a workflow back to the person, with what became of each fix they asked for. */
+export function finishItem(dir, id, note = '') {
+  const item = loadLine(dir).items.find(i => i.id === id && i.state === 'working');
+  if (!item) throw new Error(`"${id}" is not the workflow being worked on. Run "uxmate review" to take the next one.`);
+  const w = readState(dir, 'workflows').workflows.find(w => w.id === id);
+  if (!w) throw new Error(`No workflow "${id}"`);
+  const still = f => listed(w).some(p => isAbout(f, p, w));
+  const left = [...new Set(item.fixes.filter(still).map(f => f.problem))], fixed = [...new Set(item.fixes.filter(f => !still(f)).map(f => f.problem))].filter(p => !left.includes(p));
+  if (left.length && !note.trim()) throw new Error(`Still listed as a problem: ${left.join('; ')}. If it is fixed, walk the workflow again and remove it from workflows.json. If not, say why with --note "...".`);
+  if (isUnbuilt(item, w) && !note.trim()) throw new Error('The better way they chose is not built yet. Build it and remove the "proposal" from workflows.json. If you cannot, say why with --note "...".');
+  const testable = item.test && sameSteps(item, w);
+  if (testable) {
+    const jobs = hasState(dir, 'assignments') ? readState(dir, 'assignments').assignments.filter(a => a.workflowId === id) : [], done = new Set(listState(dir, 'results').map(r => r.assignmentId));
+    const open = jobs.filter(j => !done.has(j.id));
+    if (!item.assigned) throw new Error(`Test it first: run "uxmate assign ${id}".`);
+    if (open.length) throw new Error(`No result yet for ${open.map(j => j.id).join(', ')}. Use "blocked" for one that cannot be tested.`);
+  }
+  // Results from other steps, or from before the fixes, say nothing about the workflow as it is now.
+  if (!testable) setAside(dir, item);
+  // The person looks again at anything new: a better way they asked for, steps they changed, or a problem they did not already skip.
+  const back = !testable || item.decision?.proposal === 'retry' || left.length > 0 || isUnbuilt(item, w) || isNew(item, w);
+  dropOutdated(dir);
+  return change(dir, line => { const mine = line.items.find(i => i.id === id); Object.assign(mine, { state: 'done', assigned: testable, ...(testable ? { steps: pathOf(w) } : {}), fixed, left, back, ...(note.trim() ? { note: note.trim() } : {}) }); return mine; });
+}
+
+/** Notes that the checks of a workflow were handed out, and for which steps. */
+export const markAssigned = (dir, w) => change(dir, line => { const item = line.items.find(i => i.id === w.id && i.state === 'working'); if (item) Object.assign(item, { assigned: true, steps: pathOf(w) }); });

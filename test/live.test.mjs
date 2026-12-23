@@ -280,45 +280,52 @@ test('a file caught halfway through being written changes nothing on the page', 
   assert.deepEqual(errors, []);
 });
 
-test('the same tab becomes the review, answers it, and goes back to following the audit', async t => {
+test('the same tab stays the board while the agent works on what was sent, until the person is finished', async t => {
   const dir = await project(), server = await live(t, dir);
   writeState(dir, 'workflows', { workflows: [recorded('a')] });
   const { page, errors, loads } = await watch(t, server.url);
   await page.locator('#labels .place').getByText('Flow a').waitFor();
   await until(async () => (await serving(dir)).watching);
-  const out = []; const child = spawn(process.execPath, [CLI, 'review', '--dir', dir], { env: { ...process.env, PATH: '' } });
-  t.after(() => child.kill());
-  child.stdout.on('data', d => out.push(d)); const exit = new Promise(r => child.once('exit', r));
+  const review = () => { const out = [], child = spawn(process.execPath, [CLI, 'review', '--dir', dir], { env: { ...process.env, PATH: '' } }); t.after(() => child.kill()); child.stdout.on('data', d => out.push(d)); return { out, exit: new Promise(r => child.once('exit', r)) }; };
+  const cli = (...args) => { const r = spawnSync(process.execPath, [CLI, ...args, '--dir', dir], { encoding: 'utf8' }); return r.stdout + r.stderr; };
+  const { out, exit } = review(), dock = page.locator('#dock');
   await page.getByRole('button', { name: /^Start with/ }).click();
   assert.match(out.join(''), new RegExp(`127.0.0.1:${server.port}/`));
   await page.getByRole('textbox', { name: /^Anything else about/ }).fill('Too many screens');
-  await page.locator('#dock').getByRole('button', { name: 'Yes, next' }).click();
-  await page.getByRole('button', { name: 'Send to your agent' }).click();
+  await dock.getByRole('button', { name: 'Send now' }).click();
   await exit;
-  assert.match(out.join(''), /Too many screens/);
-  await page.locator('#dock').getByText('Handing out the tests').waitFor();
+  assert.match(out.join(''), /"status": "sent".*Too many screens/s);
+  await dock.getByRole('heading', { name: 'Sent. Your agent is on this one now' }).waitFor();
+  assert.match(cli('done', 'a'), /Test it first/);
+  assert.match(cli('assign', 'a'), /5 assignments/);
+  await dock.getByText('Testing, 0 of 5 checks done').waitFor();
+  for (const { id } of readState(dir, 'assignments').assignments) result(dir, id);
+  assert.match(cli('done', 'a'), /a went back to the person/);
+  await dock.getByRole('heading', { name: 'Done', exact: true }).waitFor();
+  const second = review();
+  await dock.getByRole('button', { name: 'All workflows' }).click(); await dock.getByRole('button', { name: 'Finish the review' }).click();
+  await second.exit;
+  assert.match(second.out.join(''), /"status": "finished"/);
+  await dock.getByText('Testing is done. Writing the report').waitFor();
   assert.equal(loads(), 1); assert.deepEqual(errors, []);
 });
 
-test('undo in a second review never brings back an answer from the first', async t => {
+test('undo never brings back an answer that was sent', async t => {
   const dir = await project(), server = await live(t, dir);
-  writeState(dir, 'workflows', { workflows: [recorded('a')] });
-  const { page, errors } = await watch(t, server.url);
-  const review = () => { const child = spawn(process.execPath, [CLI, 'review', '--no-open', '--dir', dir]); t.after(() => child.kill()); return new Promise(r => child.once('exit', r)); };
-  const first = review();
+  writeState(dir, 'workflows', { workflows: [recorded('a'), recorded('b')] });
+  const { page, errors } = await watch(t, server.url), dock = page.locator('#dock');
+  const child = spawn(process.execPath, [CLI, 'review', '--no-open', '--dir', dir]); t.after(() => child.kill()); const exit = new Promise(r => child.once('exit', r));
   await page.getByRole('button', { name: /^Start with/ }).click();
-  await page.locator('#dock').getByRole('button', { name: 'Yes, next' }).click();
-  await page.getByRole('button', { name: 'Send to your agent' }).click();
-  await first;
-  writeState(dir, 'workflows', { workflows: [recorded('b')] });
-  await page.locator('#labels .place').getByText('Flow b').waitFor();
-  review();
-  await page.getByRole('button', { name: /^Start with/ }).waitFor();
+  await dock.getByRole('button', { name: 'Save, send later' }).click();
+  await page.getByRole('button', { name: 'Undo: Flow a, saved' }).waitFor();
+  await page.keyboard.press('h'); await dock.getByRole('button', { name: 'Send it' }).click(); await dock.getByRole('button', { name: 'Send it' }).click();
+  await exit;
+  await dock.getByRole('heading', { name: '1 for you, while your agent works on “Flow a”' }).waitFor();
   assert.equal(await page.getByRole('button', { name: /^Undo/ }).count(), 0);
   await page.keyboard.press('z');
   await sleep(300);
+  await page.locator('#labels .place').filter({ hasText: 'Flow a' }).getByText('Getting ready to test').waitFor();
   assert.deepEqual(errors, []);
-  await page.locator('#dock').getByRole('heading', { name: /^Check 1 workflow/ }).waitFor();
 });
 
 /** Approves every workflow and hands out the tests. */

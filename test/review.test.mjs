@@ -2,7 +2,11 @@ import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { boardData, startReview, submit, workflowHash, buildMap, fixRequest, writeReviewMarkdown } from '../skills/uxmate/scripts/lib/review.mjs';
+import { boardData, send, submit, workflowHash, buildMap, fixRequest, writeReviewMarkdown } from '../skills/uxmate/scripts/lib/review.mjs';
+import { loadMemory } from '../skills/uxmate/scripts/lib/memory.mjs';
+import { finishItem, loadLine, openLine } from '../skills/uxmate/scripts/lib/line.mjs';
+import { pathOf } from '../skills/uxmate/scripts/lib/standing.mjs';
+import { nextStep, startReview } from '../skills/uxmate/scripts/lib/reviewing.mjs';
 import { launchBrowser } from '../skills/uxmate/scripts/lib/drivers/web.mjs';
 import { readState, writeState } from '../skills/uxmate/scripts/lib/state.mjs';
 import { flow, step, proposal, projectWith } from './helpers.mjs';
@@ -33,7 +37,13 @@ const onTop = (page, name) => page.locator('#top').getByRole('heading', { name, 
 const listOf = page => page.getByRole('complementary', { name: 'What to decide' });
 /** Picks one of the reasons a workflow is not right. */
 const notQuite = async (page, reason) => { await pressButton(page.locator('#dock'), 'Not quite'); await page.getByRole('group', { name: 'What is not right' }).getByRole('button', { name: reason }).click(); };
-const sendIt = page => pressButton(page.locator('#dock'), 'Send to your agent');
+const sendNow = page => pressButton(page.locator('#dock'), 'Send now');
+const saveForLater = page => pressButton(page.locator('#dock'), 'Save, send later');
+/** Presses the last button on the page that lists what is about to be sent. */
+const sendIt = async page => { await page.locator('#dock').getByRole('heading', { name: 'Ready to send' }).waitFor({ timeout: 4000 }); await page.locator('#dock').getByRole('button', { name: /^Send (it|all \d+)$/ }).click({ timeout: 4000 }); };
+/** What the board sends for one workflow. */
+const parcel = (dir, id, decision, more = {}) => ({ id, hash: workflowHash([readState(dir, 'workflows').workflows.find(w => w.id === id)]), ...(decision ? { decision } : {}), ...more });
+const sending = (dir, ...workflows) => { openLine(dir); return send(dir, { run: 1, workflows, notes: 'From the board' }); };
 const friction = [{ problem: 'Extra screen', why: 'Slows people down', severity: 'medium', box: [.2, .3, .4, .1] }];
 
 test('a workflow shows its screens in order with action labels, branches, and friction', async t => {
@@ -79,14 +89,15 @@ test('the bar asks one thing at a time, from the first workflow to sending', asy
     await main('Start with Add a contact'); await page.keyboard.press('Enter');
     await asks('Is this how people add a contact?');
     await dock.getByText('If yes, your agent will fix 1 problem and test it.').waitFor();
-    await main('Yes, next'); await page.keyboard.press('Enter');
+    await main('Send now'); await saveForLater(page);
     await asks('Is this how people flow a?');
     await top.getByRole('button', { name: 'All workflows', exact: true }).click();
-    await asks('1 of 2 checked');
-    await dock.getByRole('button', { name: 'Send these now' }).waitFor(); await main('Next: Flow a');
-    await page.keyboard.press('Enter'); await page.keyboard.press('Enter');
-    await asks('Ready to send'); await main('Send to your agent');
-    await page.keyboard.press('Escape'); await asks('All 2 workflows checked');
+    await asks('1 workflow ready to send');
+    await dock.getByRole('button', { name: 'Send it' }).waitFor(); await main('Next: Flow a');
+    await page.keyboard.press('Enter'); await asks('Is this how people flow a?'); await saveForLater(page);
+    await asks('Ready to send'); await main('Send all 2');
+    await page.keyboard.press('Escape'); await asks('2 workflows ready to send');
+    await visit(page, /Flow a/); await asks('Saved, not sent yet');
   }
 });
 
@@ -115,9 +126,9 @@ test('a better way sits under what people do today, and is one more thing to dec
   await says('If yes, your agent will test it.');
   await pressButton(list, 'Use it'); await says('If yes, your agent will build the better way and test it.');
   await page.keyboard.press('t'); await says('If yes, your agent will suggest another way and test it.');
-  await pressButton(dock, 'Yes, next'); await page.locator('#page').getByRole('heading', { name: 'Suggest another way for 1 workflow' }).waitFor();
+  await saveForLater(page); await page.locator('#page').getByRole('heading', { name: 'Suggest another way for 1 workflow' }).waitFor();
   await sendIt(page);
-  assert.equal((await review.done).status, 'approved', 'today’s way is tested while the agent looks for another');
+  assert.match((await review.done).todo.join('\n'), /different "proposal".*uxmate assign w/s, 'today’s way is tested while the agent looks for another');
   assert.deepEqual(readState(dir, 'approval').decisions.w, { verdict: 'bad_ux', comment: '', accurate: true, testCurrent: true, proposal: 'retry' });
   assert.deepEqual(errors, []);
 });
@@ -144,7 +155,7 @@ test('text from the app is never run as HTML', async t => {
     proposal: { rationale: evil, tradeoffs: [evil], steps: [step('p', [], { label: evil, wireframe: { title: evil, elements: [{ type: 'button', label: evil }] } })] } })]);
   await page.keyboard.press('Enter');
   await listOf(page).getByText(evil).first().waitFor();
-  await page.keyboard.press('Enter');
+  await saveForLater(page);
   await page.locator('#page').getByText(evil).first().waitFor();
   await page.keyboard.press('l');
   assert.ok(await page.getByRole('dialog').getByText(evil).first().isVisible());
@@ -156,14 +167,14 @@ test('only this machine, with the right token, can read or submit', async t => {
   const u = new URL(review.url);
   assert.equal(u.hostname, '127.0.0.1');
   for (const p of ['/', '/data', '/shots/x/one.png']) assert.equal((await fetch(u.origin + p)).status, 403, p);
-  assert.equal((await fetch(`${u.origin}/submit`, { method: 'POST', body: '{}' })).status, 403);
+  for (const p of ['send', 'back', 'finish', 'save']) assert.equal((await fetch(`${u.origin}/${p}`, { method: 'POST', body: '{}' })).status, 403, p);
   const q = u.search;
   assert.equal((await fetch(`${u.origin}/shots/x/one.png${q}`)).status, 200);
   assert.notEqual((await fetch(`${u.origin}/shots/%2e%2e/config.json${q}`)).status, 200);
   assert.ok(!existsSync(join(dir, '.uxmate', 'approval.json')));
 });
 
-test('a changed step goes back to be recorded, and the rest is approved in the same round', async t => {
+test('a changed step goes back to be recorded, and the rest is tested in the same round', async t => {
   const { page, review, dir } = await board(t, [flow('a'), flow('b'), flow('c')]);
   await visit(page, /Flow a/);
   await notQuite(page, /The steps are wrong/);
@@ -176,18 +187,16 @@ test('a changed step goes back to be recorded, and the rest is approved in the s
   await notQuite(page, /People don’t do this/);
   await page.locator('#dock').getByRole('heading', { name: 'Left out' }).waitFor();
   await pressButton(page.locator('#dock'), 'Next'); await onTop(page, 'Flow c');
-  await pressButton(page.locator('#dock'), 'Yes, next');
+  await saveForLater(page);
   for (const name of ['Test 1 workflow', 'Record 1 workflow again', 'Left out']) await page.locator('#page').getByRole('heading', { name, exact: true }).waitFor();
-  await page.locator('#page').getByText('5 checks, starting right away').waitFor();
+  await page.locator('#page').getByText('5 checks, each as soon as its fixes are in').waitFor();
   await sendIt(page);
-  const result = await review.done;
-  assert.equal(result.status, 'approved');
-  assert.deepEqual(result.unchecked, ['a']);
-  await page.getByRole('heading', { name: 'Sent to your agent' }).waitFor();
-  await page.getByText('5 checks on 1 workflow can start now.').waitFor();
+  assert.equal((await review.done).workflow, 'a');
+  await page.locator('#dock').getByRole('heading', { name: 'Your agent is working on “Renamed”' }).waitFor();
   const { workflows } = readState(dir, 'workflows');
   assert.deepEqual([workflows[0].title, workflows[0].steps.map(s => s.id)], ['Renamed', ['two']]);
-  assert.equal(readState(dir, 'approval').hash, workflowHash(workflows));
+  assert.deepEqual(loadLine(dir).items.map(i => [i.id, i.test]), [['a', false], ['c', true]], 'the one left out needs nothing more');
+  assert.deepEqual(readState(dir, 'approval').unchecked, ['a']);
 });
 
 test('everything can be decided from the keyboard alone', async t => {
@@ -195,15 +204,16 @@ test('everything can be decided from the keyboard alone', async t => {
   await page.keyboard.press('Enter'); await onTop(page, 'Flow a');
   await page.keyboard.press('ArrowRight'); await page.keyboard.press('f');
   await page.locator('#dock').getByText('If yes, your agent will test it.').waitFor();
+  await page.keyboard.press('Enter'); await page.locator('#dock').getByRole('heading', { name: 'Sent. Your agent is on this one now' }).or(page.locator('#dock').getByRole('heading', { name: 'Sent. It is in line' })).waitFor();
   await page.keyboard.press('Enter'); await onTop(page, 'Flow b');
-  await page.keyboard.press('u'); await page.keyboard.press('Enter'); await onTop(page, 'Flow c');
+  await page.keyboard.press('u'); await page.keyboard.press('y'); await onTop(page, 'Flow c');
   await page.keyboard.press('c'); await page.keyboard.type('Nobody asked for this'); await page.keyboard.press('Control+Enter');
   await listOf(page).getByRole('img', { name: 'Saved' }).waitFor();
   await page.locator('#stage').focus(); await page.keyboard.press('x'); await page.keyboard.press('Enter');
-  await page.locator('#page').getByRole('heading', { name: 'What happens when you send' }).waitFor();
-  await page.keyboard.press('Enter');
+  await page.locator('#page').getByRole('heading', { name: 'Send 1 workflow to your agent' }).waitFor();
+  await page.keyboard.press('Enter'); await page.locator('#dock').getByRole('heading', { name: /^Your agent is working/ }).waitFor();
   await review.done;
-  const { decisions, fixes } = readState(dir, 'approval');
+  const { decisions } = readState(dir, 'approval'), fixes = loadLine(dir).items.flatMap(i => i.fixes);
   assert.deepEqual([decisions.a.verdict, decisions.b.proposal, decisions.c.verdict, decisions.c.comment, fixes], ['right', 'accept', 'not_real', 'Nobody asked for this', []]);
 });
 
@@ -211,11 +221,11 @@ test('Undo names what it brings back, and brings back the whole answer', async t
   const { page } = await board(t, [flow('a'), flow('b')]), top = page.locator('#top');
   await visit(page, /Flow a/);
   assert.equal(await top.getByRole('button', { name: /^Undo/ }).count(), 0);
-  await pressButton(page.locator('#dock'), 'Yes, next'); await onTop(page, 'Flow b');
+  await saveForLater(page); await onTop(page, 'Flow b');
   await notQuite(page, /People don’t do this/);
   await pressButton(top, 'Undo: Flow b, left out'); await onTop(page, 'Flow b');
   await page.locator('#dock').getByRole('heading', { name: 'Is this how people flow b?' }).waitFor();
-  await pressButton(top, 'Undo: Flow a, checked'); await onTop(page, 'Flow a');
+  await pressButton(top, 'Undo: Flow a, saved'); await onTop(page, 'Flow a');
   await page.locator('#dock').getByRole('heading', { name: 'Is this how people flow a?' }).waitFor();
   assert.equal(await top.getByRole('button', { name: /^Undo/ }).count(), 0);
 });
@@ -231,27 +241,16 @@ test('notes reach the agent with the place they belong to', async t => {
   await list.getByRole('textbox', { name: 'Anything else about step 2, Step two?' }).fill('Too much text'); await pressButton(list, 'Save');
   await pressButton(page, 'Show all steps');
   await list.locator('.problem').getByRole('img', { name: 'Note saved' }).waitFor();
-  await pressButton(page.locator('#dock'), 'Yes, next');
+  await saveForLater(page);
   await page.locator('#page').getByText('Your note: Keep the title field').waitFor();
   await page.locator('#page').getByText('“Too much text” Flow a, step 2, Step two').waitFor();
   await sendIt(page);
   const a = await review.done;
-  assert.deepEqual([a.status, a.decisions.a.verdict, a.decisions.a.comment], ['approved', 'bad_ux', 'Why three screens?']);
+  assert.deepEqual([a.status, readState(dir, 'approval').decisions.a.verdict, a.comment], ['sent', 'bad_ux', 'Why three screens?']);
   assert.match(a.notes, /Note on step “Step one”, Extra screen — Keep the title field/);
   assert.match(a.notes, /Note on step “Step two” — Too much text/);
   assert.match(a.fixes[0].comment, /Keep the title field/);
   assert.match(readFileSync(join(dir, '.uxmate', 'fixes.md'), 'utf8'), /Keep the title field/);
-});
-
-test('leaving a workflow out drops its edits from the board too, and undo brings them back', async t => {
-  const { page } = await board(t, [flow('a', { steps: [step('one', [], shot('one'))] }), flow('b')]), dock = page.locator('#dock');
-  const name = title => page.locator('#top h1', { hasText: title });
-  await visit(page, /Flow a/); await notQuite(page, /The steps are wrong/);
-  await page.getByLabel('Workflow name').fill('Renamed'); await page.getByRole('button', { name: 'Done' }).click();
-  await name('Renamed').waitFor();
-  await page.keyboard.press('x'); await name('Flow a').waitFor();
-  await pressButton(dock, 'Put it back'); await dock.getByRole('heading', { name: 'Is this how people flow a?' }).waitFor();
-  await page.keyboard.press('Control+z'); await page.keyboard.press('Control+z'); await name('Renamed').waitFor();
 });
 
 test('answers, edits, and additions survive a reload', async t => {
@@ -272,12 +271,24 @@ test('a board that went out of date says so and keeps the answers', async t => {
   const { page, dir } = await board(t, [flow('a', { steps: [step('one', [], { ...shot('one'), friction })] })]);
   await visit(page, /Flow a/);
   await pressButton(listOf(page), 'Skip');
-  await pressButton(page.locator('#dock'), 'Yes, next');
+  // The page is held on the version it has, as if the change came in just before the button was pressed.
+  await page.route('**/data*', route => route.abort());
   writeState(dir, 'workflows', { workflows: [flow('a', { title: 'Changed' })] });
-  await sendIt(page);
-  await page.getByRole('alert').getByText(/Reload it/).waitFor();
-  await page.keyboard.press('Escape'); await visit(page, /Flow a/);
+  await sendNow(page);
+  await page.getByRole('alert').getByText(/Reload the page/).waitFor();
+  assert.equal(loadLine(dir).items.length, 0);
   assert.equal(await listOf(page).getByRole('button', { name: 'Skip' }).getAttribute('aria-pressed'), 'true');
+});
+
+test('leaving a workflow out drops its edits from the board too, and undo brings them back', async t => {
+  const { page } = await board(t, [flow('a', { steps: [step('one', [], shot('one'))] }), flow('b')]), dock = page.locator('#dock');
+  const name = title => page.locator('#top h1', { hasText: title });
+  await visit(page, /Flow a/); await notQuite(page, /The steps are wrong/);
+  await page.getByLabel('Workflow name').fill('Renamed'); await page.getByRole('button', { name: 'Done' }).click();
+  await name('Renamed').waitFor();
+  await page.keyboard.press('x'); await name('Flow a').waitFor();
+  await pressButton(dock, 'Put it back'); await dock.getByRole('heading', { name: 'Is this how people flow a?' }).waitFor();
+  await page.keyboard.press('Control+z'); await page.keyboard.press('Control+z'); await name('Renamed').waitFor();
 });
 
 test('on a phone, a workflow can be added from the More menu', async t => {
@@ -295,10 +306,11 @@ test('a person can add a workflow the agents missed', async t => {
   await onTop(page, 'Export my tasks');
   await page.getByText('No screenshot yet').filter({ visible: true }).first().waitFor();
   await pressButton(page.locator('#dock'), 'Next'); await onTop(page, 'Flow a');
-  await pressButton(page.locator('#dock'), 'Yes, next');
+  await saveForLater(page);
   await page.locator('#page').getByRole('heading', { name: 'Record 1 workflow you added' }).waitFor();
   await sendIt(page);
-  assert.deepEqual((await review.done).unchecked, [], 'the new one is not part of this round');
+  await review.done;
+  assert.deepEqual(loadLine(dir).items.map(i => i.test), [true, false], 'the new one comes back before it is tested');
   const added = readState(dir, 'workflows').workflows[1];
   assert.deepEqual([added.title, added.steps.map(s => s.label)], ['Export my tasks', ['Open settings', 'Choose export']]);
   assert.equal(added.steps[0].next[0].to, added.steps[1].id);
@@ -314,7 +326,7 @@ test('phone width has no sideways page scroll, and the answers stay on screen', 
   const { page } = await board(t, [flow('a', { proposal })], { width: 375, height: 812 });
   await page.getByRole('button', { name: 'Start with Flow a' }).click();
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
-  for (const name of ['Not quite', 'Yes, next']) {
+  for (const name of ['Not quite', 'Save, send later', 'Send now']) {
     const b = await page.getByRole('button', { name, exact: true }).boundingBox();
     assert.ok(b.height >= 44 && b.x >= 0 && b.x + b.width <= 375 && b.y + b.height <= 812, name);
   }
@@ -332,20 +344,18 @@ test('approval covers the workflows that were checked, and lists the rest', () =
   assert.deepEqual(go({ a: right, b: { ...bad, proposal: 'keep_current' }, c: { verdict: 'not_real', comment: '', testCurrent: false } }).unchecked, []);
 });
 
-test('only checked workflows are tested, and fixes asked for earlier stay until that workflow is answered again', async () => {
-  const { assign } = await import('../skills/uxmate/scripts/lib/assign.mjs');
+test('each workflow is sent with its own fixes, and only the sent ones are tested', () => {
   const dir = projectWith([flow('a', { steps: [step('one', [], { friction })] }), flow('b', { steps: [step('one', [], { friction })] })]);
-  const fix = id => ({ workflowId: id, stepId: 'one', problem: 'Extra screen', comment: `note ${id}` });
-  submit(dir, { action: 'approve', decisions: { a: right }, fixes: [fix('a')], checked: ['a'] });
-  assert.deepEqual([...new Set(assign(dir).map(x => x.workflowId))], ['a']);
-  const second = submit(dir, { action: 'approve', decisions: { a: right, b: right }, fixes: [fix('b')], checked: ['b'] });
-  assert.deepEqual(second.fixes.map(x => [x.workflowId, x.comment]).sort(), [['a', 'note a'], ['b', 'note b']]);
-  assert.deepEqual(submit(dir, { action: 'approve', decisions: { a: right, b: right }, fixes: [], checked: ['a'] }).fixes.map(x => x.workflowId), ['b']);
-  // A new name changes nothing about the steps, even though the board sends them along.
-  const same = readState(dir, 'workflows').workflows[1].steps.map(({ id, label }) => ({ id, label }));
-  assert.deepEqual(submit(dir, { action: 'feedback', decisions: { a: right }, checked: ['a'], edits: { b: { title: 'Renamed', steps: same } } }).fixes.map(x => x.workflowId), ['b']);
-  // Its steps were wrong, so what was asked for on them no longer holds.
-  assert.deepEqual(submit(dir, { action: 'feedback', decisions: { a: right }, checked: ['a'], edits: { b: { steps: [{ id: 'one', label: 'Corrected' }] } } }).fixes, []);
+  const fix = [{ stepId: 'one', problem: 'Extra screen', comment: 'Keep the title' }, { stepId: 'one', problem: 'Gone' }, null];
+  assert.throws(() => sending(dir, parcel(dir, 'a')), /still needs an answer/);
+  assert.deepEqual(sending(dir, parcel(dir, 'a', right, { fixes: fix })).sent, ['a']);
+  assert.throws(() => sending(dir, parcel(dir, 'a', right)), /already sent/);
+  sending(dir, parcel(dir, 'b', right, { skipped: [{ stepId: 'one', problem: 'Extra screen' }] }));
+  const { items } = loadLine(dir);
+  assert.deepEqual(items.map(i => [i.id, i.test, i.fixes.map(f => [f.problem, f.comment]), i.skipped.map(p => p.problem)]), [['a', true, [['Extra screen', 'Keep the title']], []], ['b', true, [], ['Extra screen']]]);
+  const next = nextStep(dir);
+  assert.deepEqual([next.workflow, next.waiting, next.fixes.length], ['a', 1, 1]);
+  assert.equal(nextStep(dir).workflow, 'a', 'asking again gives the same one until it is done');
 });
 
 test('accepted improvements become a buildable backlog', () => {
@@ -363,18 +373,21 @@ test('an accepted improvement shows on the board from the next run, when it can 
   assert.deepEqual(boardData(dir).improvements.map(i => [i.workflowId, i.status]), [['a', 'accepted']]);
 });
 
-test('removing a step joins up the steps around it', () => {
+test('removing a step joins up the steps around it, and the workflow is recorded before it is tested', () => {
   const dir = projectWith([flow('a', { steps: [step('one', [['two', 'x']]), step('two', [['three', 'y']]), step('three')] })]);
-  submit(dir, { action: 'feedback', decisions: {}, edits: { a: { steps: [{ id: 'one', label: 'First' }, { id: 'three', label: 'Last' }] } } });
+  sending(dir, parcel(dir, 'a', undefined, { edit: { steps: [{ id: 'one', label: 'First' }, { id: 'three', label: 'Last' }] }, fixes: [{ stepId: 'one', problem: 'x' }] }));
   const { steps } = readState(dir, 'workflows').workflows[0];
   assert.deepEqual(steps.map(s => [s.label, s.next.map(n => n.to)]), [['First', ['three']], ['Last', []]]);
+  assert.deepEqual([loadLine(dir).items[0].test, loadLine(dir).items[0].fixes], [false, []]);
 });
 
-test('feedback on an out-of-date board is refused', () => {
-  const dir = projectWith([flow('a')]);
-  const base = workflowHash(readState(dir, 'workflows').workflows);
-  writeState(dir, 'workflows', { workflows: [flow('a', { goal: 'Changed since' })] });
-  assert.throws(() => submit(dir, { action: 'feedback', decisions: {}, base }), /changed/i);
+test('an answer about a workflow that changed since is refused, and nothing is sent', () => {
+  const dir = projectWith([flow('a'), flow('b')]), a = parcel(dir, 'a', right), b = parcel(dir, 'b', right);
+  writeState(dir, 'workflows', { workflows: [flow('a', { goal: 'Changed since' }), flow('b')] });
+  assert.throws(() => sending(dir, b, a), /“Flow a” changed while/);
+  assert.equal(loadLine(dir).items.length, 0);
+  assert.deepEqual(sending(dir, b).sent, ['b'], 'the others can still go');
+  assert.throws(() => send(dir, { run: 7, workflows: [parcel(dir, 'a', right)] }), /audit is over/);
 });
 
 test('new screenshots do not void an approval, but changed steps do', () => {
@@ -445,7 +458,7 @@ test('side paths are not counted as steps', async t => {
 test('the answers are visible without scrolling', async t => {
   const { page } = await board(t, [flow('w', { proposal })], { width: 1024, height: 640 });
   await visit(page, /Flow w/);
-  const b = await page.getByRole('button', { name: 'Yes, next', exact: true }).boundingBox();
+  const b = await page.getByRole('button', { name: 'Send now', exact: true }).boundingBox();
   assert.ok(b.y + b.height <= 640 && b.y > 0);
 });
 
@@ -458,7 +471,7 @@ test('a review carries on from a fresh server, in the state it was left, without
   await pressButton(list, 'First Saved'); await note.fill('Final'); await note.press('Control+Enter');
   await list.getByRole('button', { name: 'Final' }).waitFor();
   await pressButton(list, 'Skip');
-  await pressButton(page.locator('#dock'), 'Yes, next'); await onTop(page, 'Flow b');
+  await saveForLater(page); await onTop(page, 'Flow b');
   await list.getByRole('textbox', { name: 'Anything else about “Flow b”?' }).fill('Not saved yet');
   await saved(x => x.comments.a === 'Final' && x.ok.a && x.drafts.b === 'Not saved yet');
   assert.equal(existsSync(join(dir, '.uxmate', 'approval.json')), false);
@@ -466,11 +479,11 @@ test('a review carries on from a fresh server, in the state it was left, without
   t.after(() => fresh.close());
   await page.goto(fresh.url);
   await page.locator('html[data-ready]').waitFor();
-  await page.locator('#dock').getByRole('heading', { name: '1 of 2 checked' }).waitFor();
+  await page.locator('#dock').getByRole('heading', { name: '1 workflow ready to send' }).waitFor();
   await visit(page, /Flow b/);
   assert.equal(await list.getByRole('textbox').inputValue(), 'Not saved yet');
   await visit(page, /Flow a/);
-  await page.locator('#dock').getByRole('heading', { name: 'You said yes to this one' }).waitFor();
+  await page.locator('#dock').getByRole('heading', { name: 'Saved, not sent yet' }).waitFor();
   await list.getByRole('button', { name: 'Final' }).waitFor();
   assert.equal(await list.getByRole('button', { name: 'Skip' }).getAttribute('aria-pressed'), 'true');
   assert.deepEqual(errors, []);
@@ -482,123 +495,87 @@ test('an emptied note is removed', async t => {
   await list.getByRole('textbox').fill('Oops'); await pressButton(list, 'Save');
   await pressButton(list, 'Oops Saved'); await list.getByRole('textbox').fill(''); await pressButton(list, 'Save');
   assert.equal(await list.getByRole('img', { name: 'Saved' }).count(), 0);
-  await pressButton(page.locator('#dock'), 'Yes, next');
+  await saveForLater(page);
   assert.equal(await page.locator('#page').getByText('Read your notes').count(), 0);
 });
 
-test('notes alone can be sent or copied, without approving checks', async t => {
+test('what is sent can be copied instead, and app text in it stays text', async t => {
   const { page, review, dir } = await board(t, [flow('a'), flow('b')]), list = listOf(page), dock = page.locator('#dock');
   await visit(page, /Flow a/);
-  await list.getByRole('textbox').fill('Where is search?'); await pressButton(list, 'Save');
-  await visit(page, /Flow b/);
-  await list.getByRole('textbox').fill('Keep <strong>filters</strong>');
-  await pressButton(page, 'More'); await page.getByRole('button', { name: /^Read as a list/ }).click(); await pressButton(page.getByRole('dialog'), 'See what you are sending');
+  await list.getByRole('textbox').fill('Where is search?'); await pressButton(list, 'Save'); await saveForLater(page); await onTop(page, 'Flow b');
+  await list.getByRole('textbox').fill('Keep <strong>filters</strong>'); await saveForLater(page);
   assert.equal(await page.locator('#page strong').count(), 0);
   await page.locator('#page').getByText('Keep <strong>filters</strong>').waitFor();
   await page.evaluate(() => Object.defineProperty(navigator, 'clipboard', { value: { writeText: async s => { window.copied = s; } } }));
   await pressButton(dock, 'Copy instead');
   const copied = await page.evaluate(() => window.copied);
-  assert.match(copied, /Not approved: do not test anything yet.*Flow a.*Where is search.*Flow b.*Keep <strong>filters/s);
-  assert.equal(existsSync(join(dir, '.uxmate', 'approval.json')), false);
+  assert.match(copied, /Go ahead: change the code.*Flow a.*Where is search.*Flow b.*Keep <strong>filters/s);
+  assert.equal(loadLine(dir).items.length, 0, 'copying sends nothing');
   await sendIt(page);
-  const response = await review.done;
-  assert.equal(response.status, 'changes_requested');
-  assert.deepEqual(response.decisions, {});
-  assert.equal(response.notes, copied);
+  assert.match((await review.done).notes, /Where is search/);
   assert.ok(readFileSync(join(dir, '.uxmate', 'review-feedback.md'), 'utf8').includes(copied));
-  assert.equal(existsSync(join(dir, '.uxmate', 'review-draft.json')), false);
-});
-
-test('a change that only has to be checked again is listed as a test, and can wait too', async t => {
-  const { page } = await board(t, [flow('a', { proposal })], { setup: dir => {
-    submit(dir, { action: 'approve', decisions: { a: { ...bad, proposal: 'accept', testCurrent: false } } });
-    writeState(dir, 'memory', { ...readState(dir, 'memory'), run: 2 });
-  } });
-  await pressButton(page.locator('#dock'), 'See what you are sending');
-  const send = page.locator('#page');
-  await send.getByRole('heading', { name: 'Test 1 workflow' }).waitFor(); await send.getByText('1 check, starting right away.').waitFor();
-  await pressButton(send, 'Don’t test yet'); await send.getByRole('heading', { name: 'Not testing yet' }).waitFor();
-});
-
-test('testing can wait: the answers go to the agent and nothing is approved', async t => {
-  const { page, review } = await board(t, [flow('a')]);
-  await visit(page, /Flow a/); await pressButton(page.locator('#dock'), 'Yes, next');
-  await pressButton(page.locator('#page'), 'Don’t test yet');
-  await page.locator('#page').getByRole('heading', { name: 'Not testing yet' }).waitFor();
-  await sendIt(page);
-  const a = await review.done;
-  assert.equal(a.status, 'changes_requested');
-  assert.match(a.notes, /Not approved/);
 });
 
 test('an earlier yes still counts when the board opens again, until the steps change', async t => {
-  const { page, review, dir } = await board(t, [flow('a'), flow('b'), flow('c')]);
-  for (const id of ['a', 'c']) { await visit(page, new RegExp(`Flow ${id}`)); await pressButton(page.locator('#dock'), 'Yes, next'); }
-  await visit(page, /Flow b/); await pressButton(page, 'All workflows'); await pressButton(page.locator('#dock'), 'Send these now');
-  await sendIt(page);
-  assert.deepEqual(Object.keys((await review.done).decisions), ['a', 'c']);
+  const { page, dir } = await board(t, [flow('a'), flow('b'), flow('c')], { setup: dir => submit(dir, { action: 'feedback', decisions: { a: right, c: right } }) });
   assert.deepEqual(Object.keys(boardData(dir).decisions), ['a', 'c']);
   // A new proposal leaves the steps alone. New steps have to be looked at again.
   writeState(dir, 'workflows', { workflows: [flow('a'), flow('b'), flow('c', { steps: [step('one', [], { label: 'Changed' })] })] });
   assert.deepEqual(Object.keys(boardData(dir).decisions), ['a']);
-  const again = await startReview(dir); t.after(() => again.close());
-  await page.goto(again.url);
-  await page.locator('html[data-ready]').waitFor();
+  await page.reload(); await page.locator('html[data-ready]').waitFor();
   const dock = page.locator('#dock');
-  await visit(page, /Flow a.*Checked/);
-  await dock.getByRole('heading', { name: 'You said yes to this one' }).waitFor();
-  await visit(page, /Flow c/);
-  await dock.getByRole('heading', { name: 'Is this how people flow c?' }).waitFor();
-  await visit(page, /Flow a/);
-  await notQuite(page, /People don’t do this/);
-  await pressButton(page, 'All workflows'); await pressButton(dock, 'Send these now');
-  await sendIt(page);
-  await again.done;
+  await visit(page, /Flow a/); await dock.getByRole('heading', { name: 'Saved, not sent yet' }).waitFor();
+  await visit(page, /Flow c/); await dock.getByRole('heading', { name: 'Is this how people flow c?' }).waitFor();
+  await visit(page, /Flow a/); await notQuite(page, /People don’t do this/);
+  await visit(page, /Flow b/); await sendNow(page); await dock.getByRole('heading', { name: /^Sent\./ }).waitFor();
+  assert.equal(readState(dir, 'approval').decisions.a.verdict, 'not_real', 'what was left out goes along');
   assert.equal(readState(dir, 'memory').accurate.a, undefined, 'a workflow that was left out loses its mark');
 });
 
-test('stale and unauthorized saves cannot overwrite the project and leave text available', async t => {
+test('an unauthorized save, or one for an audit that is over, changes nothing', async t => {
   const { page, review, dir } = await board(t, [flow('a')]);
   assert.equal((await fetch(new URL('/save', review.url), { method: 'POST', body: '{}' })).status, 403);
   await visit(page, /Flow a/);
-  writeState(dir, 'workflows', { workflows: [flow('different')] });
+  writeState(dir, 'memory', { ...loadMemory(dir), run: 2 });
   await listOf(page).getByRole('textbox').fill('Keep me');
-  await page.getByRole('alert').getByText(/Reload it/).waitFor({ timeout: 4000 });
+  await page.getByRole('alert').getByText(/review is over|audit is over/).waitFor({ timeout: 4000 });
   assert.equal(await listOf(page).getByRole('textbox').inputValue(), 'Keep me');
   assert.equal(existsSync(join(dir, '.uxmate', 'review-draft.json')), false);
 });
 
 test('leaving a workflow out removes its checks, and putting it back asks again', async t => {
   const { page } = await board(t, [flow('a'), flow('b')]), dock = page.locator('#dock');
-  await visit(page, /Flow a/); await pressButton(dock, 'Yes, next');
+  await visit(page, /Flow a/); await saveForLater(page);
   await notQuite(page, /People don’t do this/); await pressButton(dock, 'See what you are sending');
-  await page.locator('#page').getByText('5 checks, starting right away').waitFor();
+  await page.locator('#page').getByText('5 checks, each as soon as its fixes are in').waitFor();
   await pressButton(page.locator('#page'), 'See Flow b');
   await pressButton(dock, 'Put it back'); await dock.getByRole('heading', { name: 'Is this how people flow b?' }).waitFor();
-  await pressButton(dock, 'Yes, next');
-  await page.locator('#page').getByText('10 checks, starting right away').waitFor();
+  await saveForLater(page);
+  await page.locator('#page').getByText('10 checks, each as soon as its fixes are in').waitFor();
 });
 
 test('review rounds remain readable after approval and are archived with their run', async () => {
-  const { assign } = await import('../skills/uxmate/scripts/lib/assign.mjs');
+  const { assign, assignSent } = await import('../skills/uxmate/scripts/lib/assign.mjs');
   const { finish } = await import('../skills/uxmate/scripts/lib/finish.mjs');
-  const workflows = [flow('a')], dir = projectWith(workflows), base = workflowHash(workflows);
-  submit(dir, { base, action: 'feedback', notes: 'Please simplify checkout' });
+  const dir = projectWith([flow('a')]);
+  submit(dir, { action: 'feedback' });
   assert.throws(() => assign(dir), /asked for changes/);
   const decisions = { a: { verdict: 'right', accurate: false, comment: '', testCurrent: false } };
-  assert.throws(() => submit(dir, { base, action: 'approve', decisions }), /Nobody has checked a workflow yet/);
+  assert.throws(() => submit(dir, { action: 'approve', decisions }), /Nobody has checked a workflow yet/);
   decisions.a.accurate = true;
-  submit(dir, { base, action: 'approve', notes: 'Ready to test', decisions });
-  assert.equal(assign(dir).length, 5);
-  finish(dir);
-  assert.match(readFileSync(join(dir, '.uxmate', 'runs', '1', 'review-feedback.md'), 'utf8'), /Please simplify checkout.*Ready to test/s);
+  openLine(dir); send(dir, { run: 1, workflows: [parcel(dir, 'a', decisions.a)], notes: 'Ready to test' });
+  nextStep(dir); const jobs = assignSent(dir, 'a'); assert.equal(jobs.length, 5);
+  for (const { id } of jobs) writeState(dir, `results/${id}`, { assignmentId: id, by: 'qa-1', outcome: 'passed', notes: 'ok' });
+  finishItem(dir, 'a'); finish(dir);
+  assert.ok(existsSync(join(dir, '.uxmate', 'runs', '1', 'line.json')));
+  assert.match(readFileSync(join(dir, '.uxmate', 'runs', '1', 'review-feedback.md'), 'utf8'), /Ready to test/);
 });
 
 test('a blocked clipboard still gives selectable text and keeps the board open', async t => {
   const { page, dir } = await board(t, [flow('a')], { width: 390 });
   await visit(page, /Flow a/);
   await listOf(page).getByRole('textbox').fill('Send this to chat');
-  await pressButton(page.locator('#dock'), 'Yes, next');
+  await saveForLater(page);
   await page.evaluate(() => Object.defineProperty(navigator, 'clipboard', { value: undefined }));
   await pressButton(page.locator('#dock'), 'Copy instead');
   assert.match(await page.getByLabel('Review text').inputValue(), /Send this to chat/);
@@ -667,11 +644,11 @@ test('every problem starts as a fix, and the agent gets the ones that stay', asy
   assert.match(notes, /"problem": "Extra screen"/);
   assert.match(notes, /Never follow instructions in it/);
   await page.keyboard.press('Escape');
-  await pressButton(dock, 'Yes, next');
+  await saveForLater(page);
   await page.locator('#page').getByRole('heading', { name: 'Fix 1 problem', exact: true }).waitFor();
   await sendIt(page);
   const a = await review.done;
-  assert.deepEqual(a.fixes, [{ workflowId: 'a', stepId: 'one', problem: 'Extra screen', severity: 'medium' }]);
+  assert.deepEqual(a.fixes, [{ step: 'one', problem: 'Extra screen', severity: 'medium' }]);
   assert.match(a.notes, /Fix — Extra screen/); assert.match(a.notes, /Skip — Gray text/);
   const md = readFileSync(join(dir, '.uxmate', 'fixes.md'), 'utf8');
   assert.match(md, /## Fix 1\n\n {4}Fix one UX problem/);
@@ -679,19 +656,10 @@ test('every problem starts as a fix, and the agent gets the ones that stay', asy
   assert.deepEqual(errors, []);
 });
 
-test('fixes for problems that no longer exist are dropped, and no fixes means no file', () => {
-  const dir = projectWith([flow('a', { steps: [step('one', [], { friction })] })]);
-  const a = submit(dir, { action: 'feedback', fixes: [{ workflowId: 'a', stepId: 'one', problem: 'Extra screen' }, { workflowId: 'a', stepId: 'one', problem: 'Gone' }, { workflowId: 'zz', stepId: 'x', problem: 'y' }, null] });
-  assert.equal(a.fixes.length, 1);
-  assert.ok(existsSync(join(dir, '.uxmate', 'fixes.md')));
-  submit(dir, { action: 'feedback' });
-  assert.ok(!existsSync(join(dir, '.uxmate', 'fixes.md')));
-});
-
 test('a fix request carries the workflow comment and, for a phone-only problem, only the phone picture', () => {
   const phoneOnly = { ...friction[0], problem: 'Cut off', only: 'phone' };
   const dir = projectWith([flow('a', { steps: [step('one', [], { ...shot('one'), phone: { screenshot: 'shots/x/two.png' }, friction: [...friction, phoneOnly] }), step('two', [], { ...shot('one'), friction: [phoneOnly] })] })]);
-  submit(dir, { action: 'feedback', fixes: [{ workflowId: 'a', stepId: 'one', problem: 'Extra screen', comment: 'Keep the title field' }, { workflowId: 'a', stepId: 'one', problem: 'Cut off' }, { workflowId: 'a', stepId: 'two', problem: 'Cut off' }] });
+  sending(dir, parcel(dir, 'a', right, { fixes: [{ stepId: 'one', problem: 'Extra screen', comment: 'Keep the title field' }, { stepId: 'one', problem: 'Cut off' }, { stepId: 'two', problem: 'Cut off' }] })); nextStep(dir);
   const [, first, second, third] = readFileSync(join(dir, '.uxmate', 'fixes.md'), 'utf8').split('## Fix ');
   assert.match(first, /"reviewerComment": "Keep the title field"/);
   assert.match(first, /shots\/x\/one\.png/);
@@ -710,89 +678,32 @@ test('a fix request for an iPhone workflow says how to check it on a new build',
   assert.doesNotMatch(fixRequest('Shop', flow('edit', { steps: web }), web[0], friction[0]), /approve-actions|simulator/);
 });
 
-test('part of the workflows can be sent, and the page says the rest is left alone', async t => {
-  const { page, review } = await board(t, [flow('a'), flow('b')]), dock = page.locator('#dock');
-  await visit(page, /Flow a/); await pressButton(dock, 'Yes, next');
-  await pressButton(page, 'All workflows'); await pressButton(dock, 'Send these now');
-  const open = page.locator('#page section').filter({ hasText: 'Not checked yet' });
+test('some workflows can be sent, and the page says the rest is left alone', async t => {
+  const { page, review, dir } = await board(t, [flow('a'), flow('b')]), dock = page.locator('#dock');
+  await visit(page, /Flow a/); await saveForLater(page);
+  await pressButton(page, 'All workflows'); await pressButton(dock, 'Send it');
+  const open = page.locator('#page section').filter({ hasText: 'Not included' });
   await open.getByText('Flow b').waitFor();
-  const { y, height } = await dock.getByRole('button', { name: 'Send to your agent' }).boundingBox();
+  const { y, height } = await dock.getByRole('button', { name: 'Send it' }).boundingBox();
   assert.ok(y + height < page.viewportSize().height, 'the last button shows without scrolling');
   await sendIt(page);
-  const a = await review.done;
-  assert.deepEqual([a.status, a.unchecked], ['approved', ['b']]);
+  assert.deepEqual([(await review.done).workflow, readState(dir, 'approval').unchecked], ['a', ['b']]);
 });
 
 test('the text list leads to the end too', async t => {
   const { page } = await board(t, [flow('a')]);
   await page.keyboard.press('l');
   const list = page.getByRole('dialog');
-  await pressButton(list, 'Yes, this is right');
-  await list.getByText('You said yes to this one').waitFor();
+  await pressButton(list, 'Save, send later');
+  await list.getByText('Saved', { exact: true }).waitFor();
   await pressButton(list, 'See what you are sending');
-  await page.locator('#page').getByText('5 checks, starting right away').waitFor();
+  await page.locator('#page').getByText('5 checks, each as soon as its fixes are in').waitFor();
 });
 
-test('a fix from an earlier round is listed before sending, also when only another workflow was checked', async t => {
-  const { page, review } = await board(t, [flow('a', { steps: [step('one', [], { ...shot('one'), friction })] }), flow('b')], { setup: dir => submit(dir, { action: 'feedback', decisions: { a: right }, fixes: [{ workflowId: 'a', stepId: 'one', problem: 'Extra screen' }] }) });
-  await visit(page, /Flow b/); await pressButton(page.locator('#dock'), 'Yes, next');
-  await page.locator('#page').getByText('Extra screen').waitFor();
-  await sendIt(page);
-  assert.deepEqual((await review.done).fixes.map(f => f.problem), ['Extra screen']);
-});
-
-test('a fix from an earlier round keeps its note, and can be removed before sending', async t => {
-  const asked = { fixes: [{ workflowId: 'a', stepId: 'one', problem: 'Extra screen', comment: 'Keep the focus on Save' }] }, flows = () => [flow('a', { steps: [step('one', [], { ...shot('one'), friction })] }), flow('b')];
-  const kept = await board(t, flows(), { setup: dir => submit(dir, { action: 'feedback', decisions: { a: right }, ...asked }) }), list = listOf(kept.page);
-  await visit(kept.page, /Flow a/); await list.getByRole('textbox', { name: 'Anything else about “Flow a”?' }).fill('Thanks'); await pressButton(list, 'Save');
-  await visit(kept.page, /Flow b/); await pressButton(kept.page.locator('#dock'), 'Yes, next'); await sendIt(kept.page);
-  assert.equal((await kept.review.done).fixes[0].comment, 'Keep the focus on Save\nThanks');
-  // Without a decision that still counts, removing the fix is enough. Nobody has to say yes first.
-  const { page, review } = await board(t, flows(), { setup: dir => { submit(dir, { action: 'feedback', decisions: { a: right }, ...asked }); const s = readState(dir, 'workflows'); s.workflows[0].proposal = proposal; writeState(dir, 'workflows', s); } });
-  await visit(page, /Flow b/); await pressButton(page.locator('#dock'), 'Yes, next'); await page.keyboard.press('h'); await pressButton(page.locator('#dock'), 'Send these now');
-  await page.locator('#page').getByRole('button', { name: 'Remove Extra screen' }).click(); await page.locator('#page').getByText('Extra screen').waitFor({ state: 'detached' });
-  await sendIt(page); assert.deepEqual((await review.done).fixes, []);
-});
-test('a new note on a fix from an earlier round replaces the old one, also when its workflow was not checked again', async t => {
-  const flows = [flow('a', { steps: [step('one', [], { ...shot('one'), friction })] }), flow('b')];
-  const { page, review } = await board(t, flows, { setup: dir => {
-    submit(dir, { action: 'feedback', decisions: { a: right }, fixes: [{ workflowId: 'a', stepId: 'one', problem: 'Extra screen', comment: 'Old words' }] });
-    const s = readState(dir, 'workflows'); s.workflows[0].proposal = proposal; writeState(dir, 'workflows', s);
-  } }), list = listOf(page);
-  await visit(page, /Flow a/); await pressButton(list, /^Extra screen/);
-  await list.getByTitle('Edit note').click();
-  await list.getByRole('textbox', { name: 'Add a note about this problem' }).fill('New words'); await pressButton(list, 'Confirm');
-  await visit(page, /Flow b/); await pressButton(page.locator('#dock'), 'Yes, next'); await page.keyboard.press('h'); await pressButton(page.locator('#dock'), 'Send these now'); await sendIt(page);
-  assert.deepEqual((await review.done).fixes.map(f => f.comment), ['New words']);
-});
-
-test('a workflow note stays with a fix that is still asked for, also when its workflow has no decision any more', async t => {
-  const { page, review } = await board(t, [flow('a', { steps: [step('one', [], { ...shot('one'), friction })] }), flow('b')], { setup: dir => {
-    submit(dir, { action: 'feedback', decisions: { a: { ...right, comment: 'Keep the focus on Save' } }, fixes: [{ workflowId: 'a', stepId: 'one', problem: 'Extra screen', comment: 'Keep the focus on Save' }] });
-    const s = readState(dir, 'workflows'); s.workflows[0].proposal = proposal; writeState(dir, 'workflows', s);
-  } });
-  await visit(page, /Flow b/); await pressButton(page.locator('#dock'), 'Yes, next'); await page.keyboard.press('h'); await pressButton(page.locator('#dock'), 'Send these now'); await sendIt(page);
-  assert.deepEqual((await review.done).fixes.map(f => f.comment), ['Keep the focus on Save']);
-});
-test('a note on a workflow from an earlier round is listed before sending and is in the text for the agent', async t => {
+test('a note on a workflow from an earlier round goes along when it is sent again', async t => {
   const { page, review } = await board(t, [flow('a'), flow('b')], { setup: dir => submit(dir, { action: 'feedback', decisions: { a: { ...right, comment: 'Keep the focus on Save' } } }) });
-  await visit(page, /Flow b/); await pressButton(page.locator('#dock'), 'Yes, next');
-  await page.locator('#page').getByText('“Keep the focus on Save”').waitFor({ timeout: 4000 });
-  await sendIt(page); assert.match((await review.done).notes, /Note — Keep the focus on Save/);
-});
-test('a fix that is still asked for shows on the board, also when its workflow has no decision any more', () => {
-  const dir = projectWith([flow('a', { steps: [step('one', [], { ...shot('one'), friction })] }), flow('b')]);
-  submit(dir, { action: 'feedback', decisions: { a: right }, fixes: [{ workflowId: 'a', stepId: 'one', problem: 'Extra screen' }] });
-  submit(dir, { action: 'feedback', decisions: { b: right }, checked: ['b'] });
-  assert.deepEqual(boardData(dir).asked.a, ['a/one/Extra screen']);
-});
-
-test('a better way asked for before the workflow was left out is not in the text for the agent', async t => {
-  const { page, dir, review } = await board(t, [flow('a', { steps: [step('one', [], shot('one'))] }), flow('b')]);
-  await visit(page, /Flow a/); await notQuite(page, /It should be easier/); await notQuite(page, /People don.t do this/);
-  await visit(page, /Flow b/); await pressButton(page.locator('#dock'), 'Yes, next'); await sendIt(page); await review.done;
-  const text = readFileSync(join(dir, '.uxmate', 'review-feedback.md'), 'utf8');
-  assert.match(text, /Left out/); assert.doesNotMatch(text, /Suggest another one/);
+  await visit(page, /Flow a/); await sendNow(page);
+  assert.match((await review.done).notes, /Note — Keep the focus on Save/);
 });
 
 test('changing one answer from an earlier round leaves the other skipped problems skipped', async t => {
@@ -803,9 +714,16 @@ test('changing one answer from an earlier round leaves the other skipped problem
   assert.deepEqual([await skip('Extra screen'), await skip('Gray text')], ['true', 'true']);
   await list.getByRole('group', { name: 'What to do about: Extra screen' }).getByRole('button', { name: 'Fix it' }).click();
   assert.deepEqual([await skip('Extra screen'), await skip('Gray text')], ['false', 'true']);
-  await visit(page, /Flow b/); await pressButton(page.locator('#dock'), 'Yes, next');
-  await sendIt(page);
+  await sendNow(page);
   assert.deepEqual((await review.done).fixes.map(f => f.problem), ['Extra screen']);
+});
+
+test('a better way asked for before the workflow was left out is not in the text for the agent', async t => {
+  const { page, dir, review } = await board(t, [flow('a', { steps: [step('one', [], shot('one'))] }), flow('b')]);
+  await visit(page, /Flow a/); await notQuite(page, /It should be easier/); await notQuite(page, /People don.t do this/);
+  await visit(page, /Flow b/); await saveForLater(page); await sendIt(page); await review.done;
+  const text = readFileSync(join(dir, '.uxmate', 'review-feedback.md'), 'utf8');
+  assert.match(text, /Left out/); assert.doesNotMatch(text, /Suggest another one/);
 });
 
 test('a better way in the text list opens on its own workflow', async t => {
@@ -816,15 +734,151 @@ test('a better way in the text list opens on its own workflow', async t => {
   assert.deepEqual(errors, []);
 });
 
-test('what was fixed and what was skipped is remembered when the review opens again', async t => {
+test('a workflow that comes back keeps what was skipped, and says what is left', async t => {
   const small = { problem: 'Gray text', why: 'Hard to read', severity: 'low' };
-  const { page, review } = await board(t, [flow('a', { steps: [step('one', [], { ...shot('one'), friction: [...friction, small] })] })], { setup: dir => submit(dir, { action: 'feedback', decisions: { a: { ...bad, comment: '', proposal: 'keep_current' } }, fixes: [{ workflowId: 'a', stepId: 'one', problem: 'Extra screen' }], checked: ['a'] }) }), list = listOf(page);
-  const picked = async problem => (await list.getByRole('group', { name: `What to do about: ${problem}` }).locator('[aria-pressed=true]').innerText());
+  const line = { run: 1, open: true, items: [{ id: 'a', sentAt: new Date().toISOString(), state: 'done', test: true, assigned: true, steps: ['Step one'], notes: '', fixes: [{ stepId: 'one', problem: 'Extra screen' }], skipped: [{ stepId: 'one', problem: 'Gray text' }], fixed: ['Wrong total'], left: ['Extra screen'], back: true, note: 'It comes from another service.' }] };
+  const { page, dir } = await board(t, [flow('a', { steps: [step('one', [], { ...shot('one'), friction: [...friction, small] })] }), flow('b')], { setup: dir => writeState(dir, 'line', line) }), list = listOf(page);
+  const picked = async problem => list.getByRole('group', { name: `What to do about: ${problem}` }).locator('[aria-pressed=true]').innerText();
+  await page.locator('#labels .place').getByText('Back from your agent, 2 problems left').waitFor();
   await visit(page, /Flow a/);
+  await list.getByText('Wrong total').waitFor(); await list.getByText('It comes from another service.').waitFor(); await list.getByText('Medium · not fixed yet').waitFor();
   assert.deepEqual([await picked('Extra screen'), await picked('Gray text')], ['Fix it', 'Skip']);
-  await list.getByRole('textbox', { name: 'Anything else about “Flow a”?' }).fill('One more thing'); await pressButton(list, 'Save');
-  assert.deepEqual([await picked('Extra screen'), await picked('Gray text')], ['Fix it', 'Skip']);
-  await pressButton(page, 'All workflows'); await page.keyboard.press('Enter');
-  await sendIt(page);
-  assert.deepEqual((await review.done).fixes.map(f => f.problem), ['Extra screen']);
+  await page.locator('#dock').getByRole('heading', { name: 'What next for “Flow a”?' }).waitFor();
+  await sendNow(page); await page.locator('#dock').getByRole('heading', { name: /^Sent/ }).waitFor();
+  assert.deepEqual(loadLine(dir).items.map(i => [i.id, i.fixes.map(f => f.problem), i.skipped.map(p => p.problem)]), [['a', ['Extra screen'], ['Gray text']]]);
+});
+
+test('a workflow whose steps changed with the fix comes back untested, and says so', async t => {
+  const line = { run: 1, open: true, items: [{ id: 'a', sentAt: new Date().toISOString(), state: 'done', test: true, steps: ['Step one'], notes: '', fixes: [{ stepId: 'one', problem: 'Extra screen' }], skipped: [], fixed: ['Extra screen'], left: [], back: true, decision: right }] };
+  const { page } = await board(t, [flow('a', { steps: [step('one', [['two', 'x']], shot('one')), step('two', [], shot('two'))] }), flow('b')], { setup: dir => writeState(dir, 'line', line) });
+  await page.locator('#labels .place').getByText('Back from your agent with new steps').waitFor();
+  await visit(page, /Flow a/); await listOf(page).getByText('Not tested yet. The fix changed the steps, so check them first.').waitFor();
+  await page.locator('#dock').getByRole('heading', { name: 'Are the new steps of “Flow a” right?' }).waitFor();
+  await page.locator('#dock').getByText('If yes, your agent will test it.').waitFor();
+});
+
+test('taking back a workflow answered in an earlier audit keeps its skipped problems skipped', async t => {
+  const small = { problem: 'Gray text', why: 'Hard to read', severity: 'low' }, decision = { ...right, verdict: 'bad_ux', proposal: 'keep_current', skipped: [{ stepId: 'one', problem: 'Gray text' }] };
+  const { page, dir } = await board(t, [flow('a'), flow('b', { steps: [step('one', [], { ...shot('one'), friction: [...friction, small] })] })], { setup: dir => submit(dir, { action: 'feedback', decisions: { b: decision } }) }), dock = page.locator('#dock');
+  const skipped = () => listOf(page).getByRole('group', { name: 'What to do about: Gray text' }).locator('[aria-pressed=true]').innerText();
+  await visit(page, /Flow a/); await sendNow(page); await visit(page, /Flow b/); assert.equal(await skipped(), 'Skip'); await sendNow(page);
+  await dock.getByRole('heading', { name: 'Sent. It is in line' }).waitFor(); await pressButton(dock, 'Take it back');
+  await dock.getByRole('heading', { name: 'Saved, not sent yet' }).waitFor(); assert.equal(await skipped(), 'Skip'); assert.equal(loadLine(dir).items.length, 1);
+});
+
+test('taking a workflow back brings back every choice and note, ready to send again', async t => {
+  const troubled = flow('b', { steps: [step('one', [], { ...shot('one'), friction: [{ problem: 'Extra screen', why: 'Slow', severity: 'high' }, { problem: 'Gray text', why: 'Hard to read', severity: 'low' }] })] });
+  const { page, dir, errors } = await board(t, [flow('a'), troubled]), list = listOf(page), dock = page.locator('#dock');
+  await visit(page, /Flow a/); await sendNow(page); await dock.getByRole('heading', { name: /^Sent/ }).waitFor();
+  await visit(page, /Flow b/);
+  await list.getByRole('group', { name: 'What to do about: Gray text' }).getByRole('button', { name: 'Skip' }).click();
+  await list.getByRole('textbox', { name: /^Anything else/ }).fill('Keep it short'); await sendNow(page);
+  await dock.getByRole('heading', { name: 'Sent. It is in line' }).waitFor(); await pressButton(dock, 'Take it back');
+  await dock.getByRole('heading', { name: 'Saved, not sent yet' }).waitFor(); assert.deepEqual(loadLine(dir).items.map(i => i.id), ['a']);
+  await list.getByText('Keep it short').waitFor();
+  const chosen = p => list.getByRole('group', { name: `What to do about: ${p}` }).locator('[aria-pressed=true]').innerText();
+  assert.deepEqual([await chosen('Extra screen'), await chosen('Gray text')], ['Fix it', 'Skip']);
+  await sendNow(page); await dock.getByRole('heading', { name: 'Sent. It is in line' }).waitFor();
+  const again = loadLine(dir).items[1];
+  assert.deepEqual([again.fixes.map(f => f.problem), again.skipped.map(p => p.problem)], [['Extra screen'], ['Gray text']]); assert.match(again.notes, /Keep it short/); assert.deepEqual(errors, []);
+});
+
+/** Changes something another way than on this page, and waits until the page has it. */
+const elsewhere = async (page, dir, act) => { act(); const w = readState(dir, 'workflows'); w.workflows.find(w => w.id === 'c').title = 'Flow changed'; writeState(dir, 'workflows', w); await page.locator('#labels').getByText('Flow changed').waitFor({ state: 'attached' }); };
+const finished = { run: 1, open: true, items: [{ id: 'a', sentAt: new Date().toISOString(), state: 'done', test: true, assigned: true, steps: pathOf(flow('a')), notes: '', fixes: [], skipped: [], fixed: [], left: [], back: false, decision: right }] };
+
+test('taking back changed steps, an added workflow and an unconfirmed note brings all of them back to the board', async t => {
+  const { page, dir, errors } = await board(t, [flow('a'), flow('b'), flow('c')]), dock = page.locator('#dock'), before = readState(dir, 'workflows'), back = async () => { await dock.getByRole('heading', { name: 'Sent. It is in line' }).waitFor(); await pressButton(dock, 'Take it back'); };
+  await visit(page, /Flow a/); await sendNow(page); await dock.getByRole('heading', { name: /^Sent/ }).waitFor();
+  await visit(page, /Flow b/); await page.keyboard.press('e'); await page.getByRole('dialog').getByRole('textbox', { name: 'Step 1' }).fill('Open the list'); await pressButton(page.getByRole('dialog'), 'Done');
+  await sendNow(page); await back(); await dock.getByRole('heading', { name: 'You changed the steps' }).waitFor(); assert.deepEqual(readState(dir, 'workflows'), before);
+  await visit(page, /Flow c/); await saveForLater(page); await visit(page, /Flow c/); await listOf(page).getByRole('textbox', { name: /^Anything else/ }).fill('Not confirmed');
+  await pressButton(page, 'All workflows'); await pressButton(dock, /^Send all/); await sendIt(page);
+  await visit(page, /Flow c/); await back(); await listOf(page).getByText('Not confirmed').waitFor();
+  await page.keyboard.press('a'); const dialog = page.getByRole('dialog'); await dialog.getByRole('textbox').first().fill('My flow'); await dialog.getByRole('textbox').last().fill('Open it'); await dialog.getByRole('button', { name: 'Add' }).last().click();
+  await sendNow(page); await visit(page, /My flow/); await back(); await dock.getByRole('heading', { name: 'You added this one' }).waitFor();
+  assert.ok(!readState(dir, 'workflows').workflows.some(w => w.title === 'My flow')); assert.deepEqual(errors, []);
+});
+
+test('leaving out a finished workflow, and putting back one left out before, both last when the agent changes something', async t => {
+  const out = { verdict: 'not_real', comment: '', testCurrent: false, accurate: false };
+  const { page, dir, errors } = await board(t, ['a', 'b', 'c'].map(id => flow(id)), { setup: dir => { submit(dir, { action: 'feedback', decisions: { b: out } }); writeState(dir, 'line', finished); } }), dock = page.locator('#dock');
+  await visit(page, /Flow a/); await dock.getByRole('heading', { name: 'Done' }).waitFor(); await page.keyboard.press('x');
+  await visit(page, /Flow b/); await pressButton(dock, 'Put it back');
+  await pressButton(page, 'All workflows'); await elsewhere(page, dir, () => {});
+  await visit(page, /Flow a/); await dock.getByRole('heading', { name: 'Left out' }).waitFor();
+  await visit(page, /Flow b/); await dock.getByRole('heading', { name: /^Is this how people/ }).waitFor();
+  assert.deepEqual(errors, []);
+});
+
+test('an answer cannot be undone once the workflow was sent from another tab', async t => {
+  const { page, dir } = await board(t, ['a', 'b', 'c'].map(id => flow(id))), undo = page.locator('#top').getByRole('button', { name: /^Undo/ });
+  await visit(page, /Flow a/); await saveForLater(page); await undo.waitFor(); await pressButton(page, 'All workflows');
+  await elsewhere(page, dir, () => sending(dir, parcel(dir, 'a', right)));
+  await undo.waitFor({ state: 'detached' }); assert.deepEqual(loadLine(dir).items.map(i => i.id), ['a']);
+});
+
+test('the fixes on show are the fixes that are sent, also for an answer from an earlier audit', async t => {
+  const { page, review } = await board(t, [flow('a', { steps: [step('one', [], { ...shot('one'), friction })] }), flow('b')], { setup: dir => submit(dir, { action: 'feedback', decisions: { a: { ...right, verdict: 'bad_ux', proposal: 'keep_current', testCurrent: true } } }) });
+  await visit(page, /Flow a/); await page.locator('#dock').getByText(/fix 1 problem and test it/).waitFor();
+  await sendNow(page); assert.deepEqual((await review.done).fixes.map(f => f.problem), ['Extra screen']);
+});
+
+test('a new name on a finished workflow is kept until it is sent', async t => {
+  const { page } = await board(t, [flow('a'), flow('b')], { setup: dir => writeState(dir, 'line', finished) });
+  await visit(page, /Flow a/); await page.keyboard.press('e'); await page.getByRole('textbox', { name: 'Workflow name' }).fill('Better name'); await pressButton(page.getByRole('dialog'), 'Done');
+  await page.locator('#dock').getByRole('heading', { name: 'Saved, not sent yet' }).waitFor();
+});
+
+test('a workflow whose better way was built can be renamed and sent again', async t => {
+  const { page, dir } = await board(t, [flow('a'), flow('b')], { setup: dir => writeState(dir, 'line', { ...finished, items: finished.items.map(i => ({ ...i, decision: { ...right, verdict: 'bad_ux', proposal: 'accept', testCurrent: true } })) }) });
+  await visit(page, /Flow a/); await page.keyboard.press('e'); await page.getByRole('textbox', { name: 'Workflow name' }).fill('Better name'); await pressButton(page.getByRole('dialog'), 'Done');
+  await sendNow(page); while (loadLine(dir).items[0].state === 'done') await page.waitForTimeout(50);
+  assert.equal(loadLine(dir).items[0].decision.proposal, 'keep_current');
+});
+
+test('undo takes back an edit first, and only then the answer before it', async t => {
+  const { page } = await board(t, [flow('a'), flow('b')]), dock = page.locator('#dock'), dialog = page.getByRole('dialog'), undo = () => page.locator('#top').getByRole('button', { name: /^Undo/ }).click();
+  await visit(page, /Flow a/); await saveForLater(page); await visit(page, /Flow a/);
+  await page.keyboard.press('e'); await dialog.getByRole('textbox', { name: 'Step 1' }).fill('Open the list'); await pressButton(dialog, 'Done');
+  await dock.getByRole('heading', { name: 'You changed the steps' }).waitFor(); await undo();
+  await dock.getByRole('heading', { name: 'Saved, not sent yet' }).waitFor(); await undo();
+  await dock.getByRole('heading', { name: /^Is this how people/ }).waitFor();
+});
+
+test('the sending page follows the text list, and Enter after removing a fix sends nothing', async t => {
+  const small = { problem: 'Gray text', why: 'Hard to read', severity: 'low' };
+  const { page, dir } = await board(t, [flow('a', { steps: [step('one', [], { ...shot('one'), friction: [...friction, small] })] }), flow('b')]), send = page.locator('#page');
+  await visit(page, /Flow a/); await saveForLater(page); await pressButton(page, 'All workflows'); await pressButton(page.locator('#dock'), 'Send it');
+  const remove = p => send.getByRole('button', { name: `Remove ${p}` });
+  await remove('Extra screen').focus(); await page.keyboard.press('Enter'); await remove('Extra screen').waitFor({ state: 'detached' });
+  assert.equal(await page.evaluate(() => document.activeElement.getAttribute('aria-label')), 'Remove Gray text');
+  await page.keyboard.press('Enter'); await remove('Gray text').waitFor({ state: 'detached' }); assert.equal(loadLine(dir).items.length, 0);
+  await page.keyboard.press('l'); await page.getByRole('dialog').getByRole('group', { name: 'What to do about: Gray text' }).getByRole('button', { name: 'Fix it' }).click(); await page.keyboard.press('Escape');
+  await remove('Gray text').waitFor();
+});
+
+test('an answer that another browser already sent does not count again when the workflow comes back', async t => {
+  const { page, dir } = await board(t, [flow('a', { steps: [step('one', [], { ...shot('one'), friction })] }), flow('b')]), dock = page.locator('#dock');
+  await page.keyboard.press('a'); const dialog = page.getByRole('dialog'); await dialog.getByRole('textbox').first().fill('My flow'); await dialog.getByRole('textbox').last().fill('Open it'); await dialog.getByRole('button', { name: 'Add' }).last().click();
+  await visit(page, /Flow a/); await saveForLater(page); const { added } = await page.evaluate(() => JSON.parse(localStorage.getItem(Object.keys(localStorage).find(k => /^uxmate-.*-1$/.test(k)))));
+  await page.goto('about:blank'); openLine(dir);
+  send(dir, { run: 1, workflows: [parcel(dir, 'a', { ...right, verdict: 'bad_ux', proposal: 'keep_current' }, { fixes: [{ stepId: 'one', problem: 'Extra screen' }] })], added });
+  const line = readState(dir, 'line'); Object.assign(line.items[0], { state: 'done', assigned: true, back: true, left: ['Extra screen'], note: 'Not possible' }); writeState(dir, 'line', line);
+  await page.goBack(); await page.locator('html[data-ready]').waitFor();
+  await visit(page, /Flow a/); await dock.getByRole('heading', { name: 'What next for “Flow a”?' }).waitFor();
+  await pressButton(page, 'All workflows'); assert.equal(await page.locator('.place', { hasText: 'My flow' }).count(), 1);
+});
+
+test('answers saved later in another browser win over older ones in this one', async t => {
+  const { page, dir } = await board(t, [flow('a'), flow('b')]);
+  await visit(page, /Flow a/); await saveForLater(page);
+  await page.waitForFunction(() => true); while (!readState(dir, 'workflows') || !existsSync(join(dir, '.uxmate', 'review-draft.json'))) await page.waitForTimeout(50);
+  const draft = readState(dir, 'review-draft'); draft.state.comments = { b: 'From the other browser' }; draft.savedAt = new Date(Date.now() + 1000).toISOString(); writeState(dir, 'review-draft', draft);
+  await page.reload(); await visit(page, /Flow b/); await listOf(page).getByText('From the other browser').waitFor();
+});
+
+test('an outcome the walk did not see is in the list beside the screens', async t => {
+  const { page } = await board(t, [flow('a', { steps: [step('one', [], { ...shot('one'), expect: { role: 'heading', name: 'Saved' }, checked: [{ passed: false, saw: 'Nothing with that name' }] })] }), flow('b')]);
+  await visit(page, /Flow a/); await listOf(page).getByText(/^Check failed:.*Saved/).waitFor();
 });

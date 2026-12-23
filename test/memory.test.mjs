@@ -9,7 +9,8 @@ import { carriedDecisions, describeMemory, ignoreIssue } from '../skills/uxmate/
 import { finish } from '../skills/uxmate/scripts/lib/finish.mjs';
 import { beginAudit } from '../skills/uxmate/scripts/lib/live.mjs';
 import { report } from '../skills/uxmate/scripts/lib/report.mjs';
-import { boardData, startReview, submit } from '../skills/uxmate/scripts/lib/review.mjs';
+import { boardData, submit } from '../skills/uxmate/scripts/lib/review.mjs';
+import { startReview } from '../skills/uxmate/scripts/lib/reviewing.mjs';
 import { hasState, readState, writeState } from '../skills/uxmate/scripts/lib/state.mjs';
 import { flow, step, proposal, projectWith, PNG } from './helpers.mjs';
 
@@ -268,7 +269,7 @@ test('the board shows before and after, visual changes, and what was settled bef
   assert.equal(await page.locator('#labels .foot', { hasText: 'Step one' }).getByText('Looks different').count(), 0);
   await visit(/Flow calm/);
   await page.getByText('You checked this before, and nothing has changed.').waitFor();
-  await page.getByRole('heading', { name: 'You said yes to this one' }).waitFor();
+  await page.getByRole('heading', { name: 'Saved, not sent yet' }).waitFor();
 });
 
 test('an improvement on a workflow nobody checked this time is not tested', () => {

@@ -4,7 +4,7 @@
 const SETTLE = 1200;
 const QUIET = 2 * 60000, STUCK = 10 * 60000;
 let following = true, fresh = null, lost = 0, taking = false, liveSig = '', lastInput = -1e9;
-const stuck = () => !!B.live && !B.live.report && (lost > 15 || B.live.quiet > STUCK);
+const stuck = () => !!B.live && !B.live.report && !B.live.over && (lost > 15 || B.live.quiet > STUCK);
 /** Whether light passes over the screens: only while the agent is busy with something this page cannot see. */
 const sweeping = () => !!B.live && !still.matches && !stuck() && (B.live.stage === 2 || B.live.stage === 3);
 const minutes = ms => plural(Math.floor(ms / 60000), 'minute');
@@ -38,7 +38,7 @@ async function turnToReport() {
 }
 
 // --- testing: what each workflow's checks have shown so far --------------------------
-const testsOn = id => B.live?.stage === 5 ? B.testing?.[id] : null;
+const testsOn = id => !B.live || B.live.stage === 5 ? B.testing?.[id] : null;
 const OUTCOME = { passed: 'Passed', issues: 'Found problems', blocked: 'Could not finish' };
 const PROOF = { confirmed: 'Confirmed bug', checking: 'Possible bug, waiting for a second tester', unconfirmed: 'Not confirmed', ux: 'UX finding' };
 const checksLine = ({ checks }) => h('span', { class: 'meta checks' }, h('span', { class: 'dots', 'aria-hidden': 'true' }, checks.map(c => h('i', { class: c.outcome }))), `${checks.filter(c => c.outcome).length} of ${plural(checks.length, 'check')} done`);
@@ -67,13 +67,14 @@ async function take(data) {
   }));
   for (const k of Object.keys(B)) delete B[k];
   Object.assign(B, data);
-  past.length = 0; // answers already sent cannot be undone
   readSizes(); readMap(); recall(); refresh();
+  // An answer from another review, or on a version that is gone or was sent, cannot be undone here.
+  past = had.live || B.live ? [] : past.filter(p => byId.has(p.id) && !shut(byId.get(p.id)) && p.hash === versionOf(p.id));
   if (!hasPhone) device = 'desktop'; else if (phoneOnly()) device = 'phone'; if (!PHONES.some(p => p.id === model)) model = PHONES[0]?.id; root.dataset.device = device;
   await Promise.all(sources().map(loadPic)); findUsual(); findChanges();
   const place = new Map(cards), scenes = new Map(islands.map(is => [is.id, is]));
-  hush(); stop();
-  if (B.live || at.done) { at.done = null; at.problem = ''; }
+  if (B.live) closePage();
+  hush(true); stop(); at.problem = '';
   // Workflows take over from screens when they first appear, and a review always starts from the whole board.
   if (had.live !== !!B.live) following = true;
   if (WF.length && !had.flows && (following || !had.pages) || had.live !== !!B.live || at.wf && !byId.has(at.wf)) Object.assign(at, { mode: 'home', wf: null, key: null });
@@ -89,14 +90,14 @@ async function take(data) {
   // While testing, the workflow with the newest result lights up for a moment.
   if (before && B.testing) for (const is of islands) if (JSON.stringify(before[is.id]) !== JSON.stringify(B.testing[is.id])) { is.lit = 1; fresh = mainCards(is)[0]?.key ?? fresh; }
   if (B.live && had.pages && !still.matches) for (const c of island('map')?.web ?? []) if (!place.has(c.key)) c.tie = 0;
-  liveSig = ''; waitingRoom(); signInCard(); renderTop(); renderDock();
+  liveSig = ''; waitingRoom(); signInCard(); if (page) renderPage(); renderTop(); renderDock();
   // The first screens fade in where they belong. After that the view stays where the person left it.
   const settled = enter({ ms: 700, keep: at.mode === had.mode });
   if (!had.flows && !had.pages) { stop(); Object.assign(cam, view()); }
   // Words only make way for screens that move, so a board where nothing moved does not flicker.
   for (const is of islands) if (scenes.has(is.id) && !is.cards.some(c => c.move)) { is.show = scenes.get(is.id).show; is.until = 0; }
   await settled; tell();
-  if (B.live && !B.live.report) running = true; else if (B.live && running) { running = false; turnToReport(); }
+  if (!B.live || !B.live.report) running = true; else if (running) { running = false; turnToReport(); }
 }
 
 async function pulse() {
@@ -104,16 +105,17 @@ async function pulse() {
   try {
     const r = await fetch(link('pulse')); if (!r.ok) throw 0;
     const { live, round } = await r.json(), changed = !live !== !B.live || (live ? live.version !== B.live.version : round !== B.round);
+    if (lost > 5 && !B.live) { at.problem = ''; renderDock(); }
     lost = 0;
     if (changed && !at.walking && !fingers.size && !dialog.open && performance.now() - lastInput > SETTLE) {
       const d = await fetch(link('data')); if (d.ok) await take(await d.json());
     } else if (live && B.live) { Object.assign(B.live, live, { version: B.live.version }); waitingRoom(); showLive(); }
-  } catch { lost++; showLive(); }
+  } catch { lost++; showLive(); if (lost === 6 && !B.live) { at.problem = GONE; renderDock(); } }
   taking = false;
 }
 function follow() {
   if (!B.follow) return;
-  running = !!B.live && !B.live.report;
+  running = !B.live?.report;
   setInterval(pulse, 1000);
   for (const type of ['wheel', 'pointerdown', 'keydown']) addEventListener(type, () => { lastInput = performance.now(); }, { capture: true, passive: true });
   document.addEventListener('visibilitychange', () => { if (!document.hidden) pulse(); });

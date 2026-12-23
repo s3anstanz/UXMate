@@ -59,8 +59,8 @@ During an interactive audit, screens and workflows appear in a browser tab as UX
 1. **Map.** Your assistant reads the code to identify screens, forms, roles and states.
 2. **Explore.** UXMate opens the running app, captures what it can reach and lists anything it missed and why.
 3. **Define workflows.** Reviewers compare evidence from the code, the live app, and the docs and tests. The board shows disagreements. If one agent handled all three reviews, its agreement counts once.
-4. **Review.** For each workflow, say whether this is how people do it, and choose which problems to fix. Where a better way is suggested, compare it with today's steps.
-5. **Test.** Simulated users and QA testers work through the checks you approved. A bug stays unconfirmed until a second tester reproduces it.
+4. **Review.** For each workflow, say whether this is how people do it, and choose which problems to fix. Where a better way is suggested, compare it with today's steps. Send each workflow as you go, or save several and send them together.
+5. **Fix and test.** Your assistant takes one workflow at a time, fixes what you chose, tests it and brings it back to the same page. A bug stays unconfirmed until a second tester reproduces it.
 
 In the sample sales app below, the tester entered **$12,500** and the app saved **$12**. Checking that the Save button worked would have missed the bug.
 
@@ -74,10 +74,12 @@ In the sample sales app below, the tester entered **$12,500** and the app saved 
 Start in **Workflows** or **All screens**. Open a workflow and the bar at the bottom asks one question: is this how people do it?
 
 - **Fix it** or **Skip** sits on every problem in the list beside the screens, including the ones that only happen on a phone. Problems start as **Fix it**. Select one to see it on its screen, and **What your agent gets** to preview the request.
-- **Yes, next** says the steps are right and moves on. **Not quite** lets you correct the steps, leave the workflow out or ask for an easier way.
+- **Send now** says the steps are right and hands the workflow to your assistant. **Save, send later** keeps it until you send several together. **Not quite** lets you correct the steps, leave the workflow out or ask for an easier way.
 - **Tell your agent** takes a note on a problem, a step or the whole workflow. A green check shows it is saved. Everything saves by itself, so you can resume with `uxmate review` on the same run and workflow version.
 
-You can send after checking only some of the workflows. The last page lists what will be tested, fixed and built, and what is left alone. **Send to your agent** starts the tests it lists. Choose **Don't test yet** there to send your answers without testing, or **Copy instead** to take the review to another conversation. Fix requests go to `.uxmate/fixes.md` and accepted proposals to `.uxmate/ux-backlog.md`. Your assistant asks you before it changes any code.
+You never have to check every workflow first. Carry on with the others while your assistant works. It takes one at a time, and each comes back to the board with what was fixed, what was not and why. You can take a workflow back until your assistant starts on it.
+
+Sending a workflow is the go-ahead to change your app's code for what you chose on it, and nothing else. Requests go to `.uxmate/fixes.md` and accepted proposals to `.uxmate/ux-backlog.md`. Use **Copy instead** on the last page to take the review to another conversation. When you are done, choose **Finish the review** and your assistant writes the report.
 
 ## Read your results
 
@@ -127,8 +129,8 @@ Ask “Use UXMate to set up iOS testing for this app.” The assistant runs `uxm
 - Only apps on your own computer are opened by default. You have to name any other test site.
 - Pages you say are off limits are never opened by its crawls and walks.
 - Risky actions such as Delete are refused unless you allow them.
-- Nothing is tested until you approve it on the board, or ask for `auto`. If the workflows change after you approve, you are asked again.
-- It proposes improvements but never changes your app.
+- Nothing is fixed or tested until you send it from the board, or ask for `auto`, which only tests. If a workflow's steps change after you send it, you are asked again.
+- Your app's code changes only where you choose **Fix it** or a better way and send it. `auto` never changes it.
 - Your password is never seen or saved. The sign-in is kept in memory and wiped when the audit ends.
 
 **Simulated users are not real users.** Treat their findings as leads. UXMate does not replace research with real people or a full accessibility audit. It helps you walk into that research already knowing where the rough spots are.

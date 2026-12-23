@@ -29,7 +29,9 @@ const obj = shape => (v, at, out) => {
   }
 };
 
-const decision = obj({ verdict: one('right', 'bad_ux', 'not_real'), 'accurate?': bool, comment: str, 'proposal?': one('accept', 'retry', 'keep_current'), testCurrent: bool, 'on?': one('phone', 'desktop') });
+/** A problem on one step. The same words on another step are another problem. */
+const problemAt = obj({ stepId: id, problem: text });
+const decision = obj({ verdict: one('right', 'bad_ux', 'not_real'), 'accurate?': bool, comment: str, 'proposal?': one('accept', 'retry', 'keep_current'), testCurrent: bool, 'on?': one('phone', 'desktop'), 'skipped?': list(problemAt) });
 const severity = one('critical', 'high', 'medium', 'low');
 const locator = { 'role?': str, 'name?': str, 'accessibilityIdentifier?': text, 'container?': text };
 const actionShape = obj({ type: one('goto', 'launch', 'click', 'fill', 'press', 'swipe', 'back', 'wait'), ...locator, 'url?': str, 'value?': str, 'box?': list(num), 'phoneBox?': list(num) });
@@ -82,6 +84,24 @@ const workflow = obj({
 });
 
 const nativePath = list(obj({ action, url: text, viewport: text, title: text }));
+const verdict = obj({ title: text, verdict: one('right', 'bad_ux', 'not_real'), 'accurate?': bool, comment: str, 'proposal?': one('accept', 'retry', 'keep_current'), testCurrent: bool, 'skipped?': list(problemAt), hash: text, run: count });
+const improvement = obj({ workflowId: id, title: text, comment: str, rationale: text, checks: list(text), hash: text, acceptedRun: count, status: one('accepted', 'built', 'partly_built', 'not_built', 'regressed') });
+/** What the person changed about a workflow, and one they added. */
+const edit = obj({ 'title?': str, 'goal?': str, 'steps?': list(obj({ 'id?': str, label: str })) }), addition = obj({ id, title: text, 'goal?': str, steps: list(str) });
+/** One workflow in the line. */
+const sent = {
+  id, sentAt: text, state: one('waiting', 'working', 'done'),
+  // "test" says whether to test it. Without that the steps are recorded, and the person looks at it again.
+  test: bool, 'assigned?': bool, steps: list(str), 'decision?': decision, notes: str,
+  fixes: list(obj({ stepId: id, problem: text, 'comment?': str })), skipped: list(problemAt),
+  // What the person chose and wrote on the board, so taking it back brings that back too.
+  'marks?': obj({ picks: map(bool), comments: map(str) }),
+  // What the memory held about it before it was sent, for the same reason.
+  'had?': obj({ 'verdict?': verdict, 'accurate?': text, improvements: list(improvement) }),
+  // The workflow before the person changed its steps or name, with what they changed, or the one they added.
+  'was?': workflow, 'became?': workflow, 'edit?': edit, 'added?': addition,
+  'fixed?': list(text), 'left?': list(text), 'back?': bool, 'note?': str,
+};
 const schemas = {
   config: obj({
     platform: one('web', 'ios'), 'baseUrl?': str, allowedHosts: list(str), allowDestructive: bool, 'allowCleanup?': bool, 'phone?': bool, 'phones?': list(text),
@@ -112,12 +132,12 @@ const schemas = {
   workflows: obj({ workflows: list(workflow) }),
   // Short walks an agent uses to look around. The person never sees them.
   looks: obj({ workflows: list(workflow) }),
-  'review-draft': obj({ base: text, run: count, savedAt: text, state: obj({
+  'review-draft': obj({ run: count, savedAt: text, state: obj({
     decisions: map(decision), drafts: map(str), accurate: map(bool), comments: map(str),
-    edits: map(obj({ title: str, goal: str, steps: list(obj({ 'id?': str, label: str })) })),
-    added: list(obj({ id, title: text, 'goal?': str, steps: list(str) })),
+    edits: map(edit),
+    added: list(addition),
     // Which problems to fix, which flow to use, and the workflows checked in this review.
-    'picks?': map(bool), 'ways?': map(one('accept', 'retry', 'keep_current')), 'ok?': map(bool), 'hold?': bool,
+    'picks?': map(bool), 'ways?': map(one('accept', 'retry', 'keep_current')), 'ok?': map(bool), 'open?': map(bool), 'hashes?': map(text),
   }) }),
   approval: obj({
     status: one('approved', 'changes_requested'), hash: text, notes: str,
@@ -125,6 +145,8 @@ const schemas = {
     // Workflows the person has not checked yet, so nothing about them is approved.
     'unchecked?': list(id),
   }),
+  // What the person sent from the board, in the order the agent takes it.
+  line: obj({ run: count, open: bool, 'finished?': bool, 'told?': bool, items: list(obj({ ...sent, 'before?': obj(sent) })) }),
   assignments: obj({ 'target?': id, assignments: list(obj({ id, workflowId: id, lens: one('ux', 'happy', 'edge', 'accessibility', 'device', 'recheck', 'verify'), 'issueId?': id })) }),
   findings: obj({
     id, assignmentId: id, kind: one('bug', 'ux'), 'device?': one('Phone', 'Desktop', 'Both'), title: text, severity, steps: list(str), expected: text, actual: text,
@@ -138,9 +160,9 @@ const schemas = {
     run: count,
     // Workflows whose steps a person called accurate, each with a hash of those steps.
     'accurate?': map(text),
-    verdicts: map(obj({ title: text, verdict: one('right', 'bad_ux', 'not_real'), 'accurate?': bool, comment: str, 'proposal?': one('accept', 'retry', 'keep_current'), testCurrent: bool, hash: text, run: count })),
+    verdicts: map(verdict),
     issues: list(obj({ id, kind: one('bug', 'ux'), 'device?': one('Phone', 'Desktop', 'Both'), title: text, workflowId: id, severity, steps: list(str), expected: text, actual: text, 'findingId?': id, status: one('open', 'fixed', 'ignored'), 'reason?': str, firstRun: count, lastRun: count })),
-    improvements: list(obj({ workflowId: id, title: text, comment: str, rationale: text, checks: list(text), hash: text, acceptedRun: count, status: one('accepted', 'built', 'partly_built', 'not_built', 'regressed') })),
+    improvements: list(improvement),
   }),
 };
 

@@ -357,13 +357,6 @@ test('the report always opens on the whole workflow board, with findings beside 
   await board.getByRole('button', { name: 'Copy for your agent' }).click();
   await p.waitForFunction(() => window.copied);
   assert.match(await p.evaluate(() => window.copied), /What the user wants — Buy a plan/);
-  assert.match(await p.evaluate(() => window.copied), /Approved: test the checked workflows/);
-  // Copying hands over the go-ahead to test, so it can be held back here too.
-  await board.getByRole('button', { name: 'Don’t test yet' }).click();
-  await p.evaluate(() => { window.copied = null; });
-  await board.locator('#dock [data-k="Copy for your agent"]').click();
-  await p.waitForFunction(() => window.copied);
-  assert.match(await p.evaluate(() => window.copied), /Not approved: do not test anything yet/);
   assert.equal(await board.getByRole('button', { name: /^Send/ }).count(), 0);
   await p.click('[data-view=results]');
   assert.match(await p.innerText('main'), /Nothing has been tested yet/);
@@ -388,6 +381,23 @@ test('the report always opens on the whole workflow board, with findings beside 
   assert.match(await later.innerText('#detail'), /Notes revert/);
   await later.click('[data-view=workflows]');
   assert.equal(await later.locator('#board').isVisible(), true);
+});
+
+test('a copy of the board can hand back a review that leaves every workflow out', async (t) => {
+  const dir = projectWith([flow('a')]);
+  report(dir);
+  const p = await open(t, dir, undefined, 'light', null), board = p.frameLocator('#board');
+  await board.getByRole('button', { name: 'Start with Flow a' }).click();
+  await board.getByRole('button', { name: 'Not quite' }).click();
+  await board.getByRole('button', { name: /People don’t do this/ }).click();
+  await board.getByRole('button', { name: 'See what to copy' }).click();
+  await board.getByText('You left these workflows out').waitFor();
+  await p.evaluate(() => { document.querySelector('#board').contentWindow.navigator.clipboard.writeText = async text => { window.copied = text; }; });
+  await board.getByRole('button', { name: 'Copy for your agent' }).click();
+  await p.waitForFunction(() => /Left out \(not_real\)/.test(window.copied));
+  await board.getByRole('button', { name: 'All workflows' }).click();
+  await board.getByRole('heading', { name: '1 workflow ready to copy' }).waitFor();
+  assert.equal(await board.getByRole('button', { name: 'Finish the review' }).count(), 0);
 });
 
 test('a first round that nobody reviewed still asks for a review', async (t) => {

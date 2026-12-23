@@ -63,10 +63,14 @@ is known. `uxmate auto` does not ask: it uses safe defaults and lists them in th
    - **Not quite** - they correct the steps, ask for an easier way, or say people don't
      do this, which leaves the workflow out.
 
-   They can also add a missing workflow, and send after checking only some of them. The
-   rest stay untouched until they are checked. Accepted improvements go to
-   `ux-backlog.md`, written so a coding agent or a person can build them.
-5. **Test** - `uxmate assign` splits settled workflows across two squads. The **UX
+   They can also add a missing workflow. Each workflow is sent on its own, or saved and sent
+   together with others. Sending is the go-ahead to change the code for the problems and the
+   better way chosen on it, and nothing else. The rest stay untouched. Accepted improvements
+   go to `ux-backlog.md`, written so a coding agent or a person can build them.
+5. **Fix and test** - sent workflows wait in line (`line.json`). `uxmate review` hands the agent
+   the first one. It fixes, walks the workflow again, tests it, and gives it back with
+   `uxmate done`, while the person carries on with the others on the same page.
+   `uxmate assign <id>` splits the testing across two squads. The **UX
    squad** attempts each goal as a persona without seeing the expected steps, and
    records hesitation, wrong turns, and dead ends. The **QA squad** covers happy
    path, edge cases, accessibility, and device differences (screen sizes, and on iOS
@@ -74,8 +78,8 @@ is known. `uxmate auto` does not ask: it uses safe defaults and lists them in th
    QA bug. `uxmate report` ranks bugs and UX findings separately, and the agent saves
    reusable tests: Playwright for web, replayable `uxmate walk` steps for iOS.
 
-   A workflow with an accepted improvement is held from testing until the
-   improvement is built, unless the person ticks "test the current version anyway."
+   When a review comes back in chat instead, a workflow with an accepted improvement is held
+   from testing until the improvement is built.
 
 ## Web and iOS
 
@@ -114,8 +118,10 @@ and Apple's license are always left to the person, with the exact step to take.
 - **What to decide** - a list beside the screens, or under them in a narrow window. It holds
   every problem, the better way if there is one, and a place for notes. Nothing to decide is
   anywhere else.
-- **One question at a time** - the bar at the bottom asks it and has one main button. The
-  same button leads through every workflow to the page that lists what will be sent.
+- **One question at a time** - the bar at the bottom asks it and has one main button. It also
+  says whose turn it is, so nobody waits for something that is waiting for them.
+- **Send one, or save and send all** - a sent workflow says what the agent is doing with it, and
+  comes back to the same place with what was fixed and what was not.
 - **Markers** - a dot on the exact control or text concerned. It opens that problem in the
   list. Color shows severity.
 - **Today and a better way** - a proposed flow sits under today's. Its screens are labeled
@@ -158,8 +164,8 @@ How it does that:
   repeats it.
 - When the audit ends, the tab becomes the report, opened on the findings. Someone who is looking at something
   else gets a button instead.
-- `uxmate review` takes over the same address, so the open tab becomes the review. Nothing can be judged
-  before that.
+- `uxmate review` turns the open tab into the review. The same server serves it, so it stays open while
+  the agent works on what was sent, until the person finishes. Nothing can be judged before that.
 - It listens on this computer only and needs the token in its link, like the review. `live.json` holds that
   token, so only the current user can read it.
 - It does not open on a build server, in a remote session, or where there is no display. `uxmate auto` never
@@ -191,7 +197,8 @@ How it does that:
   `crawl` and `walk` on this computer, and ends with the audit. It is never written to a file, and cookies for sites the app does not
   contact are dropped. Unattended runs use a test account from environment variables.
 - The approval gate is enforced in code: `uxmate assign` refuses to run unless the
-  current `workflows.json` matches what was approved. Later edits void approval.
+  current `workflows.json` matches what was approved. Later edits void approval. For a workflow sent from
+  the board, `uxmate assign <id>` refuses when its steps are not the ones the person said yes to.
 - `uxmate auto` is the exception, for unattended runs. Each call says what the agent must do next, until the
   report is ready. It allows two checks on each of the top five workflows and records no verdicts.
 - The number of agents is shown before approval.

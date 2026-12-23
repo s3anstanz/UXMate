@@ -1,0 +1,50 @@
+// Where a workflow stands, and which answers, fixes and notes still count for it. This is worked out here and nowhere
+// else: the board, its sending page, the copied text, what is sent and the approval all ask this file.
+// The board gets a copy of the whole file, so nothing here can use the project folder.
+
+/** Will this decision send the workflow to testing? */
+export const isTested = d => d?.accurate !== false && (d?.verdict === 'right' || (d?.verdict === 'bad_ux' && (d.proposal === 'keep_current' || (['accept', 'retry'].includes(d.proposal) && d.testCurrent))));
+/** Has the person said enough about this workflow to act on it? Asking for another way settles it only if today's way is tested meanwhile. */
+export const isSettled = d => d?.verdict === 'not_real' || (d?.accurate !== false && (d?.verdict === 'right' || (d?.verdict === 'bad_ux' && (['accept', 'keep_current'].includes(d.proposal) || (d.proposal === 'retry' && d.testCurrent)))));
+
+/** Every problem on the steps of a workflow. */
+export const listed = w => w.steps.flatMap(s => s.friction.map(f => ({ stepId: s.id, problem: f.problem })));
+/** Whether a fix that was asked for is about this problem. The same words on another step are another problem, unless the step is gone. */
+export const isAbout = (fix, p, w) => fix.problem === p.problem && (fix.stepId === p.stepId || !w.steps.some(s => s.id === fix.stepId));
+
+/**
+ * What a person said yes to: each step in words, what kind of action it is, the address it opens and where it leads.
+ * The name of a button is left out, because a fix they asked for may change it.
+ */
+export const pathOf = w => w.steps.map(s => [s.label, s.action?.type, s.action?.url, ...s.next.map(n => `${n.label}: ${n.to}`)].filter(Boolean).join('\n'));
+export const samePath = (item, w) => JSON.stringify(item.steps) === JSON.stringify(pathOf(w));
+/** `from` is a sent workflow, or a decision from before. Both keep the problems that were skipped. */
+const wasSkipped = (from, p, w) => !!from.skipped?.some(s => isAbout(s, p, w));
+/** Whether a finished workflow has a problem the person did not already skip. */
+export const isNew = (item, w) => listed(w).some(p => !wasSkipped(item, p, w));
+/** A sent workflow as it is now. Work on another one may have changed it since it was finished, so it may need a new look or a new test. */
+export const asOfNow = (item, w) => item.state !== 'done' ? item : { ...item, back: !!item.back || !samePath(item, w) || isNew(item, w), assigned: !!item.assigned && samePath(item, w) };
+
+/**
+ * `item` is the workflow in the line, as asOfNow() gives it. `earlier` is a decision from before, on this same version.
+ * The rest is what the person did on the board and has not sent: `mine`, their decision; `ok`, whether they said yes;
+ * `open`, whether they took an answer away; `redo`, whether they changed the steps; `edited`, whether they changed anything;
+ * `way`, which way of doing it they chose; and `pick`, which tells for a problem whether to fix it, if they said.
+ */
+export function standing(w, { item, earlier, mine, ok, open, redo, edited, way, pick = () => undefined, problems = listed(w) } = {}) {
+  const held = !!item && item.state !== 'done', own = ok || mine?.verdict === 'not_real' ? mine : null;
+  // What the agent has is as it was sent. After that the newest answer counts, and something that came back needs a new one.
+  const decision = held ? item.decision : redo || open ? undefined : own ?? (item ? item.back ? undefined : item.decision : mine ?? earlier);
+  const stage = held ? item.state : decision?.verdict === 'not_real' ? 'out' : !redo && !isSettled(decision) ? 'check' : item && !ok && !edited ? 'done' : 'ready';
+  // A better way that was built has nothing left to accept. What the person sends now is about the workflow as it is.
+  const built = stage === 'ready' && decision?.proposal === 'accept' && !w.proposal;
+  const asked = p => item.fixes.some(f => isAbout(f, p, w));
+  // Problems start as "Fix it". One that was skipped before stays that way, also when the workflow comes back.
+  const wants = p => held ? asked(p) : pick(p) ?? (item && !ok ? asked(p) || !wasSkipped(item, p, w) : !!ok || !decision || decision.verdict !== 'right' && !wasSkipped(decision, p, w));
+  // Nothing is fixed, built or tested in a workflow that is left out, or whose steps have to be recorded first.
+  const goes = stage !== 'out' && !(redo && !held), choice = way ?? decision?.proposal;
+  return {
+    stage, decision: built ? { ...decision, proposal: 'keep_current', testCurrent: false } : decision, wants, fixes: goes ? problems.filter(wants) : [], skipped: goes ? problems.filter(p => !wants(p)) : [],
+    way: goes && (choice === 'retry' || choice === 'accept' && w.proposal) ? choice : 'keep_current',
+  };
+}

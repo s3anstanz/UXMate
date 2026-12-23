@@ -1,0 +1,78 @@
+import { readdirSync, statSync } from 'node:fs';
+import { join } from 'node:path';
+import { closeLine, dropOutdated, forget, isFinished, lineNow, loadLine, openLine, takeBack, takeNext } from './line.mjs';
+import { loadMemory } from './memory.mjs';
+import { boardData, decisionsNow, describeItem, send, serveBoard, withdraw } from './review.mjs';
+import { hasState, readState, stateDir, writeState } from './state.mjs';
+import { testing } from './testing.mjs';
+
+// The review: the board while a person can answer on it, and the agent works on what they sent.
+
+/** How long a tab may stay quiet and still count as open. A browser lets one in the background ask only about once a minute. */
+export const TAB = 90000;
+const changedAt = path => { try { return statSync(path).mtimeMs; } catch { return 0; } };
+/** Changes whenever the agent, or another tab, has put something new on the board. */
+export function roundOf(dir) {
+  const root = stateDir(dir), inside = f => { try { return readdirSync(join(root, f)).map(n => `${n}${changedAt(join(root, f, n))}`); } catch { return []; } };
+  return [...['line', 'workflows', 'exploration', 'assignments'].map(n => changedAt(join(root, `${n}.json`))), ...inside('results'), ...inside('findings')].join();
+}
+export function reviewData(dir) {
+  const board = boardData(dir);
+  return { ...board, live: null, follow: true, round: roundOf(dir), line: lineNow(dir, board.workflows), testing: testing(dir) };
+}
+
+/** The answers the board can give. Each comes back with a reason when it cannot be taken. */
+export function reviewRoutes(dir) {
+  const take = act => async (req, reply) => {
+    let raw = '';
+    for await (const chunk of req) { raw += chunk; if (raw.length > 5e6) return reply(413, 'Too much data'); }
+    try {
+      if (!loadLine(dir).open) throw new Error('This review is over.');
+      const data = raw ? JSON.parse(raw) : {};
+      // A tab from an earlier audit must not change this one.
+      if (data.run !== loadMemory(dir).run) throw new Error('This audit is over. Reload the page to see the latest one.');
+      return act(data) ?? {};
+    } catch (e) { return reply(409, e.message); }
+  };
+  return {
+    'POST /send': take(data => send(dir, data)),
+    'POST /back': take(({ id }) => {
+      // The agent may be halfway through writing one of these. Then nothing is taken back yet, and nothing is lost.
+      for (const name of ['workflows', 'memory', 'approval']) if (hasState(dir, name)) readState(dir, name);
+      const item = takeBack(dir, id), { marks, decision, edit, added, before } = item; return { marks, decision, edit, added, before, hash: withdraw(dir, item) };
+    }),
+    'POST /finish': take(data => { if (data.workflows?.length) send(dir, data); dropOutdated(dir); closeLine(dir); }),
+    'POST /save': take(({ run, state }) => {
+      const savedAt = new Date().toISOString();
+      writeState(dir, 'review-draft', { run, savedAt, state }); return { savedAt };
+    }),
+  };
+}
+
+/** What the agent does next: a workflow from the line, or nothing because the person is finished. Null means keep waiting. */
+export function nextStep(dir) {
+  if (isFinished(dir)) {
+    const done = new Set([...loadLine(dir).items.map(i => i.id), ...hasState(dir, 'assignments') ? readState(dir, 'assignments').assignments.map(a => a.workflowId) : []]), decisions = decisionsNow(dir);
+    const left = readState(dir, 'workflows').workflows.map(w => w.id).filter(id => !done.has(id) && decisions[id]?.verdict !== 'not_real');
+    return { status: 'finished', notSent: left, todo: [hasState(dir, 'assignments') ? 'Run "uxmate report", then "uxmate finish", and tell the person what was fixed and found.' : 'Nothing was tested, so there is no report to write. Tell the person what changed.'] };
+  }
+  const known = new Set(readState(dir, 'workflows').workflows.map(w => w.id));
+  let item = takeNext(dir);
+  while (item && !known.has(item.id)) { forget(dir, item.id); item = takeNext(dir); }
+  return item && { status: 'sent', ...describeItem(dir, item) };
+}
+
+/** Opens the review in this process, until the first thing is sent. The background page does the same and stays up. */
+export async function startReview(dir, at = {}) {
+  boardData(dir); // fail early, before opening a page
+  openLine(dir);
+  let finish, asked = 0;
+  const done = new Promise(r => { finish = r; });
+  const after = route => async (req, reply) => { const out = await route(req, reply); const next = loadLine(dir); if (next.finished || next.items.some(i => i.state === 'waiting')) setImmediate(finish); return out; };
+  const { 'POST /send': sent, 'POST /finish': finished, ...rest } = reviewRoutes(dir);
+  const options = { data: () => reviewData(dir), routes: { ...rest, 'POST /send': after(sent), 'POST /finish': after(finished),
+    'GET /pulse': () => { asked = Date.now(); return { live: null, round: roundOf(dir) }; }, 'GET /live': () => ({ live: null, watching: Date.now() - asked < 5000, open: Date.now() - asked < TAB }) } };
+  // The address may be taken. A new one still lets the person answer.
+  const server = await serveBoard(dir, { port: at.port, token: at.token, ...options }).catch(e => { if (!at.port) throw e; return serveBoard(dir, options); });
+  return { url: server.url, done: done.then(() => nextStep(dir)), close: server.close };
+}

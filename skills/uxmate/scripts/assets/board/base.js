@@ -38,19 +38,33 @@ const key = k => h('kbd', { 'aria-hidden': 'true' }, k);
 
 // --- state ----------------------------------------------------------------
 // What the person has done so far: kept in this browser until it is sent.
-let store, D, drafts;
+let store, drafts;
 const X = {};
+/** The version of a workflow that an answer is about, and the round. Sending it from any browser ends the answers from before. */
+const versionOf = id => [B.hashes?.[id], B.line?.find(i => i.id === id)?.sentAt].join();
 /** Picks up the answers for the version of the workflows on screen. */
 function recall() {
-  store = `uxmate-${B.run}-${B.base}`;
-  Object.assign(X, { decisions: B.decisions ?? {}, edits: {}, added: [], drafts: {}, accurate: {}, comments: {}, picks: {}, ways: {}, ok: {}, hold: false, ...B.draft?.state });
+  store = `uxmate-${B.project}-${B.run}`;
+  Object.assign(X, { decisions: {}, edits: {}, added: [], drafts: {}, accurate: {}, comments: {}, picks: {}, ways: {}, ok: {}, open: {}, hashes: {}, ...B.draft?.state });
   // While the audit is still running, only what was already decided shows. Answers come at the review.
-  if (!B.live) try { Object.assign(X, JSON.parse(localStorage.getItem(store)) ?? {}); } catch {}
-  X.comments = { ...B.notes, ...X.comments };
-  D = X.decisions; drafts = X.drafts;
+  // The copy in this browser wins only while it is newer than the one in the project folder, which another browser may have saved.
+  if (!B.live) try { const { savedAt = '', ...mine } = JSON.parse(localStorage.getItem(store)) ?? {}; if (!B.draft || savedAt >= B.draft.savedAt) Object.assign(X, mine); } catch {}
+  // An answer holds only for the version it was given on. Notes stay, as long as what they are about is still there.
+  for (const id of new Set([...Object.keys(X.decisions), ...Object.keys(X.edits), ...Object.keys(X.ok), ...Object.keys(X.open), ...Object.keys(X.hashes)])) if (!X.added.some(a => a.id === id) && X.hashes[id] !== versionOf(id)) dropAnswers(id, true);
+  // One that was added here may have been sent from another browser.
+  X.added = X.added.filter(a => !B.line?.some(i => (i.added ?? i.before?.added)?.id === a.id));
+  drafts = X.drafts;
+}
+/** Records the answer to a workflow, or takes it away. */
+function decide(id, answer) { if (answer) { X.decisions[id] = answer; delete X.open[id]; } else { delete X.decisions[id]; X.open[id] = true; } }
+/** Drops the answers on a workflow. `keep` leaves the notes that still have a place. */
+function dropAnswers(id, keep) {
+  for (const all of [X.decisions, X.edits, X.ways, X.ok, X.open, X.hashes]) delete all[id];
+  const w = keep && B.workflows.find(w => w.id === id), there = spot => { const [, sid, ...rest] = spot.split('/'), s = w && w.steps.find(s => s.id === sid); return !!w && (!sid || !!s && (!rest.length || s.friction.some(f => f.problem === rest.join('/')))); };
+  for (const all of [X.picks, X.comments, X.drafts]) for (const spot of Object.keys(all)) if ((spot === id || spot.startsWith(`${id}/`)) && (all === X.picks || !there(spot))) delete all[spot];
 }
 recall();
-const save = () => { try { localStorage.setItem(store, JSON.stringify(X)); } catch {} saveSoon(); };
+const save = () => { X.hashes = Object.fromEntries(Object.keys(B.hashes ?? {}).map(id => [id, versionOf(id)])); try { localStorage.setItem(store, JSON.stringify({ ...X, savedAt: new Date().toISOString() })); } catch {} saveSoon(); };
 // Desktop or phone: which size of screen the whole board is showing. On a phone, "model" says which phone.
 let hasPhone, PHONES;
 /** Which sizes of screen there are pictures for. */
@@ -92,19 +106,32 @@ function refresh() {
   const sized = w => ({ ...w, all: w.steps, steps: w.steps.map(seen) });
   WF.splice(0, Infinity, ...B.workflows.map(edited).sort((a, b) => (b.score ?? 0) - (a.score ?? 0)), ...added);
   WF.forEach((w, i) => { WF[i] = sized(w); });
-  byId.clear(); WF.forEach(w => byId.set(w.id, w)); added.forEach(w => { D[w.id] = { verdict: 'right', comment: '', testCurrent: false }; });
+  byId.clear(); WF.forEach(w => byId.set(w.id, w));
 }
 refresh();
 /** Nothing can be decided once the review is sent, in a finished report, or while the audit is still running. */
-const shut = () => !!(at.done || B.live || B.over);
-const at = { mode: 'home', wf: null, key: null, note: 0, walking: false, paused: false, ring: 1, hurt: null, pointer: null, lit: null, done: null, problem: '' };
-const past = [];
-const settled = isSettled, tested = isTested;
+const shut = w => !!(B.live || B.over || w && sentOf(w));
+const lineOf = w => B.line?.find(i => i.id === w.id);
+/** The workflow's place with the agent, while the agent has it or will get to it. */
+const sentOf = w => { const i = lineOf(w); return i && i.state !== 'done' ? i : null; };
+const at = { mode: 'home', wf: null, key: null, note: 0, walking: false, paused: false, ring: 1, hurt: null, pointer: null, lit: null, problem: '' };
+let past = [];
 /** Whether the person changed the steps, so the agent has to record them again. A new name alone changes nothing. */
 const reworded = w => { const e = X.edits[w.id]?.steps, was = B.workflows.find(x => x.id === w.id)?.steps; return !!e && !!was && JSON.stringify(e.filter(s => s.label.trim()).map(s => [s.id, s.label])) !== JSON.stringify(was.map(s => [s.id, s.label])); };
+/**
+ * Where a workflow is: to "check", "ready" to send, "waiting" in line, "working" now, "done", or left "out". Also the decision
+ * that counts and which problems to fix. The rules are in standing.mjs. This hands them what the person did here.
+ */
+const standOf = w => standing({ ...w, steps: w.all }, {
+  item: lineOf(w), earlier: B.decisions?.[w.id], mine: w.added ? { verdict: 'right', comment: '', testCurrent: false } : X.decisions[w.id], ok: X.ok[w.id], open: X.open[w.id],
+  redo: reworded(w), edited: !!X.edits[w.id], way: X.ways[w.id], pick: p => X.picks[`${w.id}/${p.stepId}/${p.problem}`],
+});
+const said = id => { const w = byId.get(id); return w && standOf(w).decision; };
+const stageOf = w => standOf(w).stage;
 /** Whether nothing more is needed from the person about a workflow. */
-const reviewed = w => settled(D[w.id]) || reworded(w);
-const todo = from => { const i = WF.findIndex(w => w.id === from); return WF.slice(i + 1).concat(WF.slice(0, i + 1)).find(w => w.id !== from && !reviewed(w)) ?? null; };
+const reviewed = w => stageOf(w) !== 'check';
+const inStage = (...names) => WF.filter(w => names.includes(stageOf(w)));
+const todo = from => { const i = WF.findIndex(w => w.id === from); return WF.slice(i + 1).concat(WF.slice(0, i + 1)).find(w => w.id !== from && stageOf(w) === 'check') ?? null; };
 const troubles = w => w.all.reduce((n, s) => n + s.friction.length, 0);
 let keysOn = true;
 

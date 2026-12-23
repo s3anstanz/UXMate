@@ -76,10 +76,10 @@ const up = () => page ? goHome() : at.mode === 'step' ? showAll() : at.mode === 
 /** Shows the whole board at the other size, staying on the same workflow and screen. `borrow` is for one problem only, so the choice is not kept. */
 async function setDevice(d, m = model, borrow = false) {
   if (!borrow) lent = null;
-  if (!hasPhone || d === device && m === model || at.done || dialog.open) return;
+  if (!hasPhone || d === device && m === model || dialog.open) return;
   hush(); stop(); glide = null; device = d; model = m; root.dataset.device = d; if (!borrow) try { localStorage.setItem('uxmate-device', d); localStorage.setItem('uxmate-phone', m); } catch {}
   root.dataset.busy = ''; refresh(); await Promise.all(sources().map(loadPic)); if (device !== d || model !== m) return; delete root.dataset.busy;
-  findUsual(); findChanges(); crowd = null; at.note = 0; build(); if (at.key && !cards.has(at.key)) { at.key = null; if (at.mode === 'step') at.mode = 'route'; }
+  findUsual(); findChanges(); at.note = 0; build(); if (at.key && !cards.has(at.key)) { at.key = null; if (at.mode === 'step') at.mode = 'route'; }
   settle({ ms: 0 });
   // The new pictures take the old ones' place at once. Nothing flies in.
   for (const is of islands) { const here = is === scene(); is.on = is.show = here ? 1 : 0; is.near = here && focus() ? 1 : 0; for (const c of is.cards) { c.a = (here ? c.live : c.kind === 'now') ? 1 : 0; c.dim = here && focus() && focus() !== c ? 1 : 0; } }
@@ -93,7 +93,7 @@ const nextPhone = () => { if (PHONES.length < 2) return setDevice('phone'); setD
 const say = t => { $('#say').textContent = t; };
 function tell() {
   const is = now(), c = cards.get(at.key);
-  say(at.done || page ? '' : at.mode === 'home' ? `All workflows. ${plural(WF.length, 'workflow')}.` : at.mode === 'map' ? 'All screens.' : at.mode === 'step' && c ? describe(c) : `${is.w.title}. ${plural(is.main, 'step')}, ${plural(troubles(is.w), 'problem')}.`);
+  say(page ? '' : at.mode === 'home' ? `All workflows. ${plural(WF.length, 'workflow')}.` : at.mode === 'map' ? 'All screens.' : at.mode === 'step' && c ? describe(c) : `${is.w.title}. ${plural(is.main, 'step')}, ${plural(troubles(is.w), 'problem')}.`);
 }
 const describe = c => `${c.kind === 'prop' ? 'Proposed step' : c.kind === 'side' ? 'Side path, step' : 'Step'} ${c.n}: ${c.step.label}.${c.step.friction.map(f => ` Problem: ${dot(f.problem)} ${dot(f.why)}`).join('')}${c.step.missed ? ` ${c.step.missed}` : ''}${(c.step.checked ?? []).some(x => !x.passed) ? ' An expected outcome was not seen.' : ''}${c.step.wireframe ? ` Sketch titled ${c.step.wireframe.title}, showing ${c.step.wireframe.elements.map(e => e.label).join(', ')}.` : ''}`;
 /** A small menu beside the button that opens it. */
@@ -115,18 +115,18 @@ function renderTop() {
   // Two pictures: a desktop, and a phone that opens the phones to choose from.
   const wide = p => list.reduce((n, x) => n + x.all.filter(s => onPhone(s, p.id)?.wide).length, 0), phone = device === 'phone';
   const choosePhone = b => pop(b, 'Phone size', PHONES.map(p => ({ text: p.name, sub: [`${p.width} × ${p.screen ?? p.height}`, wide(p) && `${plural(wide(p), 'screen')} too wide`].filter(Boolean).join(' · '), on: phone && p.id === model, act: () => setDevice('phone', p.id) })));
-  const sizes = hasPhone && !page && !at.done ? h('div', { class: 'glass sizes', role: 'group', 'aria-label': 'Screen size' }, h('button', { 'data-k': 'desktop', 'aria-pressed': String(!phone), 'aria-label': 'Desktop', title: 'Desktop', onclick: () => setDevice('desktop') }, icon('desktop')),
+  const sizes = hasPhone && !page ? h('div', { class: 'glass sizes', role: 'group', 'aria-label': 'Screen size' }, h('button', { 'data-k': 'desktop', 'aria-pressed': String(!phone), 'aria-label': 'Desktop', title: 'Desktop', onclick: () => setDevice('desktop') }, icon('desktop')),
     PHONES.length > 1 ? h('button', { 'data-k': 'phone', class: 'some', 'aria-pressed': String(phone), 'aria-haspopup': 'true', 'aria-expanded': 'false', 'aria-label': phone ? `Phone, ${phoneNow().name}` : 'Phone', title: phone ? phoneNow().name : 'Phone sizes', onclick: e => choosePhone(e.currentTarget) }, icon('phone'), icon('down'))
       : h('button', { 'data-k': 'phone', 'aria-pressed': String(phone), 'aria-label': 'Phone', title: 'Phone', onclick: () => setDevice('phone') }, icon('phone'))) : null;
   const more = group('', opener('', 'More', 'more', b => pop(b, 'More', [w ? { text: 'Why this workflow is here', sub: 'Where your agent found it', act: () => openWhy(w) } : shut() ? null : { text: 'Add a workflow', sub: 'One your agent missed', act: openAdd }, { text: 'Read as a list', sub: 'Every workflow as text', act: openList }, { text: 'Keyboard shortcuts', act: openKeys }, { text: root.dataset.theme === 'dark' ? 'Light colors' : 'Dark colors', act: flip }]), 'More'));
   // Where you are, and how far along. With many workflows, the number says it better than a row of dashes.
-  const i = WF.indexOf(w), place = h('div', { class: 'place-name' }, h('h1', { class: w && w.title.length > 40 ? 'long' : null }, w ? w.title : B.project), w ? h('div', { class: 'dashes' }, WF.length > 1 && WF.length <= 12 ? WF.map(x => h('button', { 'data-k': `go:${x.id}`, class: !B.live && reviewed(x) ? 'ok' : null, 'aria-current': String(x === w), 'aria-label': `${x.title}${!B.live && reviewed(x) ? ', checked' : ''}`, title: x.title, onclick: () => visit(x.id) }, h('i', {}))) : null, h('span', {}, `${i + 1} of ${WF.length}`)) : null, w ? before(w) : null);
+  const i = WF.indexOf(w), place = h('div', { class: 'place-name' }, h('h1', { class: w && w.title.length > 40 ? 'long' : null }, w ? w.title : B.project), w ? h('div', { class: 'dashes' }, WF.length > 1 && WF.length <= 12 ? WF.map(x => h('button', { 'data-k': `go:${x.id}`, class: !B.live && stageOf(x) !== 'check' ? 'ok' : null, 'aria-current': String(x === w), 'aria-label': `${x.title}${!B.live && stageOf(x) !== 'check' ? ', checked' : ''}`, title: x.title, onclick: () => visit(x.id) }, h('i', {}))) : null, h('span', {}, `${i + 1} of ${WF.length}`)) : null, w ? before(w) : null);
   swap($('#top'), h('div', { class: 'start' }, main, back), place, h('div', { class: 'end' }, sizes, more));
   TOP = $('#top').offsetHeight || 64; root.style.setProperty('--top', `${TOP}px`);
 }
 /** Above one screen: which step it is, the way to the others, and playback. */
 function renderTrail() {
-  const el = $('#trail'), c = at.mode === 'step' && !at.done && !page ? cards.get(at.key) : null, is = now(); el.hidden = !c; if (!c) return;
+  const el = $('#trail'), c = at.mode === 'step' && !page ? cards.get(at.key) : null, is = now(); el.hidden = !c; if (!c) return;
   const name = c.kind === 'prop' ? `New step ${c.n} of ${is.propMain}` : c.kind === 'side' ? `Step ${c.n}` : `Step ${c.n} of ${is.main}`, b = (label, ic, act) => h('button', { class: 'round', 'data-k': label, 'aria-label': label, title: label, onclick: act }, icon(ic));
   const right = panelWide(); el.style.left = `${narrow() ? 10 : 26}px`; el.style.right = `${right ? right + 30 : narrow() ? 12 : 28}px`; el.style.top = `${room().y - 4}px`;
   swap(el, ...(at.walking ? [h('b', {}, name), b(at.paused ? 'Resume' : 'Pause', at.paused ? 'play' : 'pause', pause), h('button', { class: 'text', 'data-k': 'all', onclick: () => goRoute(at.wf) }, 'Stop')]
@@ -177,42 +177,56 @@ function notQuite(b, w) {
     { text: 'Something else', sub: 'Write it in “Anything else?”', act: writeNote }]);
 }
 /** Puts the cursor in the note for the open problem, the step in view, or the whole workflow. */
-function writeNote() { if (!at.wf || shut()) return; if (at.walking) goRoute(at.wf); const saved = $('#panel .open .kept') ?? $('#panel .kept'); if (saved) saved.click(); $('#panel textarea')?.focus(); }
+function writeNote() { if (!at.wf || shut(byId.get(at.wf))) return; if (at.walking) goRoute(at.wf); const saved = $('#panel .open .kept') ?? $('#panel .kept'); if (saved) saved.click(); $('#panel textarea')?.focus(); }
+/** What the agent is doing with the workflow it has now. */
+function doingNow(w) {
+  const i = lineOf(w), tests = i?.assigned && testsOn(w.id), n = i?.fixes.length;
+  return tests ? `Testing, ${tests.checks.filter(c => c.outcome).length} of ${plural(tests.checks.length, 'check')} done` : !i?.test ? 'Recording it' : n ? `Fixing ${plural(n, 'problem')}` : i.decision?.proposal === 'accept' ? 'Building the better way' : 'Getting ready to test';
+}
+/** The way on from a workflow that needs nothing now. */
+function nextUp(w) {
+  const t = todo(w.id), ready = (COPY ? toCopy() : inStage('ready')).length;
+  return t ? go('Next', onward, icon('next')) : ready ? go(COPY ? 'See what to copy' : 'See what you are sending', openSend) : go('All workflows', goHome);
+}
+const line = (text, act, k = text) => h('button', { class: 'btn', 'data-k': k, disabled: sending, onclick: act }, text);
 function question(w) {
-  const last = !todo(w.id), on = go(last ? 'See what you are sending' : 'Next', onward, last ? null : icon('next'));
-  if (B.over) return turnOver();
-  if (w.added) return turn(true, 'You added this one', 'Your agent takes the screenshots after you send.', plain('Edit', () => openEdit(w)), on);
-  if (D[w.id]?.verdict === 'not_real') return turn(true, 'Left out', 'Your agent will not test or fix this workflow.', plain('Put it back', () => putBack(w.id)), on);
-  if (reworded(w)) return turn(true, 'You changed the steps', 'Your agent records them again, then brings this workflow back to you.', plain('Edit again', () => openEdit(w)), on);
-  if (reviewed(w)) return turn(true, 'You said yes to this one', `Your agent will ${plan(w)}.`, opener('btn quiet', 'Not quite', 'not', b => notQuite(b, w), 'Not quite'), on);
-  return turn(true, `Is this how people ${lower(w.title).replace(/[\s.?!]+$/, '')}?`, `If yes, your agent will ${plan(w)}.`, opener('btn quiet', 'Not quite', 'not', b => notQuite(b, w), 'Not quite'), go('Yes, next', () => confirm(w.id), icon('next')));
+  if (B.over) return turnOver(w);
+  const stage = stageOf(w), on = nextUp(w), now = COPY ? null : line('Send now', () => sendNow(w.id)), ahead = WF.find(x => stageOf(x) === 'working');
+  if (stage === 'working') return turn(false, 'Sent. Your agent is on this one now', `${dot(doingNow(w))} The results come back here, so you can carry on.`, on);
+  if (stage === 'waiting') return turn(false, 'Sent. It is in line', `${ahead ? `Your agent finishes “${ahead.title}” first. ` : ''}You can carry on.`, COPY ? null : plain('Take it back', () => takeItBack(w.id)), on);
+  if (stage === 'out') return turn(true, 'Left out', 'Your agent will not test or fix this workflow.', plain('Put it back', () => putBack(w.id)), on);
+  if (stage === 'done') return turn(true, 'Done', 'Your agent is finished with this one, and nothing is left for you to decide.', on);
+  if (w.added) return turn(true, 'You added this one', 'Your agent records it after you send it, then brings it back to you.', plain('Edit', () => openEdit(w)), now, on);
+  if (reworded(w)) return turn(true, 'You changed the steps', 'Once you send it, your agent records them again and brings it back to you.', plain('Edit again', () => openEdit(w)), now, on);
+  const no = opener('btn quiet', 'Not quite', 'not', b => notQuite(b, w), 'Not quite');
+  if (stage === 'ready') return turn(true, COPY ? 'You said yes to this one' : 'Saved, not sent yet', `${COPY ? 'Your agent' : 'When you send it, your agent'} will ${plan(w)}.`, no, now, on);
+  const back = lineOf(w)?.back && !w.added, ask = restepped(w) ? [`Are the new steps of “${w.title}” right?`, `If yes, your agent will ${plan(w)}.`] : back ? [`What next for “${w.title}”?`, `If you send it again, your agent will ${plan(w)}.`] : [`Is this how people ${lower(w.title).replace(/[\s.?!]+$/, '')}?`, `If yes, your agent will ${plan(w)}.`];
+  return COPY ? turn(true, ...ask, no, go('Yes, next', () => confirm(w.id), icon('next'))) : turn(true, ...ask, no, line('Save, send later', () => confirm(w.id)), go(sending ? 'Sending' : 'Send now', () => sendNow(w.id)));
 }
 /** The board inside a finished report: nothing is left to decide on it. */
-const turnOver = () => [h('div', { class: 'q' }, h('h2', {}, 'This review is finished'), h('p', {}, 'What testing found is under Findings.')), h('div', { class: 'acts' }, copyButton('Copy review', reviewText, 'btn quiet'))];
+const turnOver = w => [h('div', { class: 'q' }, h('h2', {}, w && !B.tested.includes(w.id) ? 'This one was not tested' : 'This review is finished'), h('p', {}, w && !B.tested.includes(w.id) ? stageOf(w) === 'out' ? 'It was left out of this audit.' : 'Nobody approved it in this review. The next audit asks about it again.' : 'What testing found is under Findings.')), h('div', { class: 'acts' }, copyButton('Copy review', () => reviewText(WF.filter(reviewed)), 'btn quiet'))];
 function homeBar() {
-  const done = WF.filter(reviewed).length, next = todo(null), n = WF.reduce((a, x) => a + troubles(x), 0), size = plural(WF.length, 'workflow');
   if (B.over) return turnOver();
   if (!WF.length) return turn(true, 'No workflows yet', 'Tell your agent about one that people use.', go('Add a workflow', openAdd));
-  const add = narrow() ? null : plain('Add a workflow', openAdd);
-  if (!next) return turn(true, `All ${size} checked`, 'One last look before it goes to your agent.', add, go('See what you are sending', openSend));
-  return done ? turn(true, `${done} of ${WF.length} checked`, 'Carry on, or send what you have so far.', plain('Send these now', openSend), go(`Next: ${next.title}`, () => visit(next.id)))
-    : turn(true, `Check ${size}. Your agent found ${plural(n, 'problem')}`, 'For each one, say if it looks right and choose what to fix. Then send it back.', add, go(`Start with ${next.title}`, () => visit(next.id)));
+  const open = inStage('check'), ready = (COPY ? toCopy() : inStage('ready')).length, busy = inStage('working')[0] ?? inStage('waiting')[0], next = open[0], add = narrow() ? null : plain('Add a workflow', openAdd);
+  const start = next && (() => visit(next.id)), all = COPY ? 'See what to copy' : ready === 1 ? 'Send it' : `Send all ${ready}`;
+  if (ready) return turn(true, `${plural(ready, 'workflow')} ready to ${COPY ? 'copy' : 'send'}`, `${open.length ? `${open.length} more to look at. ` : ''}${busy ? `Your agent takes ${ready === 1 ? 'it' : 'them'} after “${busy.title}”.` : 'Your agent takes them one at a time.'}`, next ? line(all, openSend, 'all') : add, next ? go(`Next: ${next.title}`, start) : go(all, openSend));
+  if (next) return turn(true, busy ? `${open.length} for you, while your agent works on “${busy.title}”` : open.length < WF.length ? `${open.length} of ${WF.length} left for you` : `Check ${plural(WF.length, 'workflow')}. Your agent found ${plural(WF.reduce((a, x) => a + troubles(x), 0), 'problem')}`,
+    busy ? 'Carry on. Each one comes back here when it is finished.' : COPY ? 'For each one, say if it looks right and choose what to fix.' : 'Send each one as you go, or save them and send everything together.', busy || COPY || !inStage('done').length ? add : plain('Finish here', finishReview), go(open.length < WF.length ? `Next: ${next.title}` : `Start with ${next.title}`, start));
+  if (busy) return turn(false, `Your agent is working on “${busy.title}”`, `${dot(stageOf(busy) === 'working' ? doingNow(busy) : 'It is next in line')} Nothing for you to do now. The results come back here.`, add);
+  if (COPY) return turn(true, 'Nothing left to decide', 'Every workflow here was already sent to your agent.', add);
+  return turn(true, 'Nothing left to decide', 'Your agent writes the report once you finish.', add, go('Finish the review', finishReview));
 }
 function sendBar() {
-  const some = touched();
-  if (!some) return turn(true, 'Nothing checked yet', 'Check at least one workflow first.', go('Back to workflows', goHome));
-  if (COPY) return turn(true, 'Ready to copy', 'Paste it into the chat with your agent.', copyButton('Copy for your agent', reviewText, 'btn go'));
-  return turn(true, sending ? 'Sending' : 'Ready to send', 'After this, it is your agent’s turn.', copyButton('Copy instead', reviewText, 'btn quiet'), go('Send to your agent', send));
-}
-function sentBar() {
-  const { kind, runs: n, on, fixes } = at.sum, said = [kind === 'approve' ? n ? `${plural(n, 'check')} on ${plural(on, 'workflow')} can start now.` : 'There is nothing to test.' : 'It works through your answers. Nothing is tested yet.', fixes ? `It asks you in chat before it fixes ${plural(fixes, 'problem')}.` : null, B.follow ? null : 'You can close this tab.'].filter(Boolean).join(' ');
-  return [h('span', { class: 'turn agent' }, 'Agent’s turn'), h('div', { class: 'q' }, h('h2', {}, 'Sent to your agent'), h('p', {}, said)), h('div', { class: 'acts' }, copyButton('Copy review', reviewText, 'btn quiet'))];
+  const n = (COPY ? toCopy() : inStage('ready')).length, busy = inStage('working')[0];
+  if (!n) return turn(true, 'Nothing to send yet', COPY ? 'Check at least one workflow first.' : 'Save at least one workflow first.', go('Back to workflows', goHome));
+  if (COPY) return turn(true, 'Ready to copy', 'Paste it into the chat with your agent.', copyButton('Copy for your agent', () => reviewText(), 'btn go'));
+  return turn(true, sending ? 'Sending' : 'Ready to send', busy ? `Your agent finishes “${busy.title}” first.` : 'Your agent starts right away.', copyButton('Copy instead', () => reviewText(), 'btn quiet'), go(n === 1 ? 'Send it' : `Send all ${n}`, sendAll));
 }
 function renderDock() {
   const el = $('#dock'), w = byId.get(at.wf); let kids;
   el.className = B.live ? 'live' : 'ask';
-  if (at.done) kids = sentBar();
-  else if (B.live) kids = [h('div', {}, h('h1', {}, B.live.report ? 'The audit is finished' : B.project), h('p', { class: 'goal' }, B.live.note ?? WHILE[B.live.stage])), liveNow(), liveWhen()];
+  if (B.live) kids = [h('div', {}, h('h1', {}, B.live.report ? 'The audit is finished' : B.project), h('p', { class: 'goal' }, B.live.note ?? WHILE[B.live.stage])), liveNow(), liveWhen()];
   else if (page) kids = sendBar();
   else if (w) kids = question(w);
   else if (at.mode === 'map') {
@@ -222,7 +236,7 @@ function renderDock() {
   } else kids = homeBar();
   el.getAnimations?.().forEach(a => a.cancel());
   swap(el, ...kids);
-  const was = DOCK, tallNow = sizeDock(), place = `${at.mode === 'step' ? 'route' : at.mode}${at.wf}${at.done}`;
+  const was = DOCK, tallNow = sizeDock(), place = `${at.mode === 'step' ? 'route' : at.mode}${at.wf}`;
   if (place !== lastScene && lastScene && !still.matches) { if (Math.abs(was - DOCK) > 2) el.animate([{ height: `${tallNow + was - DOCK}px` }, { height: `${tallNow}px` }], { duration: 280, easing: 'cubic-bezier(.32,.72,0,1)' }); for (const k of el.children) k.animate([{ opacity: 0, filter: 'blur(4px)' }, { opacity: 1, filter: 'blur(0)' }], { duration: 200, easing: 'cubic-bezier(.23,1,.32,1)' }); }
   lastScene = place; renderPanel(); renderTrail();
 }
@@ -237,12 +251,13 @@ function show(title, cls, ...body) {
   dialog.replaceChildren(h('div', { class: 'dh' }, h('h2', {}, title), h('button', { class: 'btn', onclick: () => dialog.close() }, 'Close', key('Esc'))), h('div', { class: 'db' }, body));
   if (!dialog.open) { hush(true); dialog.showModal(); } dialog.scrollTop = y;
 }
-dialog.addEventListener('close', () => { if (reshape) relayout(); renderTop(); renderDock(); enter({ keep: true }); });
+dialog.addEventListener('close', () => { if (reshape) relayout(); if (page) renderPage(); renderTop(); renderDock(); enter({ keep: true }); });
 dialog.addEventListener('click', e => { if (e.target === dialog) dialog.close(); });
 function openEdit(w) {
-  if (shut()) return;
+  if (shut(w)) return;
   const mine = X.added.find(a => a.id === w.id), e = mine ? { title: mine.title, goal: mine.goal ?? '', steps: mine.steps.map(label => ({ label })) } : { title: w.title, goal: w.goal, steps: w.all.map(({ id, label }) => ({ id, label })) };
-  const keep = () => { if (mine) Object.assign(mine, { title: e.title.trim() || mine.title, goal: e.goal, steps: e.steps.map(s => s.label) }); else { X.edits[w.id] = e; if (reworded(w)) { delete D[w.id]; delete X.ok[w.id]; } } save(); };
+  let noted = false;
+  const keep = () => { if (!mine && !noted) { noted = true; mark(w.id, 'changed'); } if (mine) Object.assign(mine, { title: e.title.trim() || mine.title, goal: e.goal, steps: e.steps.map(s => s.label) }); else { X.edits[w.id] = e; if (reworded(w)) { decide(w.id); delete X.ok[w.id]; } } save(); };
   const list = h('ol', { class: 'rows' });
   const rows = () => list.replaceChildren(...e.steps.map((s, i) => h('li', {}, h('input', { 'aria-label': `Step ${i + 1}`, value: s.label, oninput: x => { s.label = x.target.value; keep(); } }),
     h('button', { class: 'btn', 'aria-label': `Remove step ${i + 1}`, disabled: e.steps.length === 1, onclick: () => { e.steps.splice(i, 1); keep(); rows(); (list.children[i] ?? list.lastChild).querySelector('input').focus(); } }, 'Remove'))));
@@ -250,7 +265,7 @@ function openEdit(w) {
   show('Edit workflow', 'sheet', h('label', { class: 'field' }, 'Workflow name', h('input', { value: e.title, oninput: x => { e.title = x.target.value; keep(); } })),
     h('label', { class: 'field' }, 'What the user wants', h('input', { value: e.goal, oninput: x => { e.goal = x.target.value; keep(); } })), h('h4', {}, 'Steps'), list,
     h('div', { class: 'opts' }, h('button', { class: 'btn', onclick: () => { e.steps.push({ label: '' }); rows(); list.lastChild.querySelector('input').focus(); } }, 'Add a step'), h('button', { class: 'btn go', onclick: () => dialog.close() }, 'Done'),
-      mine ? h('button', { class: 'btn', onclick: () => { X.added = X.added.filter(a => a !== mine); delete D[w.id]; save(); at.wf = null; at.mode = 'home'; dialog.close(); } }, 'Remove workflow') : X.edits[w.id] ? h('button', { class: 'btn', onclick: () => { delete X.edits[w.id]; save(); dialog.close(); } }, 'Undo my changes') : null), h('p', { class: 'soft' }, 'If you change the steps, your agent records them again after you send.'));
+      mine ? h('button', { class: 'btn', onclick: () => { X.added = X.added.filter(a => a !== mine); save(); at.wf = null; at.mode = 'home'; dialog.close(); } }, 'Remove workflow') : X.edits[w.id] ? h('button', { class: 'btn', onclick: () => { delete X.edits[w.id]; save(); dialog.close(); } }, 'Undo my changes') : null), h('p', { class: 'soft' }, 'If you change the steps, your agent records them again after you send.'));
   reshape = true;
 }
 function openAdd() {
@@ -267,14 +282,14 @@ function relayout() { reshape = false; refresh(); if (at.wf && !byId.has(at.wf))
 /** Every workflow as text, with the same answers as the board. */
 function openList() {
   const li = s => h('li', {}, s.label, s.next.length > 1 ? h('span', { class: 'soft' }, ` (${s.next.map(n => n.label).join(', or ')})`) : null);
-  const item = p => h('li', { class: p.f.severity }, h('b', {}, p.f.problem), h('p', {}, dot(p.f.why)), h('p', { class: 'soft' }, [level(p.f), SIZE[p.f.only], stepName(p.w, p.s)].filter(Boolean).join(' · ')), shut() ? null : fixOrSkip(p));
-  const answer = w => w.added ? h('p', { class: 'soft' }, 'Added by you.') : D[w.id]?.verdict === 'not_real' ? h('div', { class: 'opts' }, h('p', { class: 'soft' }, 'Left out.'), h('button', { class: 'btn', 'data-k': `back:${w.id}`, onclick: () => putBack(w.id) }, 'Put it back'))
-    : [betterRow(w), noteBox(w.id, `Anything else about “${w.title}”?`, `“${w.title}”`, 'Save'), reworded(w) ? h('p', { class: 'soft' }, 'You changed the steps, so your agent records them again.') : h('div', { class: 'opts' }, reviewed(w) ? h('p', { class: 'yes-said' }, icon('right'), 'You said yes to this one') : h('button', { class: 'btn go', 'data-k': `yes:${w.id}`, onclick: () => confirm(w.id) }, 'Yes, this is right'), h('button', { class: 'btn', 'data-k': `out:${w.id}`, onclick: () => leaveOut(w.id) }, 'People don’t do this'))];
+  const item = p => h('li', { class: p.f.severity }, h('b', {}, p.f.problem), h('p', {}, dot(p.f.why)), h('p', { class: 'soft' }, [level(p.f), SIZE[p.f.only], stepName(p.w, p.s)].filter(Boolean).join(' · ')), shut(p.w) ? null : fixOrSkip(p));
+  const answer = w => w.added ? h('p', { class: 'soft' }, 'Added by you.') : stageOf(w) === 'out' ? h('div', { class: 'opts' }, h('p', { class: 'soft' }, 'Left out.'), h('button', { class: 'btn', 'data-k': `back:${w.id}`, onclick: () => putBack(w.id) }, 'Put it back'))
+    : [betterRow(w), noteBox(w.id, `Anything else about “${w.title}”?`, `“${w.title}”`, 'Save'), reworded(w) ? h('p', { class: 'soft' }, 'You changed the steps, so your agent records them again.') : h('div', { class: 'opts' }, reviewed(w) ? h('p', { class: 'yes-said' }, icon('right'), stageOf(w) === 'done' ? 'Done' : 'Saved') : h('button', { class: 'btn go', 'data-k': `yes:${w.id}`, onclick: () => confirm(w.id) }, COPY ? 'Yes, this is right' : 'Save, send later'), h('button', { class: 'btn', 'data-k': `out:${w.id}`, onclick: () => leaveOut(w.id) }, 'People don’t do this'))];
   const was = dialog.open && document.activeElement?.dataset?.k;
   show('Every workflow', 'sheet all', WF.map(w => h('section', { 'data-wf': w.id }, h('h3', {}, w.title), h('p', { class: 'soft' }, `${dot(w.persona)} ${dot(w.goal)}`), before(w),
     h('h4', {}, 'What people do today'), h('ol', {}, w.all.map(li)), problemsOf(w).length ? [h('h4', {}, plural(problemsOf(w).length, 'problem')), h('ul', { class: 'found-list' }, problemsOf(w).map(item))] : null,
     w.proposal ? [h('h4', {}, 'A better way your agent suggests'), h('ol', {}, w.proposal.steps.map(li)), h('p', {}, w.proposal.rationale), w.proposal.tradeoffs.length ? h('p', { class: 'soft' }, `Trade-offs: ${dot(w.proposal.tradeoffs.join('. '))}`) : null] : null,
-    built(w), shut() ? null : h('div', { class: 'answers' }, answer(w)))),
+    built(w), shut() ? null : h('div', { class: 'answers' }, sentOf(w) ? h('p', { class: 'soft' }, `Sent to your agent. ${dot(stageOf(w) === 'working' ? doingNow(w) : 'In line')}`) : answer(w)))),
     !pages.length ? null : h('section', {}, h('h3', {}, 'All screens'), h('ul', { style: 'padding-left:20px' }, pages.map(n => h('li', {}, pageTitle(n)))), gapsIn().length ? [h('h4', {}, 'Not reached'), h('ul', { style: 'padding-left:20px' }, gapsIn().map(u => h('li', {}, `${dot(u.name)} ${dot(u.reason)}`)))] : null, cover.undocumented.length ? [h('h4', {}, 'In the app but not found in the code'), h('ul', { style: 'padding-left:20px' }, cover.undocumented.map(u => h('li', {}, u)))] : null),
     shut() ? null : h('div', { class: 'opts', style: 'padding-top:20px' }, h('button', { class: 'btn go', 'data-k': 'send', onclick: () => { dialog.close(); openSend(); } }, 'See what you are sending')));
   if (was) dialog.querySelector(`[data-k="${CSS.escape(was)}"]`)?.focus({ preventScroll: true });
@@ -290,7 +305,7 @@ function openWhy(w) {
     w.dissent.length ? [h('h4', {}, 'Where the researchers disagreed'), list(w.dissent)] : null, slow > 1000 ? h('p', {}, `The slowest step took ${(slow / 1000).toFixed(1)} seconds.`) : null, built(w));
 }
 function openKeys() {
-  const rows = [['↵', 'Do the next thing: yes, next, or send'], ['F', 'Fix or skip the open problem'], ['C', 'Write a note'], ['X', 'Leave this workflow out'], ['E', 'Change the steps'], ['U K T', 'Better way: use it, keep today’s, try another'], ['Z', 'Undo'], ['← →', 'Step along the route'], ['↑ ↓', 'Main path, side paths, better way'], ['Space', 'Play or pause'], ...(shut() ? [] : [['A', 'Add a workflow']]), ['I', 'Why this workflow is here'], ['N P', 'Next or previous workflow'], ['Esc', 'Back out one level'], ['H', 'All workflows'], ['M', 'All screens'], ...(hasPhone ? [['D', 'Desktop or phone']] : []), ...(PHONES.length > 1 ? [['S', 'Next phone size']] : []), ['L', 'Read as a list'], ['+ −', 'Zoom']];
+  const rows = [['↵', 'Press the main button'], ...(COPY ? [] : [['Y', 'Yes, save this workflow and send it later']]), ['F', 'Fix or skip the open problem'], ['C', 'Write a note'], ['X', 'Leave this workflow out'], ['E', 'Change the steps'], ['U K T', 'Better way: use it, keep today’s, try another'], ['Z', 'Undo'], ['← →', 'Step along the route'], ['↑ ↓', 'Main path, side paths, better way'], ['Space', 'Play or pause'], ...(shut() ? [] : [['A', 'Add a workflow']]), ['I', 'Why this workflow is here'], ['N P', 'Next or previous workflow'], ['Esc', 'Back out one level'], ['H', 'All workflows'], ['M', 'All screens'], ...(hasPhone ? [['D', 'Desktop or phone']] : []), ...(PHONES.length > 1 ? [['S', 'Next phone size']] : []), ['L', 'Read as a list'], ['+ −', 'Zoom']];
   show('Keyboard shortcuts', '', h('div', { class: 'keys' }, rows.map(([k, t]) => [h('div', {}, k.split(' ').map(key)), h('span', {}, t)])), h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: keysOn, onchange: e => { keysOn = e.target.checked; } }), 'Single-key shortcuts on'));
 }
 /** Switches the open problem between "Fix it" and "Skip". */
@@ -300,7 +315,6 @@ addEventListener('keydown', e => {
   if (e.key === 'Tab') { tabbed = true; return; }
   if (dialog.open || document.querySelector('.menu:popover-open') || e.metaKey && e.key !== 'z' || e.ctrlKey && e.key !== 'z' || e.altKey || e.target.matches?.('input,textarea,select')) return;
   const k = e.key.length === 1 ? e.key.toLowerCase() : e.key, onControl = e.target.closest?.('button,a,input');
-  if (at.done) { if (k === 'Escape' || k === 'h') goHome(); return; }
   if (k === 'Escape') { e.preventDefault(); return void (skipWalk() || up()); }
   const arrows = { ArrowRight: () => at.mode === 'home' ? WF.length && visit((todo(null) ?? WF[0]).id) : stepBy(1), ArrowLeft: () => stepBy(-1), ArrowDown: () => laneBy(1), ArrowUp: () => laneBy(-1) };
   if (arrows[k] && !page) { e.preventDefault(); return arrows[k](); }
@@ -308,7 +322,7 @@ addEventListener('keydown', e => {
   if (k === 'Enter') { e.preventDefault(); if (e.repeat) return; if (skipWalk()) return; return ($('#dock .btn.go') ?? $('#dock .btn.big'))?.click(); }
   if (k === ' ') { e.preventDefault(); space(); return; }
   if (!keysOn && !(e.metaKey || e.ctrlKey)) return;
-  const map = { x: () => leaveOut(), u: () => choose('accept'), t: () => choose('retry'), k: () => choose('keep_current'), z: undo, f: flipOpen, c: writeNote, h: goHome, 0: goHome, m: goMapOr, a: openAdd, e: () => at.wf && openEdit(byId.get(at.wf)), l: openList, d: () => setDevice(device === 'phone' ? 'desktop' : 'phone'), s: nextPhone, '?': openKeys, i: () => at.wf && openWhy(byId.get(at.wf)), n: () => hop(1), p: () => hop(at.wf ? -1 : 0), '+': () => { nudge(1.4); }, '=': () => { nudge(1.4); }, '-': () => { nudge(1 / 1.4); } };
+  const map = { y: () => !COPY && stageOf(byId.get(at.wf) ?? {}) === 'check' && confirm(), x: () => leaveOut(), u: () => choose('accept'), t: () => choose('retry'), k: () => choose('keep_current'), z: undo, f: flipOpen, c: writeNote, h: goHome, 0: goHome, m: goMapOr, a: openAdd, e: () => at.wf && openEdit(byId.get(at.wf)), l: openList, d: () => setDevice(device === 'phone' ? 'desktop' : 'phone'), s: nextPhone, '?': openKeys, i: () => at.wf && openWhy(byId.get(at.wf)), n: () => hop(1), p: () => hop(at.wf ? -1 : 0), '+': () => { nudge(1.4); }, '=': () => { nudge(1.4); }, '-': () => { nudge(1 / 1.4); } };
   if (map[k]) { e.preventDefault(); map[k](); }
 });
 $('#skip').addEventListener('click', e => { e.preventDefault(); openList(); });
