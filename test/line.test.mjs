@@ -66,7 +66,7 @@ test('something left unfixed needs a reason, and the workflow comes back to be d
   sendOne(dir, 'a', { ...right, verdict: 'bad_ux', proposal: 'keep_current', testCurrent: true }, { ...fix(extra), skipped: [{ stepId: 'one', problem: 'Gray text' }] }); nextStep(dir);
   pass(dir, assignSent(dir, 'a'));
   const done = finishItem(dir, 'a', 'It comes from another service.');
-  assert.deepEqual([done.left, done.back, done.note], [['Extra screen'], true, 'It comes from another service.']);
+  assert.deepEqual([done.left, done.back, done.note], [['Extra screen'], true, 'It comes from another service.']); assert.deepEqual(loadLine(dir).repaired, []);
   assert.deepEqual(sendOne(dir, 'a', right).sent, ['a'], 'and it can be sent again');
 });
 
@@ -85,6 +85,15 @@ test('a second round of the same workflow keeps the first one aside, so only the
   closeLine(dir); assert.equal(nextStep(dir).status, 'finished'); assert.equal(nextStep(dir).status, 'finished', 'said again until it was heard');
   toldFinished(dir); assert.equal(nextStep(dir), null);
   report(dir); assert.ok(existsSync(join(dir, '.uxmate', 'report.html')));
+});
+
+test('the report lists everything that was fixed, also in an earlier round', () => {
+  const dir = projectWith([flow('a', { steps: [step('one', [], { friction: [extra, { ...extra, problem: 'Gray text' }] })] })]);
+  const round = (...problems) => { sendOne(dir, 'a', right, { fixes: problems.map(problem => ({ workflowId: 'a', stepId: 'one', problem })) }); nextStep(dir); change(dir, 'a', w => { w.steps[0].friction = w.steps[0].friction.filter(f => !problems.includes(f.problem)); }); pass(dir, assignSent(dir, 'a')); finishItem(dir, 'a'); };
+  round('Extra screen'); round('Gray text');
+  report(dir); const md = readFileSync(join(dir, '.uxmate', 'report.md'), 'utf8');
+  assert.match(md, /2 problems fixed in this review, 0 confirmed bugs/); assert.match(md, /## Fixed in this review\n\n- Extra screen \(Flow a\)\n- Gray text \(Flow a\)/);
+  change(dir, 'a', w => { w.steps[0].friction = [extra]; }); assert.deepEqual(report(dir).repaired.map(r => r.problem), ['Gray text'], 'one that came back is not called fixed');
 });
 
 test('steps the person never saw are not tested, and go back to them', () => {
@@ -412,4 +421,40 @@ test('without a second agent, a bug goes back to the person as seen by one teste
   const dir = projectWith([flow('a')]); sentAgain(dir); pass(dir, assignSent(dir, 'a')); bug(dir);
   const { fixed, left, back } = finishItem(dir, 'a', 'No other agent could repeat it.'); assert.deepEqual([fixed, left, back], [[], ['Lost value'], true]);
   sendOne(dir, 'a', right, { fixes: [lost] }); nextStep(dir); assert.match(readFileSync(join(dir, '.uxmate', 'fixes.md'), 'utf8'), /"seenBy": "one tester only/);
+});
+
+test('a bug that came back under another check and was fixed again counts once', () => {
+  const dir = projectWith([flow('a')]), other = { ...lost, stepId: 'found-a--happy--bug' }; sentAgain(dir); pass(dir, assignSent(dir, 'a')); finishItem(dir, 'a');
+  sendOne(dir, 'a'); nextStep(dir); pass(dir, assignSent(dir, 'a')); writeState(dir, 'findings/a--happy--bug', { id: 'a--happy--bug', assignmentId: 'a--happy', kind: 'bug', title: 'Lost value', severity: 'low', steps: ['Look'], expected: 'x', actual: 'y', evidence: ['seen'], foundBy: 't1', ...again }); finishItem(dir, 'a');
+  assert.deepEqual(report(dir).repaired, [], 'it is there again'); sendOne(dir, 'a', right, { fixes: [other] }); nextStep(dir); pass(dir, assignSent(dir, 'a')); finishItem(dir, 'a');
+  assert.deepEqual(report(dir).repaired.map(r => r.problem), ['Lost value']);
+});
+
+test('the report names the problems nobody fixed, apart from the ones the person chose to leave', () => {
+  const problems = [extra, { ...extra, problem: 'Gray text' }], dir = projectWith([flow('a', { steps: [step('one', [], { friction: problems })] }), flow('b', { steps: [step('one', [], { friction: [{ ...extra, problem: 'Tiny button' }] })] })]);
+  sendOne(dir, 'a', right, { fixes: [{ workflowId: 'a', stepId: 'one', problem: 'Extra screen' }], skipped: [{ stepId: 'one', problem: 'Gray text' }] }); nextStep(dir); pass(dir, assignSent(dir, 'a')); finishItem(dir, 'a', 'It comes from another service.');
+  const { open, leftAlone } = report(dir); assert.deepEqual([open.map(p => p.problem), leftAlone.map(p => p.problem)], [['Extra screen', 'Tiny button'], ['Gray text']]);
+  assert.match(readFileSync(join(dir, '.uxmate', 'report.md'), 'utf8'), /2 problems not fixed yet[^]*## Problems not fixed yet\n\n- Extra screen \(Flow a\)\n- Tiny button \(Flow b\)[^]*## Problems you chose to leave\n\n- Gray text \(Flow a\)/);
+});
+
+test('the report keeps a bug open until its fix is tested, also one that was fixed before', () => {
+  const dir = projectWith([flow('a')]), found = () => { const { bugs, repaired } = report(dir); return [bugs.map(f => f.title), repaired.map(r => r.problem)]; };
+  sentAgain(dir); const jobs = assignSent(dir, 'a'); assert.deepEqual(found(), [['Lost value'], []], 'being tested'); pass(dir, jobs); finishItem(dir, 'a'); assert.deepEqual(found(), [[], ['Lost value']]);
+  sendOne(dir, 'a'); nextStep(dir); pass(dir, assignSent(dir, 'a')); bug(dir, again); finishItem(dir, 'a');
+  sendOne(dir, 'a', right, { fixes: [lost] }); nextStep(dir); pass(dir, assignSent(dir, 'a'), 'blocked'); finishItem(dir, 'a');
+  assert.deepEqual(found(), [['Lost value'], []]); assert.match(readFileSync(join(dir, '.uxmate', 'report.md'), 'utf8'), /### Lost value[^#]*Not tested again yet/);
+});
+
+test('sending another workflow does not make a skipped problem count as open', () => {
+  const dir = projectWith([troubled('a'), flow('b')]); sendOne(dir, 'a', right, { ...fix(extra), skipped: [{ stepId: 'one', problem: wordy.problem }] });
+  nextStep(dir); pass(dir, assignSent(dir, 'a')); finishItem(dir, 'a', 'It comes from another service.'); sendOne(dir, 'b');
+  const { open, leftAlone } = report(dir); assert.deepEqual([open.map(p => p.problem), leftAlone.map(p => p.problem)], [['Extra screen'], ['Gray text']]);
+});
+
+test('the report names a bug from testing that the person chose to leave', () => {
+  const dir = projectWith([flow('a')]); sendOne(dir, 'a'); nextStep(dir); pass(dir, assignSent(dir, 'a')); bug(dir, again); finishItem(dir, 'a');
+  assert.deepEqual(report(dir).leftAlone, []); yesDone(dir, [lost]);
+  const { bugs, leftAlone, open } = report(dir); assert.deepEqual([bugs.map(b => b.title), leftAlone.map(p => p.problem), open], [['Lost value'], ['Lost value'], []]);
+  sendOne(dir, 'a', right, { skipped: [lost] }); nextStep(dir); pass(dir, assignSent(dir, 'a'), 'blocked'); finishItem(dir, 'a');
+  assert.deepEqual(report(dir).leftAlone.map(p => p.problem), ['Lost value'], 'also after a round that could not test it');
 });

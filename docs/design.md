@@ -75,7 +75,7 @@ is known. `uxmate auto` does not ask: it uses safe defaults and lists them in th
    records hesitation, wrong turns, and dead ends. The **QA squad** covers happy
    path, edge cases, accessibility, and device differences (screen sizes, and on iOS
    large text, dark mode, and rotation). A different agent reproduces each
-   QA bug. `uxmate report` ranks bugs and UX findings separately, and the agent saves
+   QA bug. `uxmate report` ranks bugs and ideas separately, and the agent saves
    reusable tests: Playwright for web, replayable `uxmate walk` steps for iOS.
 
    When a review comes back in chat instead, a workflow with an accepted improvement is held
@@ -120,8 +120,8 @@ and Apple's license are always left to the person, with the exact step to take.
   every problem, the better way if there is one, and a place for notes. Nothing to decide is
   anywhere else.
 - **Results on the workflow** - when the agent hands a workflow back, its list says what was fixed and what was
-  not. Bugs a second tester repeated join its problems and start as Fix it. UX findings are ideas, start as Skip
-  and have a list of their own. **See the ideas** shows those of every workflow on one page. A problem the agent
+  not. Bugs a second tester repeated join its problems and start as Fix it. What could be better without being broken is an idea.
+  Ideas start as Skip and have a list of their own. **See the ideas** shows those of every workflow on one page. A problem the agent
   could not fix starts as Skip, so nobody sends the same request again by accident.
 - **One question at a time** - the bar at the bottom asks it and has one main button. It also
   says whose turn it is, so nobody waits for something that is waiting for them.
@@ -134,7 +134,7 @@ and Apple's license are always left to the person, with the exact step to take.
 - **Desktop and Phone** - a switch for the whole board. The same workflows, recorded again in a
   phone-size window. Problems that only one size has appear only there, and opening one switches the size. Native iOS apps get workflows of their own, not this switch.
 - **In the report** - `report.html` always opens on a copy of the board that needs no server, so a person who
-  was not there for the run still sees every journey. Findings are a second view beside it. Answers leave it by "Copy for your agent".
+  was not there for the run still sees every workflow. Findings are a second view beside it. Answers leave it by "Copy for your agent".
 - **Why** - who it is for, the evidence, and where the researchers disagreed.
 - **All screens** - a map of every screen, left to right. Each column is one more link away from the
   first screen, and an arrow shows the first link that led to a screen, so shared menus do not fill

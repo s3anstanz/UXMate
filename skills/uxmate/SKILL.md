@@ -116,12 +116,12 @@ Work on one workflow at a time, in the order they arrive. Repeat these steps unt
    - If a fix changes what people do, such as a field they now have to fill in, change the steps in `workflows.json` to match and walk it again. Then skip the test and hand it back: the person checks the new steps first.
    - If they changed the steps, or added the workflow, there is nothing to test yet: record it and hand it back.
 4. **Test it** with `uxmate assign <id>`. Read `references/testers.md`. Give each assignment to a tester, then give every bug to a different tester to reproduce. If no other agent can, leave `reproduction` out and say so in the note when you hand it back. Repeat the steps of each finding you fixed. If it still happens, record it again under the same title.
-5. **Hand it back** with `uxmate done <id>`. If something you were asked to fix is still there, add `--note` with the reason in one or two plain sentences: the person reads it on the board. The workflow goes back to them with the result: confirmed bugs join its problems, and UX findings show as ideas. They choose which to fix and send it again, or say it is done.
+5. **Hand it back** with `uxmate done <id>`. If something you were asked to fix is still there, add `--note` with the reason in one or two plain sentences: the person reads it on the board. The workflow goes back to them with the result: confirmed bugs join its problems, and `ux` findings show as ideas. They choose which to fix and send it again, or say it is done.
 6. **Take the next one** with `uxmate review`. It returns at once when something is waiting, and otherwise waits for them.
 
 When it is finished:
 
-1. If something was tested, run `uxmate report`. `report.html` holds the workflow board and the findings in one file. Tell the person what was fixed, then the confirmed bugs, then UX findings, then what was not tested. `notSent` lists the workflows they never sent. Nothing about these is approved, so leave them alone and name them.
+1. If something was tested, run `uxmate report`. `report.html` holds the workflow board and the findings in one file. Tell the person what was fixed, then the confirmed bugs, then the ideas, then what was not tested. `notSent` lists the workflows they never sent. Nothing about these is approved, so leave them alone and name them.
 2. Save useful flows as tests in the project's own test style, if they want them.
 3. Run `uxmate finish`. It moves the report to the folder it names, so give the person that path. The next run will show what changed, what was fixed, and whether accepted improvements were built.
 
