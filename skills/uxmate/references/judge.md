@@ -3,7 +3,7 @@
 Read all three proposals only after they are finished.
 
 1. **Combine.** Keep everything at first. Merge two workflows only when the goal is the same, even if the steps differ.
-2. **Check.** Open the cited evidence. Remove claims that do not hold up.
+2. **Check.** Open the cited evidence. Remove claims that do not hold up. Set `verified` to false on friction nobody saw in the running app during this run.
 3. **Score importance** from 0 to 10 using the signals in `references/researchers.md`. Score each workflow alone, against those signals, not against its neighbours.
 4. **Set `confidence` by evidence.** `high` needs two different kinds of signal. `medium` has one strong signal. `low` has only weak ones. Agreement between researchers is not proof, so never turn it into a percentage.
 5. **Record `foundBy`** honestly. Researchers that were not separate agents (`ranBy.separate` is false) share one point of view, so their agreement is one finding, not several. The board and `uxmate review` say so.
