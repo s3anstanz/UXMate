@@ -966,9 +966,18 @@ test('"Yes, done" in a tab that shows an earlier round shows the new one instead
 test('"Take it back" says so when the agent has just started', async t => {
   const { page, dir } = await board(t, [flow('a'), flow('b')]), dock = page.locator('#dock');
   await visit(page, /Flow a/); await sendNow(page); await dock.getByRole('heading', { name: /^Sent/ }).waitFor();
+  // Let the draft save from sending Flow b finish after the refusal.
+  const release = Promise.withResolvers();
+  t.after(() => release.resolve());
+  await page.route('**/save*', async route => { await release.promise; await route.continue(); });
+  const saved = page.waitForResponse(r => new URL(r.url()).pathname === '/save');
   await visit(page, /Flow b/); await sendNow(page); await dock.getByRole('heading', { name: 'Sent. It is in line' }).waitFor();
   await page.route('**/back*', async route => { const line = readState(dir, 'line'); line.items.find(i => i.id === 'b').state = 'working'; writeState(dir, 'line', line); await route.continue(); });
   await pressButton(dock, 'Take it back'); await dock.getByText('Your agent has already started on this one.').waitFor();
+  release.resolve();
+  assert.ok((await saved).ok());
+  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+  assert.equal(await dock.getByRole('alert').textContent({ timeout: 1500 }), 'Your agent has already started on this one.');
 });
 
 test('a note the agent already got does not stop a workflow from being done, and a new one does', async t => {

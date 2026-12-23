@@ -163,7 +163,7 @@ let lastScene = '';
 const lower = t => /^\p{Lu}[\p{Ll}\s]/u.test(t) ? t[0].toLowerCase() + t.slice(1) : t;
 /** One question or one fact, and what to do about it. `mine` says whose turn it is. */
 const turn = (mine, title, sub, ...acts) => [h('span', { class: `turn${mine ? '' : ' agent'}` }, mine ? 'Your turn' : 'Agent working'),
-  h('div', { class: 'q' }, h('h2', {}, title), at.problem ? h('p', { class: 'problem-said', role: 'alert' }, at.problem) : sub ? h('p', {}, sub) : null), h('div', { class: 'acts' }, acts)];
+  h('div', { class: 'q' }, h('h2', {}, title), at.problem || at.draftProblem ? h('p', { class: 'problem-said', role: 'alert' }, at.problem || at.draftProblem) : sub ? h('p', {}, sub) : null), h('div', { class: 'acts' }, acts)];
 const go = (text, act, more) => h('button', { class: 'btn go', 'data-k': 'go', onclick: act }, text, more);
 const plain = (text, act) => h('button', { class: 'btn quiet', 'data-k': text, onclick: act }, text);
 /** What the agent does with a workflow once it is checked, in words. */

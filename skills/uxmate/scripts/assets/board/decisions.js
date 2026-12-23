@@ -116,8 +116,8 @@ async function keepDraft() {
   let said = '';
   try { const r = await fetch(link('save'), { method: 'POST', body: JSON.stringify({ run: B.run, state: X }) }); if (!r.ok) said = await r.text(); }
   catch { said = GONE; }
-  if (sending || shut() || said === at.problem) return;
-  at.problem = said; renderDock();
+  if (sending || shut() || said === at.draftProblem) return;
+  at.draftProblem = said; renderDock();
 }
 const GONE = 'Your agent is not listening right now. Your answers are kept on this page, so send them when it is back.';
 
@@ -336,7 +336,7 @@ const parcel = w => ({
 /** Sends these workflows, and the ones left out, which need nothing more. Resolves to whether they were taken. */
 async function deliver(list, path = 'send') {
   if (COPY || sending || shut()) return false;
-  sending = true; clearTimeout(saveT); at.problem = ''; renderDock();
+  sending = true; clearTimeout(saveT); at.problem = at.draftProblem = ''; renderDock();
   const all = [...list, ...inStage('out').filter(w => !list.includes(w) && X.decisions[w.id])], old = all.filter(w => !w.added), added = all.filter(w => w.added);
   all.forEach(w => spotsIn(w.id).forEach(keepNote));
   try {
