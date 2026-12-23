@@ -1,7 +1,8 @@
 import { lstatSync, readFileSync, writeFileSync } from 'node:fs';
 import { basename, join, resolve } from 'node:path';
 import { PHONES } from './drivers/web.mjs';
-import { stateDir } from './state.mjs';
+import { rebuildSteps } from './assign.mjs';
+import { hasState, readState, stateDir } from './state.mjs';
 
 const asset = (name) => readFileSync(new URL('../assets/results/' + name, import.meta.url), 'utf8');
 
@@ -52,6 +53,7 @@ export function writeResults(
         saved,
         label,
         workflow: nameOf(f),
+        rebuild: rebuildSteps(dir, f.workflowId ?? assignments.find((a) => a.id === f.assignmentId)?.workflowId),
         device,
         title: f.title,
         severity: f.severity,
@@ -79,6 +81,7 @@ export function writeResults(
   // elements by index and never interprets report strings as image sources.
   const paths = Object.keys(images).filter(path => images[path]);
   const gallery = paths.map(path => `<img alt="" src="${images[path]}">`).join('');
+  const config = hasState(dir, 'config') ? readState(dir, 'config') : {};
   const data = {
     scope,
     project: basename(resolve(dir)),
@@ -91,6 +94,7 @@ export function writeResults(
     imagePaths: paths,
     variants,
     phones: PHONES,
+    simulator: config.platform === 'ios' ? config.ios.device : undefined,
   };
   // No raw app text belongs in executable markup, even in a local report.
   const json = JSON.stringify(data).replaceAll('<', '\\u003c');

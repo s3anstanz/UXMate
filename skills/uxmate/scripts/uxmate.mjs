@@ -9,7 +9,7 @@ import { launchBrowser, phonesFor } from './lib/drivers/web.mjs';
 import { evidenceProblems } from './lib/evidence.mjs';
 import { completeFinish, finish } from './lib/finish.mjs';
 import { askOnPage, awaitSignIn, beginAudit, noBrowser, openBrowser, serveLive, serving, showSignIn, startLive, takeOver, wasSeen } from './lib/live.mjs';
-import { carriedDecisions, describeMemory, ignoreIssue } from './lib/memory.mjs';
+import { carriedDecisions, describeMemory, ignoreIssue, loadMemory } from './lib/memory.mjs';
 import { report } from './lib/report.mjs';
 import { agreements, startReview, submit, walkedUrls } from './lib/review.mjs';
 import { isSignInAddress } from './lib/safety.mjs';
@@ -280,14 +280,14 @@ const commands = {
   report() {
     const r = report(dir);
     if (r.partial) say(`Partial coverage: ${r.partial} only.`);
-    say(`${r.bugs.length} new bugs, ${r.known.length} still there, ${r.fixed.length} fixed, ${r.ux.length} new UX findings, ${r.unconfirmed.length} unconfirmed, ${r.untested.length} not tested\nSaved to .uxmate/report.html. It holds the whole workflow board and the findings, so send that file, not only a summary of it.`);
+    say(`${r.bugs.length} new bugs, ${r.known.length} still there, ${r.fixed.length} fixed, ${r.ux.length} new UX findings, ${r.unconfirmed.length} unconfirmed, ${r.untested.length} not tested\nSaved to .uxmate/report.html. It holds the whole workflow board and the findings, so send that file, not only a summary of it. "uxmate finish" moves it to .uxmate/runs/${loadMemory(dir).run}/.`);
     for (const i of r.improvements) say(`  improvement "${i.title}": ${i.status.replace('_', ' ')}`);
   },
   async finish() {
     const { run, untested } = finish(dir);
     await forgetSession(dir);
     if (readState(dir, 'memory').issues.length) say('Run "uxmate memory" for issue IDs and "uxmate handoff <issue>" for a fix request.');
-    say(`Run ${run} is saved. See .uxmate/runs/${run}/report.md.${untested ? ` ${untested} checks were not completed.` : ''}`);
+    say(`Run ${run} is saved. See .uxmate/runs/${run}/report.html, with the same findings as text in report.md.${untested ? ` ${untested} checks were not completed.` : ''}`);
   },
   async 'setup-ios'() {
     const r = opt.fix ? await fixNext(runProgram, process.platform, { yes: opt.yes, onStep: say }) : await checkIos();

@@ -21,6 +21,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 - `uxmate init --ios` works on Macs that cannot simulate an iPhone 16.
 - A fix request for an iPhone app now gives commands that work there.
+- The report names the iPhone an audit used, instead of guessing it from the size of a picture.
+- Requests copied from the report of an iPhone audit say how to rebuild and check the app.
+- `uxmate finish` says where the finished report is.
+- Stopping an iPhone run with Ctrl+C no longer leaves its simulator and Appium running.
 - An iPhone audit waits for the app to get past its launch screen and loading spinners before it takes a picture.
 - An iPhone screen without a heading is named after its largest text, not "Untitled screen".
 - Exploring an iPhone app scrolls a list that has a sideways row of filters or cards above or inside it.

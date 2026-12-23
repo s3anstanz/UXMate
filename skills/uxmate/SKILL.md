@@ -113,7 +113,7 @@ Repeat until they approve. Do not argue with a verdict. If evidence contradicts 
 2. Read `references/testers.md`. Give each assignment to a tester, then give every bug to a different tester to reproduce.
 3. Run `uxmate report`. `report.html` holds the workflow board and the findings in one file. Tell the person the confirmed bugs first, then UX findings, then what was not tested.
 4. Save useful flows as tests in the project's own test style, if they want them.
-5. Run `uxmate finish`. The next run will show what changed, what was fixed, and whether accepted improvements were built.
+5. Run `uxmate finish`. It moves the report to the folder it names, so give the person that path. The next run will show what changed, what was fixed, and whether accepted improvements were built.
 
 ## After an audit
 

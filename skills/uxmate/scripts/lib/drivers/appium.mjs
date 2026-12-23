@@ -55,23 +55,38 @@ export function sessionApi(request, id) {
   };
 }
 
+let stopping = false;
+
 // Each path owns a simulator: a new one, or a copy of the one the person signed in on.
 export async function startSession(build, ios, recheck, signedIn) {
   const tools = toolsFolder(), executable = appium();
+  if (stopping) throw Error('The run was stopped');
   if (!hasTools()) throw Error('Appium is not installed. Run "uxmate setup-ios" to see how to add it');
   const address = 'http://127.0.0.1:' + (await port());
   const request = transport(address);
-  let server, id, udid;
+  let server, id, udid, preparing;
+  // Someone who cancels a run must not be left with a simulator and Appium that nothing uses any more.
+  const stop = async (signal) => {
+    stopping = true; // so the run does not go on with a new simulator meanwhile
+    udid ??= await preparing?.catch(() => undefined);
+    await close().catch(() => {});
+    process.exit(signal === 'SIGINT' ? 130 : 143);
+  };
+  const signals = ['SIGINT', 'SIGTERM'];
   async function close() {
     if (id) await request('/session/' + id, undefined, 'DELETE', 30000).catch(() => {});
     server?.kill();
-    if (udid) {
-      await removePhone(udid);
+    try {
+      if (udid) await removePhone(udid);
       udid = undefined;
+    } finally {
+      for (const signal of signals) process.off(signal, stop);
     }
   }
   try {
-    udid = await preparePhone(build, ios, signedIn);
+    for (const signal of signals) process.once(signal, stop);
+    preparing = preparePhone(build, ios, signedIn);
+    udid = await preparing;
     server = spawn(
       executable,
       ['--address', '127.0.0.1', '--port', new URL(address).port, '--log-level', 'error'],
