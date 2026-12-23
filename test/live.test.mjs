@@ -128,6 +128,24 @@ test('screens and workflows arrive in the open page, and nothing can be judged y
   assert.equal(loads(), 1); assert.deepEqual(errors, []);
 });
 
+test('a crawl that is running shows as exploring, even when workflows are already recorded', async () => {
+  const dir = await project();
+  writeState(dir, 'workflows', { workflows: [recorded('a')] });
+  assert.match(progress(dir).doing, /Getting them ready/);
+  const crawling = reporter(dir, 'crawl');
+  crawling.save({ pages: pages(2).pages });
+  assert.equal(progress(dir).doing, 'Exploring the app: 2 screens so far');
+  crawling.end();
+  assert.match(progress(dir).doing, /Getting them ready/);
+});
+
+test('an open page hears about what a look reached', async t => {
+  const dir = await project(); await live(t, dir);
+  const version = async () => (await serving(dir)).live.version, before = await version();
+  writeState(dir, 'looks', { workflows: [recorded('peek')] });
+  assert.notEqual(await version(), before);
+});
+
 test('every screen of a crawl and every step of a walk is reported before the command ends', async t => {
   const app = await startSampleApp(0); t.after(() => app.close());
   const dir = tempProject(app.url, { phones: ['iphone-se'], maxPages: 4 }), seen = [];
@@ -274,7 +292,7 @@ test('the same tab becomes the review, answers it, and goes back to following th
   await page.getByRole('button', { name: /Review first/ }).click();
   assert.match(out.join(''), new RegExp(`127.0.0.1:${server.port}/`));
   await page.getByLabel('Add a comment').fill('Too many screens');
-  await page.getByRole('button', { name: 'Review scope' }).click();
+  await page.getByRole('button', { name: 'Finish review' }).click();
   await page.getByRole('button', { name: 'Send feedback to agent' }).click();
   await exit;
   assert.match(out.join(''), /Too many screens/);
@@ -291,7 +309,7 @@ test('undo in a second review never brings back an answer from the first', async
   await page.getByRole('button', { name: /Review first/ }).click();
   await page.getByRole('button', { name: 'Flag friction', exact: true }).click();
   await page.getByLabel(/What bothers you/).fill('Too long');
-  await page.getByRole('button', { name: 'Review scope' }).click();
+  await page.getByRole('button', { name: 'Finish review' }).click();
   await page.getByRole('button', { name: 'Send feedback to agent' }).click();
   await first;
   writeState(dir, 'workflows', { workflows: [recorded('b')] });

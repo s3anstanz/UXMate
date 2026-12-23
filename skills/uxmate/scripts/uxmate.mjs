@@ -6,9 +6,11 @@ import { auto } from './lib/auto.mjs';
 import { coverage } from './lib/coverage.mjs';
 import { crawl } from './lib/crawl.mjs';
 import { launchBrowser, phonesFor } from './lib/drivers/web.mjs';
+import { evidenceProblems } from './lib/evidence.mjs';
 import { completeFinish, finish } from './lib/finish.mjs';
 import { askOnPage, awaitSignIn, beginAudit, noBrowser, openBrowser, serveLive, serving, showSignIn, startLive, takeOver, wasSeen } from './lib/live.mjs';
-import { carriedDecisions, describeMemory, ignoreIssue } from './lib/memory.mjs';
+import { carriedDecisions, describeMemory, ignoreIssue, loadMemory } from './lib/memory.mjs';
+import { nameProblems } from './lib/names.mjs';
 import { report } from './lib/report.mjs';
 import { agreements, startReview, submit, walkedUrls } from './lib/review.mjs';
 import { isSignInAddress } from './lib/safety.mjs';
@@ -40,6 +42,7 @@ const HELP = `UXMate ${VERSION}
   uxmate validate <name>                 Check a state file, such as workflows
   uxmate walk <workflow> | --all         Perform workflows and capture each step, on desktop and phones
        [--only desktop|phone]
+  uxmate look <id> | --all               Look around with short walks in looks.json, which stay off the board
   uxmate review [--no-open]              Open the workflow board and wait for a person
   uxmate decide <workflow> <verdict>     Record a decision given in chat: right, bad_ux, not_real
        [--comment] [--proposal accept|retry|keep_current] [--test-current]
@@ -71,6 +74,8 @@ const dir = resolve(opt.dir ?? '.');
 const need = (value, what) => { if (!value) throw new Error(`Missing ${what}. Run "uxmate help".`); return value; };
 const say = text => console.log(text);
 
+const sayKept = n => { if (n) say(`Kept ${n} workflow${n === 1 ? '' : 's'} from the last run, which was never finished, to compare with.`); };
+
 const commands = {
   help: () => say(HELP),
   version: () => say(VERSION),
@@ -86,7 +91,7 @@ const commands = {
       const ios = { appPath: resolve(dir, need(opt.app,'--app')), bundleId: need(opt.bundle,'--bundle'), device: await choosePhone(opt.device), testBackendConfirmed:false, resetStrategy:'reinstall' };
       const build = inspectBuild(dir, ios);
       const { gitignore } = initProject(dir, { platform:'ios', ios, login:[], allowDestructive:false, setup:undefined });
-      await beginAudit(dir);
+      sayKept(await beginAudit(dir));
       if (gitignore) say('Added ".uxmate/*" and "!.uxmate/memory.json" to .gitignore, so screenshots and results stay out of git and only memory is shared.');
       say(`Audits run on a temporary ${ios.device} simulator.`);
       say(`Simulator build: ${build.app} (${ios.bundleId}, version ${build.version}, SHA-256 ${build.digest}). Verify test data before running uxmate confirm-backend.`);
@@ -96,7 +101,7 @@ const commands = {
     // What was agreed for the last audit does not carry over to this one.
     const { gitignore } = initProject(dir, { platform: 'web', baseUrl: url.href.replace(/\/$/, ''), setup: undefined });
     if (opt['sign-in']) setSignInUrl(dir, opt['sign-in']);
-    await beginAudit(dir);
+    sayKept(await beginAudit(dir));
     say('Ready. Settings are in .uxmate/config.json');
     if (gitignore) say('Added ".uxmate/*" and "!.uxmate/memory.json" to .gitignore, so screenshots and results stay out of git and only memory is shared.');
   },
@@ -186,27 +191,30 @@ const commands = {
     say(`Marked ${itemId} as ${status}`);
   },
   coverage() {
-    const c = coverage(readState(dir, 'inventory'), readState(dir, 'exploration'), hasState(dir, 'workflows') ? walkedUrls(readState(dir, 'workflows').workflows) : []);
+    const c = coverage(readState(dir, 'inventory'), readState(dir, 'exploration'), walkedUrls(dir, hasState(dir, 'workflows') ? readState(dir, 'workflows').workflows : []));
     say(`${c.reached.length} reached, ${c.blocked.length} blocked, ${c.unreached.length} unreached`);
     for (const i of [...c.blocked, ...c.unreached]) say(`  ${i.id} (${i.source}): ${i.reason}`);
     for (const u of c.undocumented) say(`  not in the inventory: ${u}`);
   },
   validate() {
-    readState(dir, need(args[0], 'state file name'));
+    const data = readState(dir, need(args[0], 'state file name'));
     say(`${args[0]}.json is valid`);
+    if (args[0] === 'workflows') for (const p of nameProblems(data.workflows)) say(`  name to fix: ${p}`);
+    if (args[0] === 'workflows') for (const p of evidenceProblems(data.workflows)) say(`  check again: ${p}`);
   },
-  async walk() {
-    const ids = opt.all ? readState(dir, 'workflows').workflows.map(w => w.id) : [need(args[0], 'workflow id or --all')];
+  look: () => commands.walk('looks'),
+  async walk(from = 'workflows') {
+    const ids = opt.all ? readState(dir, from).workflows.map(w => w.id) : [need(args[0], 'workflow id or --all')];
     let failed = 0;
     await awaitSignIn(dir, say);
     const only = opt.only;
     if (only && !['desktop', 'phone'].includes(only)) throw new Error('--only must be desktop or phone');
-    const { workflows } = readState(dir, 'workflows');
+    const { workflows } = readState(dir, from);
     for (const id of ids) {
       const w = workflows.find(x => x.id === id);
       const fills = w?.steps.some(s => s.action?.type === 'fill' && !/^\$[A-Z_]/.test(s.action.value ?? '') && !s.action.value?.includes(UNIQUE));
       if (fills && !w.cleanup?.length) say(`${id} types fixed values with no ${UNIQUE} and has no cleanup. If it creates records, every walk adds more with the same names.`);
-      const walked = await walk(dir, id, { ...(only ? { screens: [only] } : {}), approveActions: opt['approve-actions'] });
+      const walked = await walk(dir, id, { from, ...(only ? { screens: [only] } : {}), approveActions: opt['approve-actions'] });
       const main = phonesFor(readState(dir, 'config'))[0];
       const runs = [[walked.platform === 'ios' ? 'iOS' : 'desktop', walked.steps, walked.outcomes.desktop, walked.desktopNotes],
         [walked.phoneName, walked.phone, walked.outcomes.phone, walked.phoneNotes, main],
@@ -228,7 +236,9 @@ const commands = {
         }
       }
     }
-    if (opt.all) say('Next, show the person the workflow board: "uxmate review" if they are at this computer, or "uxmate report" and send them .uxmate/report.html. A text list is not enough to judge workflows.');
+    if (from === 'workflows') for (const p of evidenceProblems(workflows.filter(w => ids.includes(w.id)))) say(`Check again: ${p}`);
+    if (from === 'workflows') for (const p of nameProblems(workflows)) say(`Name to fix before anyone sees it: ${p}`);
+    if (opt.all && from === 'workflows') say('Next, show the person the workflow board: "uxmate review" if they are at this computer, or "uxmate report" and send them .uxmate/report.html. A text list is not enough to judge workflows.');
     if (failed) process.exitCode = 2;
   },
   async review() {
@@ -277,14 +287,14 @@ const commands = {
   report() {
     const r = report(dir);
     if (r.partial) say(`Partial coverage: ${r.partial} only.`);
-    say(`${r.bugs.length} new bugs, ${r.known.length} still there, ${r.fixed.length} fixed, ${r.ux.length} new UX findings, ${r.unconfirmed.length} unconfirmed, ${r.untested.length} not tested\nSaved to .uxmate/report.html. It holds the whole workflow board and the findings, so send that file, not only a summary of it.`);
+    say(`${r.bugs.length} new bugs, ${r.known.length} still there, ${r.fixed.length} fixed, ${r.ux.length} new UX findings, ${r.unconfirmed.length} unconfirmed, ${r.untested.length} not tested\nSaved to .uxmate/report.html. It holds the whole workflow board and the findings, so send that file, not only a summary of it. "uxmate finish" moves it to .uxmate/runs/${loadMemory(dir).run}/.`);
     for (const i of r.improvements) say(`  improvement "${i.title}": ${i.status.replace('_', ' ')}`);
   },
   async finish() {
     const { run, untested } = finish(dir);
     await forgetSession(dir);
     if (readState(dir, 'memory').issues.length) say('Run "uxmate memory" for issue IDs and "uxmate handoff <issue>" for a fix request.');
-    say(`Run ${run} is saved. See .uxmate/runs/${run}/report.md.${untested ? ` ${untested} checks were not completed.` : ''}`);
+    say(`Run ${run} is saved. See .uxmate/runs/${run}/report.html, with the same findings as text in report.md.${untested ? ` ${untested} checks were not completed.` : ''}`);
   },
   async 'setup-ios'() {
     const r = opt.fix ? await fixNext(runProgram, process.platform, { yes: opt.yes, onStep: say }) : await checkIos();
@@ -308,7 +318,7 @@ try {
   else if (!Object.hasOwn(commands, command)) throw new Error(`Unknown command "${command}". Run "uxmate help".`);
   else {
     // These would mix a new round with the files of a run whose finish was interrupted.
-    if (['crawl', 'walk', 'review', 'decide', 'approve', 'auto', 'assign', 'recheck', 'report'].includes(command)) completeFinish(dir);
+    if (['crawl', 'walk', 'look', 'review', 'decide', 'approve', 'auto', 'assign', 'recheck', 'report'].includes(command)) completeFinish(dir);
     await commands[command]();
   }
 } catch (e) {

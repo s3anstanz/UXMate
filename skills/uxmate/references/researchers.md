@@ -14,7 +14,7 @@ Each works alone, does not read the others' files, and writes `proposals/<resear
 
 ## Brief for each
 
-> You are the `<name>` researcher. Using only `<evidence>`, list the workflows real users most likely come here to finish. Aim for 3 to 10. For each, give the goal in the user's words, the steps with exact control names, side paths people commonly hit, and your evidence. Record friction only where you can point to it. Do not pad the list. Return fewer if the evidence is thin.
+> You are the `<name>` researcher. Using only `<evidence>`, list the workflows real users most likely come here to finish. Aim for 3 to 10. For each, give a title that starts with a verb and says what gets done, the goal in the user's words, the steps with exact control names, side paths people commonly hit, and your evidence. Record friction only where you can point to it. Do not pad the list. Return fewer if the evidence is thin.
 
 ## What makes a workflow likely, strongest first
 
@@ -31,11 +31,13 @@ Code that changes often shows developer effort, not use. If the person offers re
 
 Look for: more steps or fields than the goal needs, unclear labels, no response after an action, errors that do not say how to recover, lost work, hidden next steps, surprises, small targets, poor contrast, and controls without names.
 
-Source code can settle what exists, such as a missing label or a form with no such field. It cannot settle behaviour, timing, or layout.
+Source code can suggest a problem, such as a missing label. It cannot settle behaviour, timing, or layout.
+
+Set `verified` to true only when you saw the problem in the running app during this run. Set it to false when you only read it in the code, or when it comes from an earlier run and you have not repeated it. The board shows those as "not verified", and also any problem on a step the walk never reached.
 
 Look at phone screens as well as desktop ones. Say so with `only` when a problem belongs to one size. Never describe a phone problem from a desktop screenshot: open the page at phone size first.
 
-A still screenshot cannot show that feedback or validation is missing. Perform the action before claiming it. Until then set `verified` to false.
+A still screenshot cannot show that feedback or validation is missing. Perform the action before claiming it.
 
 Severity: `critical` stops the goal, `high` stops some people, `medium` slows most people, `low` is a small annoyance.
 

@@ -7,6 +7,7 @@ import { coverage } from './coverage.mjs';
 import { shapeOf } from './crawl.mjs';
 import { PHONE, phonesFor } from './drivers/web.mjs';
 import { compareFlows } from './compare.mjs';
+import { isVerified } from './evidence.mjs';
 import { carriedDecisions, loadMemory, remember } from './memory.mjs';
 import { screenshot } from './results.mjs';
 import { hasState, readState, stateDir, workflowHash, writeState } from './state.mjs';
@@ -201,7 +202,7 @@ export function writeReviewMarkdown(dir) {
 
 ${w.persona}: ${w.goal}
 ${found[w.id] ? `\n${found[w.id].note}\n` : ''}
-${w.steps.map((s, i) => `${i + 1}. ${s.label}${s.friction.map(f => `\n   - Friction (${f.severity}${f.only ? `, ${f.only} only` : ''}): ${f.problem}. ${f.why}`).join('')}`).join('\n')}
+${w.steps.map((s, i) => `${i + 1}. ${s.label}${s.friction.map(f => `\n   - Friction (${f.severity}${f.only ? `, ${f.only} only` : ''}${isVerified(f, f.only === 'phone' ? s.phone ?? {} : s) ? '' : ', not verified'}): ${f.problem}. ${f.why}`).join('')}`).join('\n')}
 ${w.proposal ? `\n**Proposed:** ${w.proposal.rationale}\n\n${numbered(w.proposal.steps)}\n` : ''}`).join('\n')}`);
 }
 
@@ -214,7 +215,8 @@ export function agreements(dir, workflows = readState(dir, 'workflows').workflow
   }));
 }
 
-export const walkedUrls = workflows => workflows.flatMap(w => w.steps.map(s => s.url).filter(Boolean));
+/** Addresses that recorded workflows, and the short walks that only looked around, have reached. */
+export const walkedUrls = (dir, workflows) => [...workflows, ...(hasState(dir, 'looks') ? readState(dir, 'looks').workflows : [])].flatMap(w => w.steps.map(s => s.url).filter(Boolean));
 
 const fromBaseline = s => s.screenshot ? { ...s, screenshot: `baseline/${s.screenshot}` } : s;
 
@@ -248,14 +250,14 @@ export function boardData(dir, live, { crawl, walks = [] } = {}) {
     settledBefore: Object.keys(decisions).filter(id => memory.verdicts[id].run < memory.run), improvements: checkable, issues: memory.issues.filter(i => i.status === 'open'), base: workflowHash(workflows), runsPerWorkflow: LENSES.length, phone: phones[0] ?? PHONE, phones, ios,
     map: exploration ? buildMap(exploration, workflows) : null, limitHit: exploration?.limitHit ?? false,
     paths: Object.fromEntries(workflows.map(w => [w.id, [...new Set(w.steps.map(s => s.url && shape(s.url)).filter(Boolean))]])),
-    coverage: exploration && !crawl && hasState(dir, 'inventory') ? coverage(readState(dir, 'inventory'), exploration, walkedUrls(workflows)) : null,
+    coverage: exploration && !crawl && hasState(dir, 'inventory') ? coverage(readState(dir, 'inventory'), exploration, walkedUrls(dir, workflows)) : null,
   };
 }
 
 /** The whole board as one page, so it needs nothing from the network. */
 function boardPage() {
   const read = name => readFileSync(new URL(`../assets/board/${name}`, import.meta.url), 'utf8');
-  const shared = `${editSteps}\n${fixRequest}\n${isTested.toString().replace(/^/, 'const isTested = ')};\n${isSettled.toString().replace(/^/, 'const isSettled = ')};`;
+  const shared = `${editSteps}\n${fixRequest}\n${isTested.toString().replace(/^/, 'const isTested = ')};\nconst isVerified = ${isVerified};\n${isSettled.toString().replace(/^/, 'const isSettled = ')};`;
   return read('index.html').replace(/\/\* @include (\S+) \*\//g, (_, name) => name === 'shared' ? shared : read(name));
 }
 

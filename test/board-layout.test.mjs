@@ -219,7 +219,7 @@ test('the list has the problems of both sizes, and a verdict says which size it 
   await page.keyboard.press('Escape'); await page.keyboard.press('d'); await page.locator('html[data-device=phone]').waitFor();
   await page.locator('.place').click(); await page.keyboard.press('2'); await page.keyboard.press('t');
   const sent = page.waitForRequest(r => r.method() === 'POST');
-  await page.locator('#dock').getByRole('button', { name: 'Review scope' }).click();
+  await page.locator('#dock').getByRole('button', { name: 'Finish review' }).click();
   await page.getByRole('button', { name: 'Send feedback to agent' }).first().click();
   assert.equal((await sent).postDataJSON().decisions.w.on, 'phone');
 });

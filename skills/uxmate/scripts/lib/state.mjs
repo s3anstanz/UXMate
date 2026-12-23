@@ -109,6 +109,8 @@ const schemas = {
   // "ranBy" says who did this research. "separate" is true only for an agent that saw no other researcher's work.
   proposals: obj({ persona: text, ranBy: obj({ agent: text, separate: bool }), workflows: list(workflow) }),
   workflows: obj({ workflows: list(workflow) }),
+  // Short walks an agent uses to look around. The person never sees them.
+  looks: obj({ workflows: list(workflow) }),
   'review-draft': obj({ base: text, run: count, savedAt: text, state: obj({
     decisions: map(decision), drafts: map(str), accurate: map(bool), comments: map(str),
     edits: map(obj({ title: str, goal: str, steps: list(obj({ 'id?': str, label: str })) })),
@@ -142,7 +144,7 @@ function checkSteps(steps, at, out) {
   for (const s of steps) for (const n of s.next) if (!ids.includes(n.to)) out.push(`${at} step "${s.id}" leads to "${n.to}", which does not exist`);
 }
 function checkMeaning(kind, data, out) {
-  if (kind === 'workflows' || kind === 'proposals') {
+  if (['workflows', 'looks', 'proposals'].includes(kind)) {
     for (const d of duplicates(data.workflows.map(w => w.id))) out.push(`workflow id "${d}" is repeated`);
     for (const w of data.workflows) {
       checkSteps(w.steps, w.id, out);
