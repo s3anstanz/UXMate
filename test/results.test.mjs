@@ -357,6 +357,13 @@ test('the report always opens on the whole workflow board, with findings beside 
   await board.getByRole('button', { name: 'Copy for your agent' }).click();
   await p.waitForFunction(() => window.copied);
   assert.match(await p.evaluate(() => window.copied), /What the user wants — Buy a plan/);
+  assert.match(await p.evaluate(() => window.copied), /Approved: test the checked workflows/);
+  // Copying hands over the go-ahead to test, so it can be held back here too.
+  await board.getByRole('button', { name: 'Don’t test yet' }).click();
+  await p.evaluate(() => { window.copied = null; });
+  await board.locator('#dock [data-k="Copy for your agent"]').click();
+  await p.waitForFunction(() => window.copied);
+  assert.match(await p.evaluate(() => window.copied), /Not approved: do not test anything yet/);
   assert.equal(await board.getByRole('button', { name: /^Send/ }).count(), 0);
   await p.click('[data-view=results]');
   assert.match(await p.innerText('main'), /Nothing has been tested yet/);
