@@ -755,6 +755,14 @@ test('a new note on a fix from an earlier round replaces the old one, also when 
   assert.deepEqual((await review.done).fixes.map(f => f.comment), ['New words']);
 });
 
+test('a workflow note stays with a fix that is still asked for, also when its workflow has no decision any more', async t => {
+  const { page, review } = await board(t, [flow('a', { steps: [step('one', [], { ...shot('one'), friction })] }), flow('b')], { setup: dir => {
+    submit(dir, { action: 'feedback', decisions: { a: { ...right, comment: 'Keep the focus on Save' } }, fixes: [{ workflowId: 'a', stepId: 'one', problem: 'Extra screen', comment: 'Keep the focus on Save' }] });
+    const s = readState(dir, 'workflows'); s.workflows[0].proposal = proposal; writeState(dir, 'workflows', s);
+  } });
+  await visit(page, /Flow b/); await pressButton(page.locator('#dock'), 'Yes, next'); await page.keyboard.press('h'); await pressButton(page.locator('#dock'), 'Send these now'); await sendIt(page);
+  assert.deepEqual((await review.done).fixes.map(f => f.comment), ['Keep the focus on Save']);
+});
 test('a note on a workflow from an earlier round is listed before sending and is in the text for the agent', async t => {
   const { page, review } = await board(t, [flow('a'), flow('b')], { setup: dir => submit(dir, { action: 'feedback', decisions: { a: { ...right, comment: 'Keep the focus on Save' } } }) });
   await visit(page, /Flow b/); await pressButton(page.locator('#dock'), 'Yes, next');
