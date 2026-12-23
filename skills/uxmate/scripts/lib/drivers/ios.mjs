@@ -155,8 +155,10 @@ export function iosDriver(api, config, { approveActions = false, patience = 1500
       if (!current.tree.length) continue;
       if (current.waiting && current.signature !== waitedFor && Date.now() + 350 < until) continue;
       const found = findAll(current.tree, locator);
-      if (absent ? !found.length : found.length === 1 && (on === undefined || found[0].on === on) && (value === undefined || found[0].value === value))
+      if (absent ? !found.length : found.length === 1 && (on === undefined || found[0].on === on) && (value === undefined || found[0].value === value)) {
+        if (current.waiting) waitedFor = current.signature;
         return { passed: true };
+      }
     } while (Date.now() < until);
     if (!still) throw Error('iOS screen did not settle');
     if (current.waiting) waitedFor = current.signature;

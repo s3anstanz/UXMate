@@ -392,10 +392,16 @@ test('a check waits for a loading spinner to end before it judges the screen', a
   assert.deepEqual(await driver.check({ name: 'Fence check', absent: true }), { passed: false, saw: 'It was still on the screen' });
 });
 
-test('a check on a spinner that never ends still gives an answer', async () => {
-  const driver = iosDriver(opensSlowly([['heading', 'spinner'], 1]), config, { patience });
-  assert.deepEqual(await driver.check({ name: 'Fence check' }), { passed: false, saw: 'It was not on the screen' });
-  assert.deepEqual(await driver.check({ name: 'Work' }), { passed: true });
+test('a check on a spinner that never ends still gives an answer, and waits for it only once', async () => {
+  for (const first of [{ name: 'Work' }, { name: 'Fence check' }]) {
+    const driver = iosDriver(opensSlowly([['heading', 'spinner'], 1]), config, { patience });
+    const answer = await driver.check(first);
+    assert.equal(answer.passed, first.name === 'Work');
+    const again = Date.now();
+    assert.deepEqual(await driver.check({ name: 'Work' }), { passed: true });
+    await driver.settle();
+    assert.ok(Date.now() - again < 1000);
+  }
 });
 
 test('an app that never gets past its launch screen says so', async () => {
