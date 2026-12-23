@@ -619,3 +619,13 @@ test('the board says what is still missing, and ends on one button that starts t
   await approve.click();
   assert.equal((await review.done).status, 'approved');
 });
+
+test('the list still leads to the end once everything is answered in it', async t => {
+  const { page } = await board(t, [flow('a')]);
+  await page.locator('#top').getByRole('button', { name: 'List' }).click();
+  const list = page.getByRole('dialog');
+  await list.getByRole('button', { name: 'Accurate', exact: true }).click();
+  await list.getByRole('button', { name: 'Feels good', exact: true }).click();
+  await list.getByRole('button', { name: 'Finish review' }).click();
+  await list.getByRole('button', { name: 'Approve and run 5 checks' }).waitFor();
+});

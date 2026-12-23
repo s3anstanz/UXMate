@@ -198,10 +198,10 @@ function askFor(w) {
     h('div', { class: 'opts' }, w.proposal ? [opt('accept', 'Use it', 'U'), opt('retry', 'Try another', 'T'), opt('keep_current', 'Keep current', 'K')] : [opt('retry', 'Ask for a better flow', 'T'), opt('keep_current', 'Keep it and test it', 'K')]));
 }
 const also = w => w.proposal && D[w.id]?.proposal !== 'keep_current' && D[w.id]?.verdict === 'bad_ux' ? h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: D[w.id].testCurrent, onchange: e => { D[w.id].testCurrent = e.target.checked; save(); clearTimeout(later); renderDock(); } }), 'Also test the current one') : null;
-function progress() {
+function progress(inList) {
   const left = WF.filter(w => !judged(D[w.id]));
   // Once nothing is left to review, the big button is the way to finish, and a second one beside it would only raise questions.
-  const ending = at.wf ? judged(D[at.wf]) && !todo(at.wf) : at.mode === 'home' && WF.length && !left.length;
+  const ending = inList ? false : at.wf ? judged(D[at.wf]) && !todo(at.wf) : at.mode === 'home' && WF.length && !left.length;
   return h('div', { class: 'side' },
     at.problem ? h('p', { class: 'problem', role: 'alert' }, at.problem) :
       h('p', { class: 'count' }, `${WF.length-left.length} of ${WF.length} reviewed`, h('span', { class: 'meter', 'aria-hidden': 'true' }, h('span', { style: `width:${WF.length ? (WF.length - left.length) / WF.length * 100 : 0}%` }))),
@@ -270,7 +270,7 @@ function renderDock() {
     const t = todo(null) ?? (WF.length ? null : undefined), n = WF.reduce((a, x) => a + troubles(x), 0);
     const big = t === undefined ? h('button', { class: 'btn go big', onclick: openAdd }, 'Add a workflow', key('↵')) : t ? h('button', { class: 'btn go big', onclick: () => visit(t.id) }, `Review ${WF.some(x => judged(D[x.id])) ? 'next' : 'first'}: ${t.title}`, key('↵')) : h('button', { class: 'btn go big', onclick: () => reviewScope() }, 'Finish review', key('↵'));
     kids = [h('div', {}, h('h1', {}, B.project), h('p', { class: 'goal' }, `How people use ${B.project}${device === 'phone' ? ' on a phone' : ''}: ${plural(WF.length, 'workflow')}, ${plural(n, 'rough spot')}.`), t === undefined ? null : h('button', { class: 'walk add', onclick: openAdd }, 'Add a workflow', key('A'))),
-      h('div', {}, big), progress(true)];
+      h('div', {}, big), progress()];
   }
   el.getAnimations?.().forEach(a => a.cancel());
   el.replaceChildren(...kids.filter(Boolean));
@@ -324,7 +324,7 @@ function openList() {
   show('Every workflow', 'sheet', WF.map(w => h('section', { 'data-wf': w.id }, h('h3', {}, w.title), h('p', { class: 'soft' }, `${dot(w.persona)} ${dot(w.goal)}`),
     h('h4', {}, 'Now'), h('ol', {}, w.all.map(li)),
     w.proposal ? [h('h4', {}, 'Proposed'), h('ol', {}, w.proposal.steps.map(li)), h('p', {}, w.proposal.rationale), w.proposal.tradeoffs.length ? h('p', { class: 'soft' }, `Trade-offs: ${dot(w.proposal.tradeoffs.join('. '))}`) : null] : null,
-    before(w), built(w), shut() ? null : w.added ? h('p', { class: 'soft' }, 'Added by you.') : [choices(w.id), askFor(w), oneMore(w), h('div', { class: 'more' }, commentField(w.id), also(w))])), !pages.length ? null : h('section', {}, h('h3', {}, 'All screens'), h('ul', { style: 'padding-left:20px' }, pages.map(n => h('li', {}, pageTitle(n)))), gapsIn().length ? [h('h4', {}, 'Not reached'), h('ul', { style: 'padding-left:20px' }, gapsIn().map(u => h('li', {}, `${dot(u.name)} ${dot(u.reason)}`)))] : null, cover.undocumented.length ? [h('h4', {}, 'In the app but not found in the code'), h('ul', { style: 'padding-left:20px' }, cover.undocumented.map(u => h('li', {}, u)))] : null), shut() ? null : h('div', { style: 'padding-top:20px' }, progress()));
+    before(w), built(w), shut() ? null : w.added ? h('p', { class: 'soft' }, 'Added by you.') : [choices(w.id), askFor(w), oneMore(w), h('div', { class: 'more' }, commentField(w.id), also(w))])), !pages.length ? null : h('section', {}, h('h3', {}, 'All screens'), h('ul', { style: 'padding-left:20px' }, pages.map(n => h('li', {}, pageTitle(n)))), gapsIn().length ? [h('h4', {}, 'Not reached'), h('ul', { style: 'padding-left:20px' }, gapsIn().map(u => h('li', {}, `${dot(u.name)} ${dot(u.reason)}`)))] : null, cover.undocumented.length ? [h('h4', {}, 'In the app but not found in the code'), h('ul', { style: 'padding-left:20px' }, cover.undocumented.map(u => h('li', {}, u)))] : null), shut() ? null : h('div', { style: 'padding-top:20px' }, progress(true)));
   if (was) [...dialog.querySelector(`[data-wf="${CSS.escape(was[0])}"]`).querySelectorAll('button,input')][was[1]]?.focus({ preventScroll: true });
 }
 const _judge = judge, _choose = choose;
