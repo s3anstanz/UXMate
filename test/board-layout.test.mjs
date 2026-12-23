@@ -143,7 +143,7 @@ for (const [width, height] of [[390, 844], [360, 640], [768, 1024], [1024, 700],
     };
     for (let i = 0, n = await count(page, '.place'); i < n; i++) {
       await page.keyboard.press('h'); await calm(page); await clickNth(page, '.place', i); await calm(page); await type(`workflow ${i + 1}`);
-      for (let m = 0, all = await count(page, '#panel .problem:not(.idea) .what'); m < all; m++) { await page.evaluate(() => document.activeElement.blur()); await clickNth(page, '#panel .problem:not(.idea) .what', m); await calm(page); await type(`workflow ${i + 1}, problem ${m + 1}`); }
+      for (let m = 0, all = await count(page, '#panel .problem:not(.idea) .what'); m < all; m++) { await page.evaluate(() => document.activeElement.blur()); await clickNth(page, '#panel .problem:not(.idea) .what', m); await sized(page); await type(`workflow ${i + 1}, problem ${m + 1}`); }
     }
     assert.deepEqual(bad, []);
   });
@@ -261,7 +261,7 @@ test('the text list has the problems of both sizes, and an answer says which siz
   const { page } = await open(t, twoSizes(), { width: 1040, height: 941, map: false });
   await page.getByRole('button', { name: 'More' }).click(); await page.getByRole('button', { name: /^Read as a list/ }).click();
   await page.locator('dialog').getByText('Medium · only on phones · step 2, Step two').waitFor();
-  await page.keyboard.press('Escape'); await page.keyboard.press('d'); await page.locator('html[data-device=phone]').waitFor(); await sized(page);
+  await page.keyboard.press('Escape'); await page.locator('dialog').waitFor({ state: 'hidden' }); await page.keyboard.press('d'); await page.locator('html[data-device=phone]').waitFor(); await sized(page);
   await page.locator('.place').click(); await page.getByRole('button', { name: 'Yes, next' }).click();
   const sent = page.waitForRequest(r => r.method() === 'POST' && r.url().includes('/submit'));
   await page.getByRole('button', { name: 'Send to your agent' }).click();
