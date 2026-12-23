@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { SIGN_IN_PHONE } from './drivers/simulator.mjs';
 import { openWeb } from './drivers/web.mjs';
+import { keepUnfinished } from './finish.mjs';
 import { loadMemory } from './memory.mjs';
 import { hasLoginSteps } from './safety.mjs';
 import { confirmSignIn, forgetSession, setSignInUrl, signInStatus, startSignIn } from './session.mjs';
@@ -24,14 +25,20 @@ export const firstShot = dir => join(stateDir(dir), 'live-first.png');
 
 // --- where the audit is ----------------------------------------------------
 
-/** Marks the start of an audit, so the live page ignores what an unfinished earlier one left behind. */
+/**
+ * Marks the start of an audit, so the live page ignores what an unfinished earlier one left behind.
+ * Resolves to how many workflows it kept from that one, to compare with.
+ */
 export async function beginAudit(dir) {
   const { run } = loadMemory(dir), live = hasState(dir, 'live') ? readState(dir, 'live') : {};
   // Running init again partway through does not start over while the page is up.
-  if (live.run === run && await serving(dir)) return;
+  if (live.run === run && await serving(dir)) return 0;
+  // What an earlier audit left may be damaged. That never stops a new one.
+  let kept = 0; try { kept = keepUnfinished(dir); } catch {}
   rmSync(firstShot(dir), { force: true });
   await forgetSession(dir); // a sign-in lasts for one audit
-  saveLive(dir, { ...live, since: Date.now(), run, skipSignIn: false });
+  saveLive(dir, { ...live, since: Date.now(), run: loadMemory(dir).run, skipSignIn: false });
+  return kept;
 }
 
 /** When this audit began: at the last "uxmate init", or when the previous run was saved. */
