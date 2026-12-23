@@ -100,7 +100,7 @@ function openRace(kind, id = at.wf) {
     : [h('p', {}, w.proposal.rationale), w.proposal.tradeoffs.length ? h('p', { class: 'soft' }, `Trade-offs: ${dot(w.proposal.tradeoffs.join('. '))}`) : null];
   const lanes = since ? [{ name: 'Last run', steps: mainSteps(c.old) }, { name: 'This run', steps: mainSteps(w.steps) }] : [{ name: 'Now', steps: mainSteps(w.steps) }, { name: 'Proposed', steps: mainSteps(w.proposal.steps), sketch: true }];
   racing = kind; $('#stage').classList.add('racing'); enter({ ms: 0 }); wake();
-  race = createRace({ h, host: $('#race'), lanes, title: `${w.title}, race: ${lanes.map(l => l.name).join(' against ')}`, notes, shotUrl: link, aspect: aspectOf(w.steps.find(s => s.screenshot)?.screenshot), still: still.matches, onclose: () => goRoute(id) });
+  race = createRace({ h, host: $('#race'), lanes, title: `${w.title}, race: ${lanes.map(l => l.name).join(' against ')}`, notes, shotUrl: src => pics.get(src)?.drawn ? pics.get(src).mips[0].toDataURL() : link(src), aspect: aspectOf(w.steps.find(s => s.screenshot)?.screenshot), still: still.matches, onclose: () => goRoute(id) });
   renderDock(); say(`${lanes.map(l => `${l.name}: ${plural(l.steps.length, 'step')}`).join('. ')}.`);
 }
 
@@ -170,7 +170,9 @@ function renderTop() {
     return `${W >= 920 && !narrow() || narrow() && W >= 590 ? p.name : p.name.replace(/^iPhone /, '')}${n ? ' ⚠' : ''}`; };
   const models = () => h('span', { class: 'size picked' }, icon('phone'), h('select', { class: 'model', 'aria-label': 'Phone', title: 'Which phone (S)', onchange: e => { e.target.blur(); setDevice('phone', e.target.value); } },
     PHONES.map(p => h('option', { value: p.id, selected: p.id === model, 'aria-label': `${p.name}${wideHere(p) ? `, ${plural(wideHere(p), 'screen')} too wide` : ''}` }, named(p)))));
-  const sizes = hasPhone ? h('div', { class: 'sizes', role: 'group', 'aria-label': 'Screen size' }, size('desktop', 'Desktop'), device === 'phone' && PHONES.length > 1 ? models() : size('phone', 'Phone')) : null;
+  // With space for it, every phone is a button of its own, so the sizes can be seen without opening anything.
+  const each = () => PHONES.map(p => { const n = wideHere(p), told = `${p.name}${n ? `, ${plural(n, 'screen')} too wide` : ''}`; return h('button', { class: 'size', 'data-phone': p.id, 'aria-pressed': String(p.id === model), 'aria-label': told, title: told, onclick: () => setDevice('phone', p.id) }, h('i', { class: 'handset', style: `--w:${p.width / 32}px;--h:${(p.screen ?? p.height) / 48}px` }), h('span', {}, p.name.replace(/^iPhone /, '')), n ? h('span', { 'aria-hidden': 'true' }, '⚠') : null); });
+  const sizes = hasPhone ? h('div', { class: 'sizes', role: 'group', 'aria-label': 'Screen size' }, size('desktop', 'Desktop'), device === 'phone' && PHONES.length > 1 ? W >= 1240 && PHONES.length < 4 ? each() : models() : size('phone', 'Phone')) : null;
   const rest = [pages.length ? h('button', { 'aria-current': String(at.mode === 'map'), onclick: goMap }, 'All screens') : null, h('button', { id: 'list', onclick: openList }, 'List'), narrow() ? null : h('button', { id: 'keys', onclick: openKeys }, 'Keys'),
     hasPhone && W < 480 ? null : h('button', { class: 'round', 'aria-label': 'Switch between light and dark', title: 'Light or dark', onclick: flip }, icon('theme'))];
   // One name at a time, always whole. The menu has the rest.

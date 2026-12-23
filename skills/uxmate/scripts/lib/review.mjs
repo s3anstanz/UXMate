@@ -236,7 +236,7 @@ export function boardData(dir, live, { crawl, walks = [] } = {}) {
   const last = new Map((judged && hasState(dir, 'baseline/workflows') ? readState(dir, 'baseline/workflows').workflows : []).map(w => [w.id, w]));
   const compare = Object.fromEntries(workflows.filter(w => last.has(w.id)).map(w => [w.id, { ...compareFlows(last.get(w.id), w), steps: last.get(w.id).steps.map(s => ({ ...fromBaseline(s), ...(s.phone ? { phone: fromBaseline(s.phone) } : {}), ...(s.otherPhones ? { otherPhones: Object.fromEntries(Object.entries(s.otherPhones).map(([k, v]) => [k, fromBaseline(v)])) } : {}) })) }]));
   const exploration = crawl ? { pages: crawl.pages, limitHit: false } : shows('exploration') && hasState(dir, 'exploration') ? readState(dir, 'exploration') : null;
-  let phones = [], ios = false; try { ios = readState(dir, 'config').platform === 'ios'; phones = phonesFor(readState(dir, 'config')).map(({ id, name, width, height }) => ({ id, name, width, height })); } catch {}
+  let phones = [], ios = false; try { ios = readState(dir, 'config').platform === 'ios'; phones = phonesFor(readState(dir, 'config')).map(({ id, name, width, height, screen }) => ({ id, name, width, height, screen })); } catch {}
   const shape = url => { try { return shapeOf(url); } catch { return null; } };
   return {
     agreement: agreements(dir, workflows),

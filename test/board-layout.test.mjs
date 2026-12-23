@@ -150,7 +150,7 @@ for (const [width, height] of [[390, 844], [567, 941], [760, 900], [761, 900], [
     await page.keyboard.press('h'); await page.locator('#top').getByRole('button', { name: /^Phone/ }).click(); await page.locator('html[data-device=phone]').waitFor(); await calm(page);
     assert.deepEqual(await sweep(page, `phone ${width}x${height}`), []);
     await page.keyboard.press('h'); await page.keyboard.press('s'); await page.keyboard.press('s'); await calm(page);
-    assert.equal(await page.locator('#top .model').inputValue(), 'iphone-se');
+    assert.equal(await page.evaluate(() => document.querySelector('#top .model')?.value ?? document.querySelector('#top [data-phone][aria-pressed=true]').dataset.phone), 'iphone-se');
     assert.deepEqual(await sweep(page, `iPhone SE ${width}x${height}`), []);
     assert.deepEqual(errors, []);
   });
@@ -166,7 +166,7 @@ test('a problem that only happens on a phone is shown on the phone screen it hap
   assert.ok(await ratio() > 1);
   await top.getByRole('button', { name: 'Phone, 1 problem only there' }).click(); await page.locator('html[data-device=phone]').waitFor(); await calm(page);
   await page.locator('#dock').getByRole('heading', { name: 'Change my notifications' }).waitFor();
-  assert.ok(Math.abs(await ratio() - 402 / 694) < .02, 'still on the same screen, now phone-shaped');
+  assert.ok(Math.abs(await ratio() - 402 / 874) < .02, 'still on the same screen, now on a whole phone');
   await page.locator('#labels .foot').getByText('The page is 745 px wide, and this phone screen is 402 px').waitFor();
   await page.getByRole('button', { name: 'Comment B: The table runs off a phone screen' }).click();
   await page.locator('#labels .notes').getByText('Half the columns are hidden').waitFor();
@@ -188,12 +188,41 @@ test('on a phone, a menu picks which phone, and says which ones a page is too wi
   assert.equal(await menu.locator('option').last().getAttribute('aria-label'), 'iPhone SE, 1 screen too wide');
   await menu.selectOption('iphone-se'); await calm(page);
   await page.locator('#labels .foot').getByText('The page is 745 px wide, and this iPhone SE screen is 375 px').waitFor();
-  assert.ok(Math.abs(await ratio() - 375 / 548) < .02, 'the picture is the small phone\'s shape');
+  assert.ok(Math.abs(await ratio() - 375 / 867) < .02, 'the picture is the small phone\'s shape');
   await page.getByRole('button', { name: 'Comment B: The table runs off a phone screen' }).waitFor();
   await page.reload(); await page.locator('html[data-device=phone][data-ready]').waitFor();
   assert.equal(await top.getByRole('combobox', { name: 'Phone' }).inputValue(), 'iphone-se', 'the board remembers the phone');
   await page.keyboard.press('s'); await calm(page);
   assert.equal(await top.getByRole('combobox', { name: 'Phone' }).inputValue(), 'iphone-18-pro', 'S goes round to the next phone');
+  assert.deepEqual(errors, []);
+});
+
+test('with space for it, every phone is a button, and its screens sit on a whole phone', async t => {
+  const flows = twoSizes(), [, two] = flows[0].steps;
+  two.otherPhones = { 'iphone-18-pro-max': { screenshot: 'shots/x/phone.png' }, 'iphone-se': { screenshot: 'shots/x/se.png', wide: 745, boxes: [null, [.1, .5, .9, .2]] } };
+  const { page, errors } = await open(t, flows, { width: 1360, height: 900, map: false }), sizes = page.locator('#top').getByRole('group', { name: 'Screen size' });
+  await page.locator('.place').click(); await page.locator('[data-step=two]').click(); await page.keyboard.press('d'); await page.locator('html[data-device=phone]').waitFor(); await calm(page);
+  assert.deepEqual(await sizes.getByRole('button').evaluateAll(all => all.map(b => b.getAttribute('aria-label'))), ['Desktop', 'iPhone 18 Pro, 1 screen too wide', 'iPhone 18 Pro Max', 'iPhone SE, 1 screen too wide']);
+  // A comment points at the page, which starts below the status bar: 63 of 874 points down, and 694 tall.
+  const spot = async () => { const c = await page.locator('#labels .hit[data-step=two]').boundingBox(), p = await page.getByRole('button', { name: /^Comment B/ }).boundingBox(); return (p.y + p.height / 2 - c.y) / c.height; };
+  const before = await spot(); await sizes.getByRole('button', { name: /^iPhone SE/ }).click(); await calm(page);
+  assert.equal(await sizes.getByRole('button', { name: /^iPhone SE/ }).getAttribute('aria-pressed'), 'true');
+  assert.ok(before > .07 && before < .9 && await spot() > .4, 'the comment is on the page, not on the bars');
+  assert.deepEqual(await page.evaluate(collisions), []); assert.deepEqual(errors, []);
+});
+
+test('a phone picture that finishes loading after a switch to Desktop still sits on its own phone', async t => {
+  const { page, errors } = await open(t, twoSizes(), { width: 1040, height: 941, map: false });
+  let release; const held = new Promise(go => { release = go; });
+  await page.route('**/phone.png*', async route => { await held; await route.continue(); });
+  await page.locator('.place').click(); await page.locator('[data-step=two]').click(); await calm(page);
+  const asked = page.waitForRequest('**/phone.png*');
+  await page.keyboard.press('d'); await page.locator('html[data-device=phone]').waitFor(); await asked;
+  await page.keyboard.press('d'); await page.locator('html[data-device=desktop]').waitFor();
+  const loaded = page.waitForResponse('**/phone.png*'); release(); await loaded; await calm(page);
+  await page.keyboard.press('d'); await page.locator('html[data-device=phone]').waitFor(); await calm(page);
+  const b = await page.locator('#labels .hit[data-step=two]').boundingBox();
+  assert.ok(Math.abs(b.width / b.height - 402 / 874) < .02, `the picture has the whole phone's shape, not ${b.width / b.height}`);
   assert.deepEqual(errors, []);
 });
 
@@ -206,9 +235,9 @@ test('each picture shows under the phone that took it, even after the phone list
   await page.locator('.place').click(); await page.locator('[data-step=two]').click(); await calm(page);
   await page.keyboard.press('d'); await page.locator('html[data-device=phone]').waitFor(); await calm(page);
   assert.equal(await page.locator('#top .model').inputValue(), 'iphone-18-pro');
-  assert.ok(Math.abs(await ratio() - 402 / 694) < .02, 'the main phone shows its own picture, not the old main one');
+  assert.ok(Math.abs(await ratio() - 402 / 874) < .02, 'the main phone shows its own picture, not the old main one');
   await page.locator('#top .model').selectOption('iphone-se'); await calm(page);
-  assert.ok(Math.abs(await ratio() - 375 / 548) < .02, 'the old main picture shows under iPhone SE');
+  assert.ok(Math.abs(await ratio() - 375 / 867) < .02, 'the old main picture shows under iPhone SE');
   assert.deepEqual(errors, []);
 });
 

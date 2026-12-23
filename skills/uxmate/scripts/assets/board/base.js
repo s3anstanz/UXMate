@@ -67,6 +67,12 @@ const phoneOnly = () => B.workflows.some(w => w.steps.some(s => s.phone?.screens
 try { if (phoneOnly()) device = 'phone'; if (hasPhone && localStorage.getItem('uxmate-device') === 'phone') device = 'phone'; const m = localStorage.getItem('uxmate-phone'); if (PHONES.some(p => p.id === m)) model = m; } catch {}
 root.dataset.device = device;
 const phoneNow = () => PHONES.find(p => p.id === model) ?? B.phone;
+/** Whether the screens on show belong inside a phone: an iPhone app, or a web app at phone size. */
+const handheld = () => !!B.ios || device === 'phone';
+/** A phone as it is drawn, in points: "tall" with its whole face, "chin" for the space above and below the screen of one with a Home button, and "top" from the screen's edge down to the page. The status bar and the browser's bars take the rest of the screen, mostly below. */
+function handset(p = phoneNow()) { const screen = p.screen ?? p.height, chin = p.screen < 700 ? 100 : 0; return { screen, chin, tall: screen + chin * 2, top: Math.max(0, screen - p.height) * .35 }; }
+/** A place on a page, as a place on the phone around it. */
+function onHandset(box) { if (!box || B.ios) return box; const { tall, chin, top } = handset(), page = phoneNow().height / tall, [x, y, ...size] = box; return [x, (chin + top) / tall + y * page, ...size.map((n, i) => i ? n * page : n)]; }
 /** What one phone recorded for a step or page. "phone" names the phone that took it; older runs did not, so theirs was the main phone. */
 const onPhone = (s, id = model) => (s.phone?.device ?? PHONES[0]?.id) === id ? s.phone : s.otherPhones?.[id];
 /** The phones a step's page runs off the side of. */
@@ -76,7 +82,7 @@ function seen(s) {
   if (!hasPhone) return s;
   const friction = s.friction.filter(f => !f.only || f.only === device); if (device === 'desktop') return { ...s, friction };
   const p = onPhone(s), main = !!p && p === s.phone, box = (f, i) => main ? f.phoneBox : p?.boxes?.[i] ?? undefined;
-  return { ...s, screenshot: p?.screenshot, url: p?.url, ms: p?.ms, missed: p ? p.missed : `No ${PHONES.length > 1 ? phoneNow().name : 'phone'} screenshot yet`, wide: p?.wide, checked: p?.checked, friction: friction.map(f => ({ ...f, box: box(f, s.friction.indexOf(f)) })), ...(s.action ? { action: { ...s.action, box: main ? s.action.phoneBox : p?.actionBox } } : {}) };
+  return { ...s, screenshot: p?.screenshot, url: p?.url, ms: p?.ms, missed: p ? p.missed : `No ${PHONES.length > 1 ? phoneNow().name : 'phone'} screenshot yet`, wide: p?.wide, checked: p?.checked, friction: friction.map(f => ({ ...f, box: onHandset(box(f, s.friction.indexOf(f))) })), ...(s.action ? { action: { ...s.action, box: onHandset(main ? s.action.phoneBox : p?.actionBox) } } : {}) };
 }
 const onlyThere = list => list.reduce((n, w) => n + phoneSteps(w).length, 0);
 const WF = [], byId = new Map();
@@ -114,19 +120,45 @@ const pageShot = n => device === 'phone' ? onPhone(n)?.screenshot : n.screenshot
 // --- pictures, with smaller copies so far views stay sharp and cheap --------
 const pics = new Map(), ROUND = .022;
 /** How round a picture's corners are. A tall iPhone screen has the corners of the phone itself. */
-const roundOf = (w, ht) => B.ios && w < ht / 2 ? w * .137 : Math.max(w, ht) * ROUND;
-/** How thick the phone around a screen is, for an iPhone app. */
-const rim = c => B.ios ? c.w * .032 : 0;
+const roundOf = (w, ht, held = handheld()) => held && w < ht / 2 ? w * .137 : Math.max(w, ht) * ROUND;
+/** How thick the phone around a screen is. */
+const rim = c => handheld() ? c.w * .032 : 0;
 /** Whether a picture this wide, in pixels, comes from an iPhone with a Dynamic Island. */
 const hasIsland = w => [1179, 1206, 1260, 1290, 1320].includes(w);
-function rounded(img, w, ht) { const c = document.createElement('canvas'); c.width = w; c.height = ht; const g = c.getContext('2d'); g.beginPath(); g.roundRect(0, 0, w, ht, roundOf(w, ht)); g.clip(); g.drawImage(img, 0, 0); return c; }
+function rounded(img, w, ht, held) { const c = document.createElement('canvas'); c.width = w; c.height = ht; const g = c.getContext('2d'); g.beginPath(); g.roundRect(0, 0, w, ht, roundOf(w, ht, held)); g.clip(); g.drawImage(img, 0, 0); return c; }
+/** A web page's picture on the whole screen of the phone that took it: the status bar above, and the browser's address below. */
+function onScreen(img, w, ht, p) {
+  if (B.ios || !p) return img;
+  const u = w / p.width, body = handset(p), chin = body.chin * u, last = chin + body.screen * u; if (body.screen * u <= ht) return img;
+  const c = document.createElement('canvas'), g = c.getContext('2d'), top = Math.round(chin + body.top * u), end = top + ht; c.width = w; c.height = Math.round(body.tall * u);
+  // The bars take the color of the page's edge, as they do in Safari.
+  const edge = y => { g.drawImage(img, 0, y, w, 1, 0, 0, 1, 1); const [r, gr, b] = g.getImageData(0, 0, 1, 1).data; return { fill: `rgb(${r},${gr},${b})`, dark: r * .3 + gr * .6 + b * .1 < 128 }; };
+  const above = edge(0), below = edge(ht - 1), ink = e => e.dark ? '#fff' : '#111', island = p.screen > 850, mid = island ? 32 * u : (chin + top) / 2;
+  g.fillStyle = above.fill; g.fillRect(0, chin, w, top - chin); g.fillStyle = below.fill; g.fillRect(0, end, w, last - end); g.drawImage(img, 0, top, w, ht);
+  g.textBaseline = 'middle'; g.textAlign = 'center'; g.font = `600 ${16 * u}px -apple-system, "SF Pro Text", Inter, system-ui, sans-serif`; g.fillStyle = ink(above); g.fillText('9:41', island ? 60 * u : w / 2, mid);
+  g.lineWidth = 1.2 * u; g.strokeStyle = ink(above); const bx = w - (island ? 72 : 40) * u; g.beginPath(); g.roundRect(bx, mid - 6 * u, 24 * u, 12 * u, 3.5 * u); g.stroke(); g.beginPath(); g.roundRect(bx + 2 * u, mid - 4 * u, 20 * u, 8 * u, 2 * u); g.fill();
+  if (island) { g.fillStyle = '#000'; g.beginPath(); g.roundRect(w / 2 - 63 * u, 14 * u, 126 * u, 37 * u, 18.5 * u); g.fill(); }
+  g.fillStyle = below.dark ? 'rgba(255,255,255,.16)' : 'rgba(0,0,0,.07)'; g.beginPath(); g.roundRect(20 * u, end + 14 * u, w - 40 * u, 44 * u, 22 * u); g.fill();
+  g.fillStyle = ink(below); g.font = `500 ${15 * u}px -apple-system, "SF Pro Text", Inter, system-ui, sans-serif`; g.fillText(site(), w / 2, end + 36 * u, w - 80 * u);
+  if (island) { g.beginPath(); g.roundRect(w / 2 - 67 * u, last - 13 * u, 134 * u, 5 * u, 2.5 * u); g.fill(); }
+  if (chin) { g.fillStyle = '#1c1c1e'; g.fillRect(0, 0, w, chin); g.fillRect(0, last, w, chin); g.strokeStyle = '#5c5c61'; g.lineWidth = 3 * u; g.beginPath(); g.arc(w / 2, last + chin / 2, 31 * u, 0, 7); g.stroke(); g.beginPath(); g.moveTo(w / 2 - 28 * u, chin / 2); g.lineTo(w / 2 + 28 * u, chin / 2); g.lineCap = 'round'; g.lineWidth = 5 * u; g.stroke(); }
+  return c;
+}
+/** The address of the app, as a phone's browser shows it. */
+const site = () => { try { return new URL(B.workflows.flatMap(w => w.steps).find(s => s.url)?.url ?? pages[0].url).host; } catch { return ''; } };
+/** The phone that took a picture, if one did. It can finish loading while another size is on show. */
+function takenOn(src) {
+  const all = [...B.workflows.flatMap(w => w.steps), ...pages, ...Object.values(B.compare ?? {}).flatMap(c => c.steps)];
+  return PHONES.find(p => all.some(s => onPhone(s, p.id)?.screenshot === src));
+}
 function loadPic(src) {
   if (!src || pics.has(src)) return pics.get(src)?.ready;
-  const img = new Image(), p = { w: 1024, h: 700, mips: [] };
+  const img = new Image(), phone = takenOn(src), p = { w: 1024, h: 700, mips: [] };
   pics.set(src, p);
   return p.ready = new Promise(done => {
     img.onload = () => {
-      p.w = img.naturalWidth; p.h = img.naturalHeight; p.mips = [rounded(img, p.w, p.h)];
+      const whole = onScreen(img, img.naturalWidth, img.naturalHeight, phone);
+      p.w = whole.naturalWidth ?? whole.width; p.h = whole.naturalHeight ?? whole.height; p.drawn = whole !== img; p.mips = [rounded(whole, p.w, p.h, !!B.ios || !!phone)];
       let last = p.mips[0], w = p.w, ht = p.h;
       while (w > 90) { w = Math.round(w / 2); ht = Math.round(ht / 2); const c = document.createElement('canvas'); c.width = w; c.height = ht; const g = c.getContext('2d'); g.imageSmoothingQuality = 'high'; g.drawImage(last, 0, 0, w, ht); p.mips.push(c); last = c; }
       done();
@@ -136,7 +168,7 @@ function loadPic(src) {
 }
 // A step with no screenshot takes the shape of the others.
 let usual = 1024 / 700;
-function findUsual() { const srcs = [...WF.flatMap(w => w.steps.map(s => s.screenshot)), ...pages.map(pageShot)], p = srcs.map(s => pics.get(s)).find(p => p?.mips.length); usual = p ? p.w / p.h : device === 'phone' ? phoneNow().width / phoneNow().height : B.ios ? 402 / 874 : 1024 / 700; }
+function findUsual() { const srcs = [...WF.flatMap(w => w.steps.map(s => s.screenshot)), ...pages.map(pageShot)], p = srcs.map(s => pics.get(s)).find(p => p?.mips.length); usual = p ? p.w / p.h : device === 'phone' ? phoneNow().width / handset().tall : B.ios ? 402 / 874 : 1024 / 700; }
 const sources = () => [...WF.flatMap(w => w.steps.map(s => s.screenshot)), ...pages.map(pageShot), ...Object.values(B.compare ?? {}).flatMap(c => c.steps.map(s => seen(s).screenshot))].filter(Boolean);
 const aspectOf = src => { const p = pics.get(src); return p?.mips.length ? p.w / p.h : usual; };
 

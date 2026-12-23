@@ -94,7 +94,7 @@ function build() {
 function layHome() {
   const flows = islands.filter(i => i.w), slim = narrow(); if (!flows.length) return;
   flows.forEach(is => is.fill());
-  const p = Layout.shelf(flows.map(is => ({ n: is.main, head: w => tall(is.head, w) })), room(), { aspect: CELL.w / CELL.h, gap: slim ? 12 : 16, pad: slim ? 14 : 18, between: (slim ? 8 : 10) + (B.ios ? 8 : 0), most: slim ? 170 : 220, least: 34, cozy: slim ? 62 : 72, narrowest: slim ? 130 : 180 });
+  const p = Layout.shelf(flows.map(is => ({ n: is.main, head: w => tall(is.head, w) })), room(), { aspect: CELL.w / CELL.h, gap: slim ? 12 : 16, pad: slim ? 14 : 18, between: (slim ? 8 : 10) + (handheld() ? 8 : 0), most: slim ? 170 : 220, least: 34, cozy: slim ? 62 : 72, narrowest: slim ? 130 : 180 });
   const s = p.k / CELL.w;
   home = { s, k: p.k, fits: p.fits, box: { x: 0, y: 0, w: p.w / s, h: p.h / s } };
   flows.forEach((is, i) => {
@@ -165,14 +165,14 @@ const NOTES = 312, ASIDE = 30;
 /** One screen, as large as it can be with its caption below and its comments beside it, or under it on a narrow window.
  *  On a narrow window the caption gets the full width, because a phone screen is too thin to wrap words under. */
 function stepView(c) {
-  const r = room(), slim = narrow(), nw = slim ? r.w : NOTES, full = c.notes ? c.notesTall(nw) : 0, side = full && !slim ? NOTES + ASIDE : 0;
+  const r = room(), slim = narrow(), nw = slim ? r.w : NOTES, full = c.notes ? c.notesTall(nw) : 0, side = full && !slim ? NOTES + ASIDE : 0, body = c.h + rim(c) * 2;
   let s = 1, text = 44, most = r.h, nh = Math.min(full, most), under = 0;
   for (let i = 0; i < 4; i++) {
     // Under the screen, long comments scroll, so the screen itself stays worth looking at.
-    if (full && slim) { most = Math.max(80, r.h - text - 14 - Math.min(c.h * r.w / c.w, r.h * .42)); nh = Math.min(full, most); under = nh + 14; }
-    s = Math.min((r.w - side) / c.w, Math.max(48, r.h - text - under) / c.h, 1 / (c.big ?? 1)); text = tall(c.foot, slim ? r.w : c.w * s, c.step ? 'foot big' : c.foot.className);
+    if (full && slim) { most = Math.max(72, r.h - text - 14 - Math.min(body * r.w / c.w, r.h * .42)); nh = Math.min(full, most); under = nh + 14; }
+    s = Math.min((r.w - side) / c.w, Math.max(48, r.h - text - under) / body, 1 / (c.big ?? 1)); text = tall(c.foot, slim ? r.w : c.w * s, c.step ? 'foot big' : c.foot.className);
   }
-  const left = r.x + (r.w - c.w * s - side) / 2, top = r.y + Math.max(0, r.h - Math.max(c.h * s + text + under, slim ? 0 : nh)) / 2;
+  const left = r.x + (r.w - c.w * s - side) / 2, top = r.y + Math.max(0, r.h - Math.max(body * s + text + under, slim ? 0 : nh)) / 2 + rim(c) * s;
   return { s, x: c.rx + (W / 2 - left) / s, y: c.ry + (H / 2 - top) / s, text, most, nw };
 }
 function view(from = tracking() ? aim() : null) {
@@ -323,7 +323,7 @@ function addNotes(is, c, add, alive, near) {
     if (!near() || at.walking && (at.hurt !== c.key || at.ring < .3)) return null;
     const v = stepView(c), o = alive() * is.show * clamp((at.walking ? at.ring - .3 : 1) * 2, 0, 1) * (cam.s > v.s * 1.12 ? 0 : 1); if (o < .02) return null;
     c.notes.style.maxHeight = `${v.most}px`;
-    return narrow() ? { x: room().x, y: sy(c.y + c.h) + v.text + 14, w: v.nw, o } : { x: sx(c.x + c.w) + ASIDE, y: Math.max(room().y, sy(c.y)), w: v.nw, o };
+    return narrow() ? { x: room().x, y: sy(c.y + c.h + rim(c)) + v.text + 14, w: v.nw, o } : { x: sx(c.x + c.w) + ASIDE, y: Math.max(room().y, sy(c.y)), w: v.nw, o };
   });
 }
 /** Pins sit on the control they are about. Ones that would touch move apart. */
@@ -381,7 +381,7 @@ const path = (r, rad) => { ctx.beginPath(); ctx.roundRect(r.x, r.y, r.w, r.h, ra
 const sprites = new Map();
 function soft(c, blur, color, grow = 0, dy = 0) {
   grow += rim(c);
-  const key = `${c.w | 0},${c.h | 0},${blur},${color},${grow}`, r = B.ios ? roundOf(c.w, c.h) : 30, q = 8, m = blur * 2 + grow;
+  const key = `${c.w | 0},${c.h | 0},${blur},${color},${grow}`, r = handheld() ? roundOf(c.w, c.h) : 30, q = 8, m = blur * 2 + grow;
   if (!sprites.has(key)) {
     const s = document.createElement('canvas'), g = s.getContext('2d'); s.width = Math.ceil((c.w + m * 2) / q); s.height = Math.ceil((c.h + m * 2) / q);
     g.shadowColor = color; g.shadowBlur = blur * 2 / q; g.shadowOffsetX = 4000; g.fillStyle = '#000'; g.beginPath(); g.roundRect((m - grow) / q - 4000, (m - grow) / q, (c.w + grow * 2) / q, (c.h + grow * 2) / q, (r + grow) / q); g.fill();
@@ -390,11 +390,11 @@ function soft(c, blur, color, grow = 0, dy = 0) {
   ctx.drawImage(sprites.get(key), c.x - m, c.y - m + dy, c.w + m * 2, c.h + m * 2);
 }
 function picture(src, c) {
-  const p = pics.get(src); if (!p?.mips.length) { path(c, B.ios ? roundOf(c.w, c.h) : 24); ctx.fillStyle = C.empty; ctx.fill(); return; }
+  const p = pics.get(src); if (!p?.mips.length) { path(c, handheld() ? roundOf(c.w, c.h) : 24); ctx.fillStyle = C.empty; ctx.fill(); return; }
   const need = c.w * cam.s * dpr; let m = p.mips[0]; for (const q of p.mips) if (q.width >= need) m = q;
   ctx.drawImage(m, c.x, c.y, c.w, c.h);
 }
-/** The phone around a screen of an iPhone app, and the Dynamic Island, which simulator pictures leave out. */
+/** The phone around a screen, and the Dynamic Island, which simulator pictures leave out. */
 function phoneAround(c, src) {
   const b = rim(c), r = roundOf(c.w, c.h), out = { x: c.x - b, y: c.y - b, w: c.w + b * 2, h: c.h + b * 2 }, u = c.w / 402;
   ctx.fillStyle = '#1c1c1e'; path(out, r + b); ctx.roundRect(c.x, c.y, c.w, c.h, r); ctx.fill('evenodd');
@@ -403,7 +403,7 @@ function phoneAround(c, src) {
 }
 function sketch(c) {
   const f = c.step.wireframe, pad = c.w * .07, u = c.w / 1024;
-  path(c, B.ios ? roundOf(c.w, c.h) : 24); ctx.fillStyle = C.sketch; ctx.fill(); ctx.strokeStyle = C['sketch-line']; ctx.lineWidth = Math.max(3, 1 / cam.s); ctx.stroke();
+  path(c, handheld() ? roundOf(c.w, c.h) : 24); ctx.fillStyle = C.sketch; ctx.fill(); ctx.strokeStyle = C['sketch-line']; ctx.lineWidth = Math.max(3, 1 / cam.s); ctx.stroke();
   ctx.textBaseline = 'middle'; const font = (n, w) => `${w} ${n * Math.max(u, .6)}px -apple-system, "SF Pro Display", "Segoe UI", system-ui, sans-serif`;
   ctx.fillStyle = C['sketch-ink']; ctx.font = font(52, 650); ctx.fillText(f?.title ?? c.step.label, c.x + pad, c.y + 92 * Math.max(u, .6), c.w - pad * 2 - 160 * u);
   ctx.font = font(34, 500); ctx.textAlign = 'right'; ctx.fillText('Sketch', c.x + c.w - pad, c.y + 92 * Math.max(u, .6), 130 * Math.max(u, .6)); ctx.textAlign = 'left';
@@ -432,10 +432,10 @@ function drawIsland(is, base) {
   for (const [c, a] of list) { const g = c.kind !== 'prop' && GLOW[c.worst]; if (g) { ctx.globalAlpha = a * g[2] * clamp(1.15 - cam.s * .9, .4, 1); soft(c, g[0], C[c.worst], g[1]); } }
   for (const [c, a] of list) {
     ctx.globalAlpha = a; soft(c, 22, C.shade, 0, 14);
-    if (c.kind === 'prop') { sketch(c); if (B.ios) phoneAround(c); continue; }
+    if (c.kind === 'prop') { sketch(c); if (handheld()) phoneAround(c); continue; }
     const src = c.node ? pageShot(c.node) : c.step.screenshot; picture(src, c); path(c, roundOf(c.w, c.h));
     if (sweeping() && (c.node || !pics.get(c.step.screenshot)?.mips.length)) sweep(c);
-    if (B.ios) phoneAround(c, src);
+    if (handheld()) phoneAround(c, src);
     const hot = c.key === newest(); ctx.strokeStyle = hot ? C.accent : c.worst ? C[c.worst] : C.edge; ctx.lineWidth = (hot ? 3 : c.worst ? 2 : 1) / cam.s; ctx.stroke();
   }
   ctx.globalAlpha = 1;
