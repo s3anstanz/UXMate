@@ -44,7 +44,7 @@ A page opens in your browser at the start and fills in as the audit runs.
 1. **Map.** It reads your code and lists every screen, form, role and state.
 2. **Explore.** It opens the running app and records everything it can reach, and lists what it could not.
 3. **Define.** Three reviewers work out the key workflows from different evidence, and any disagreements stay visible.
-4. **You decide.** Say whether each workflow's steps are **Accurate**, and whether it **Feels good**. Choose **Flag friction** and you get a better flow to compare with the current one.
+4. **You decide.** For each workflow, say whether this is how people do it, and choose which problems to fix. Where a better way is suggested, compare it with today's. Then send it all back.
 5. **Test.** Simulated users and QA testers work through what you approved. A bug only counts once a second tester has reproduced it.
 
 <picture>

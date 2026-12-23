@@ -261,7 +261,7 @@ const commands = {
     const approval = await review.done;
     await review.close();
     if (live) await startLive(dir).catch(() => {}); // the same tab goes on to show the testing
-    say(JSON.stringify({ status: approval.status, decisions: approval.decisions, notes: approval.notes, fixes: approval.fixes }, null, 2));
+    say(JSON.stringify({ status: approval.status, decisions: approval.decisions, notes: approval.notes, unchecked: approval.unchecked, fixes: approval.fixes }, null, 2));
   },
   decide() {
     const id = need(args[0], 'workflow id'), verdict = need(args[1], 'verdict');
@@ -270,8 +270,8 @@ const commands = {
     say(`Recorded ${verdict} for ${id}`);
   },
   approve() {
-    submit(dir, { action: 'approve', decisions: carriedDecisions(dir) });
-    say('Approved. Run "uxmate assign" next.');
+    const { unchecked } = submit(dir, { action: 'approve', decisions: carriedDecisions(dir) });
+    say(`Approved. ${unchecked.length ? `Left out, because the person has not checked them: ${unchecked.join(', ')}. ` : ''}Run "uxmate assign" next.`);
   },
   async auto() {
     const { done, report: file, next } = auto(dir);

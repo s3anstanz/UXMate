@@ -49,8 +49,9 @@ test('the next command completes an interrupted finish before it starts a new ro
 test('decisions can be made in chat, and assign stays locked until approve', async () => {
   const dir = projectWith([flow('a'), flow('b', { proposal })]);
   assert.equal((await run(dir, 'assign')).code, 1);
+  assert.match((await run(dir, 'approve')).err, /Nobody has checked a workflow yet/);
   assert.equal((await run(dir, 'decide', 'a', 'right')).code, 0);
-  assert.match((await run(dir, 'approve')).err, /Flow b/);
+  assert.match((await run(dir, 'approve')).out, /the person has not checked them: b\./);
   assert.equal((await run(dir, 'decide', 'b', 'bad_ux', '--comment', 'Slow', '--proposal', 'accept')).code, 0);
   assert.equal(readState(dir, 'approval').decisions.a.verdict, 'right');
   assert.equal((await run(dir, 'approve')).code, 0);

@@ -56,16 +56,16 @@ is known. `uxmate auto` does not ask: it uses safe defaults and lists them in th
    per step, so the maps show what really happens. Researchers mark friction on
    the step where it occurs: what is wrong, why it matters, and how severe it is.
 4. **React and improve** - `uxmate review` opens the workflow board (below). For each
-   workflow the person picks one:
-   - **Seems right** - settled, and ready for testing.
-   - **Bad UX** - they say what bothers them. The agent proposes an improved flow,
-     shown beside the current one with steps saved and trade-offs. They accept it,
-     ask for another, or keep the current flow.
-   - **Not a real workflow** - removed.
+   workflow the person answers one question, "Is this how people do it?":
+   - **Yes** - checked, and ready for testing. Every problem on it is fixed unless they
+     chose to skip it. If the agent suggested a better flow, they use it, keep today's,
+     or ask for another.
+   - **Not quite** - they correct the steps, ask for an easier way, or say people don't
+     do this, which leaves the workflow out.
 
-   They can also edit steps or add a missing workflow. This repeats until every
-   workflow is settled. Accepted improvements go to `ux-backlog.md`, written so a
-   coding agent or a person can build them.
+   They can also add a missing workflow, and send after checking only some of them. The
+   rest stay untouched until they are checked. Accepted improvements go to
+   `ux-backlog.md`, written so a coding agent or a person can build them.
 5. **Test** - `uxmate assign` splits settled workflows across two squads. The **UX
    squad** attempts each goal as a persona without seeing the expected steps, and
    records hesitation, wrong turns, and dead ends. The **QA squad** covers happy
@@ -111,16 +111,19 @@ and Apple's license are always left to the person, with the exact step to take.
   rough spots marked.
 - **One workflow** - real screenshots in order, each with its step and what is wrong.
   Side paths sit in their own panel, numbered 1a, 1b.
-- **Markers** - a button on the exact control or text concerned. It opens its comment
-  beside the screen, or under it in a narrow window. Color shows severity.
-- **Now and proposed** - after "Bad UX", the proposed flow appears and the two can be
-  played side by side. Proposed screens are labeled sketches, never disguised as real
-  screenshots.
+- **What to decide** - a list beside the screens, or under them in a narrow window. It holds
+  every problem, the better way if there is one, and a place for notes. Nothing to decide is
+  anywhere else.
+- **One question at a time** - the bar at the bottom asks it and has one main button. The
+  same button leads through every workflow to the page that lists what will be sent.
+- **Markers** - a dot on the exact control or text concerned. It opens that problem in the
+  list. Color shows severity.
+- **Today and a better way** - a proposed flow sits under today's. Its screens are labeled
+  sketches, never disguised as real screenshots.
 - **Desktop and Phone** - a switch for the whole board. The same workflows, recorded again in a
-  phone-size window. Problems that only one size has appear only there, and the switch says how
-  many are on the phone. Native iOS apps get workflows of their own, not this switch.
+  phone-size window. Problems that only one size has appear only there, and opening one switches the size. Native iOS apps get workflows of their own, not this switch.
 - **In the report** - `report.html` always opens on a copy of the board that needs no server, so a person who
-  was not there for the run still sees every journey. Findings are a second view beside it. Answers leave it by "Copy for chat".
+  was not there for the run still sees every journey. Findings are a second view beside it. Answers leave it by "Copy for your agent".
 - **Why** - who it is for, the evidence, and where the researchers disagreed.
 - **All screens** - a map of every screen, left to right. Each column is one more link away from the
   first screen, and an arrow shows the first link that led to a screen, so shared menus do not fill
@@ -131,7 +134,7 @@ Nothing may cover, cross, or cut off anything else at any window size. A test en
 How it does that:
 - `layout.js` measures the real text, then picks the biggest screens that fit with it. If they
   would be too small, the view scrolls. Text and screens shrink together when zooming out.
-- Comments have space kept for them beside the screen, or under it. They never sit on a screen.
+- The list has space kept for it beside the screens, or under them. It never sits on a screen.
 - A gesture always ends on a tidy view: all workflows, one workflow, or one screen.
 - `test/collisions.mjs` finds overlaps and cut-off text. `test/board-layout.test.mjs` runs it.
 

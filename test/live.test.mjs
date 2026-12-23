@@ -121,8 +121,8 @@ test('screens and workflows arrive in the open page, and nothing can be judged y
   await page.locator('#labels .place').getByText('Flow a').waitFor();
   writeState(dir, 'workflows', { workflows: [recorded('a'), recorded('b')] });
   await page.locator('#labels .place').getByText('Flow b').click();
-  for (const name of [/accurate/i, /Feels good/i, /Add to fixes/, /^Edit/, /Add workflow/, /Send feedback/, /Approve/]) assert.equal(await page.getByRole('button', { name }).count(), 0, String(name));
-  for (const key of 'aegf') await page.keyboard.press(key);
+  for (const name of [/^Yes/, /Not quite/, /^Fix it/, /^Skip/, /^Edit/, /Add a workflow/, /^Save/, /^Send/]) assert.equal(await page.getByRole('button', { name }).count(), 0, String(name));
+  for (const key of 'aefxcu') await page.keyboard.press(key);
   assert.equal(await page.locator('dialog[open]').count(), 0);
   assert.equal(existsSync(join(dir, '.uxmate', 'approval.json')), false);
   assert.equal(loads(), 1); assert.deepEqual(errors, []);
@@ -289,14 +289,14 @@ test('the same tab becomes the review, answers it, and goes back to following th
   const out = []; const child = spawn(process.execPath, [CLI, 'review', '--dir', dir], { env: { ...process.env, PATH: '' } });
   t.after(() => child.kill());
   child.stdout.on('data', d => out.push(d)); const exit = new Promise(r => child.once('exit', r));
-  await page.getByRole('button', { name: /Review first/ }).click();
+  await page.getByRole('button', { name: /^Start with/ }).click();
   assert.match(out.join(''), new RegExp(`127.0.0.1:${server.port}/`));
-  await page.getByLabel('Add a comment').fill('Too many screens');
-  await page.getByRole('button', { name: 'Finish review' }).click();
-  await page.getByRole('button', { name: 'Send feedback to agent' }).click();
+  await page.getByRole('textbox', { name: /^Anything else about/ }).fill('Too many screens');
+  await page.locator('#dock').getByRole('button', { name: 'Yes, next' }).click();
+  await page.getByRole('button', { name: 'Send to your agent' }).click();
   await exit;
   assert.match(out.join(''), /Too many screens/);
-  await page.locator('#dock').getByText('Working on your feedback').waitFor();
+  await page.locator('#dock').getByText('Handing out the tests').waitFor();
   assert.equal(loads(), 1); assert.deepEqual(errors, []);
 });
 
@@ -306,20 +306,19 @@ test('undo in a second review never brings back an answer from the first', async
   const { page, errors } = await watch(t, server.url);
   const review = () => { const child = spawn(process.execPath, [CLI, 'review', '--no-open', '--dir', dir]); t.after(() => child.kill()); return new Promise(r => child.once('exit', r)); };
   const first = review();
-  await page.getByRole('button', { name: /Review first/ }).click();
-  await page.getByRole('button', { name: 'Flag friction', exact: true }).click();
-  await page.getByLabel(/What bothers you/).fill('Too long');
-  await page.getByRole('button', { name: 'Finish review' }).click();
-  await page.getByRole('button', { name: 'Send feedback to agent' }).click();
+  await page.getByRole('button', { name: /^Start with/ }).click();
+  await page.locator('#dock').getByRole('button', { name: 'Yes, next' }).click();
+  await page.getByRole('button', { name: 'Send to your agent' }).click();
   await first;
   writeState(dir, 'workflows', { workflows: [recorded('b')] });
   await page.locator('#labels .place').getByText('Flow b').waitFor();
   review();
-  await page.getByRole('button', { name: /Review first/ }).waitFor();
+  await page.getByRole('button', { name: /^Start with/ }).waitFor();
+  assert.equal(await page.getByRole('button', { name: /^Undo/ }).count(), 0);
   await page.keyboard.press('z');
   await sleep(300);
   assert.deepEqual(errors, []);
-  await page.locator('#dock').getByText('0 of 1 reviewed').waitFor();
+  await page.locator('#dock').getByRole('heading', { name: /^Check 1 workflow/ }).waitFor();
 });
 
 /** Approves every workflow and hands out the tests. */

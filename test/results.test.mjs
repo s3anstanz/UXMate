@@ -346,9 +346,11 @@ test('the report always opens on the whole workflow board, with findings beside 
     return img.naturalWidth;
   });
   assert.equal(size, 1);
-  await board.getByRole('button', { name: 'Finish review' }).click();
-  assert.match(await board.locator('dialog').innerText(), /Copy for chat/);
-  assert.doesNotMatch(await board.locator('dialog').innerText(), /Send feedback|Finalize|Approve and run/);
+  // This copy cannot send anything, so it ends on a button that copies.
+  await board.getByRole('button', { name: 'Start with Flow a' }).click();
+  await board.getByRole('button', { name: 'Yes, next' }).click();
+  await board.getByRole('button', { name: 'Copy for your agent' }).waitFor();
+  assert.equal(await board.getByRole('button', { name: /^Send/ }).count(), 0);
   await p.click('[data-view=results]');
   assert.match(await p.innerText('main'), /Nothing has been tested yet/);
 
@@ -362,9 +364,9 @@ test('the report always opens on the whole workflow board, with findings beside 
   const old = later.frameLocator('#board');
   for (const at of ['home', 'workflow', 'list']) {
     if (at === 'workflow') await old.locator('#labels .place').getByText('Flow a').click();
-    if (at === 'list') await old.getByRole('button', { name: 'List', exact: true }).click();
-    for (const name of ['Finish review', 'Add a workflow']) assert.equal(await old.getByRole('button', { name }).count(), 0, `${name}, ${at}`);
-    await old.getByRole('button', { name: 'Copy for chat' }).last().waitFor();
+    if (at === 'list') await old.locator('body').press('l');
+    for (const name of [/^Yes/, /^Fix it/, 'Add a workflow', 'See what you are sending']) assert.equal(await old.getByRole('button', { name }).count(), 0, `${name}, ${at}`);
+    if (at !== 'list') await old.getByRole('button', { name: 'Copy review' }).waitFor();
     if (at !== 'list') for (const key of ['a', 'Enter']) { await old.locator('body').press(key); assert.equal(await old.locator('dialog[open]').count(), 0, key); }
   }
   await later.keyboard.press('Escape');
@@ -380,7 +382,7 @@ test('a first round that nobody reviewed still asks for a review', async (t) => 
   assign(dir);
   report(dir);
   const p = await open(t, dir, undefined, 'light', null);
-  await p.frameLocator('#board').getByRole('button', { name: 'Finish review' }).waitFor();
+  await p.frameLocator('#board').getByRole('button', { name: 'Start with Flow a' }).waitFor();
 });
 
 test('evidence opens large, and a phone picture shows in a phone of the right shape', async (t) => {
@@ -439,10 +441,11 @@ test('a finding shows its phone picture on every phone the walk recorded, and so
   await p.click('[data-view=workflows]');
   const board = p.frameLocator('#board');
   await board.locator('html[data-ready]').waitFor();
-  await board.getByRole('button', { name: /^Phone/ }).click();
-  const phoneButtons = board.locator('#top [data-phone]');
-  await phoneButtons.first().waitFor(); // each phone has a button once the phone pictures have loaded
-  assert.deepEqual(await phoneButtons.evaluateAll((all) => all.map((b) => b.getAttribute('aria-label').replace(/,.*/, ''))), names);
+  await board.getByRole('button', { name: 'Phone', exact: true }).click();
+  const phones = board.getByRole('group', { name: 'Phone size' }).getByRole('button');
+  assert.deepEqual(await phones.evaluateAll((all) => all.map((b) => b.querySelector('span').firstChild.data)), names);
+  await phones.last().click();
+  await board.getByRole('button', { name: 'Phone, iPhone SE' }).waitFor();
 });
 
 test('an iPhone audit names the simulator it used, and its requests say how to test a new build', async (t) => {

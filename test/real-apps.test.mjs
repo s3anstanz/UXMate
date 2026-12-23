@@ -7,11 +7,10 @@ import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { launchBrowser, openWeb } from '../skills/uxmate/scripts/lib/drivers/web.mjs';
-import { startReview } from '../skills/uxmate/scripts/lib/review.mjs';
+import { openWeb } from '../skills/uxmate/scripts/lib/drivers/web.mjs';
 import { initProject, readState } from '../skills/uxmate/scripts/lib/state.mjs';
 import { walkSteps } from '../skills/uxmate/scripts/lib/walk.mjs';
-import { flow, projectWith, proposal, tempProject } from './helpers.mjs';
+import { tempProject } from './helpers.mjs';
 
 const CSS = `<style>.over{position:fixed;inset:0;background:#0006}.panel{position:fixed;right:0;top:0;width:420px;height:100%;background:#fff;padding:20px;box-sizing:border-box}
 label.card{position:relative;display:block;width:300px;padding:14px}label.card input{position:absolute;right:14px;top:16px}label.card span{position:absolute;inset:0;z-index:1}</style>`;
@@ -111,17 +110,4 @@ test('init still protects the folder when git ignores only some of its files', (
   git('init', '-q'); writeFileSync(join(dir, '.git', 'info', 'exclude'), '.uxmate/config.json\n');
   assert.deepEqual(initProject(dir, { baseUrl: url }), { gitignore: true });
   assert.match(readFileSync(join(dir, '.gitignore'), 'utf8'), /^\.uxmate\/\*$/m);
-});
-
-test('the workflow list does not cover the race', async t => {
-  const review = await startReview(projectWith([flow('w', { proposal })])), browser = await launchBrowser(process.cwd());
-  t.after(async () => { await browser.close(); await review.close(); });
-  for (const width of [1160, 1440, 1920]) {
-    const page = await browser.newPage({ viewport: { width, height: 900 }, reducedMotion: 'reduce' });
-    await page.goto(review.url); await page.locator('html[data-ready]').waitFor();
-    await page.locator('#labels .place').first().click(); await page.locator('#review-rail').waitFor(); await page.keyboard.press('r'); await page.locator('.race').waitFor();
-    const hidden = await page.evaluate(() => { const lane = document.querySelector('.lane').getBoundingClientRect(), rail = document.querySelector('#review-rail').getBoundingClientRect(); return Math.max(0, Math.round(rail.right - lane.left)); });
-    assert.equal(hidden, 0, `${hidden} px of the left lane is covered at ${width} wide`);
-    await page.keyboard.press('Escape'); await page.close();
-  }
 });

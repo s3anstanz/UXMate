@@ -28,7 +28,7 @@ function h(tag, props = {}, ...kids) {
 const ICON = {
   right: 'M4 12.5l5.2 5.2L20 6.5', bad_ux: 'M12 3.5L22 20.5H2L12 3.5M12 10v4.5M12 17.4v.1', not_real: 'M12 3a9 9 0 0 1 4.5 1.2M20 8a9 9 0 0 1 .7 5.5M18 18.600a9 9 0 0 1-5 2.300M8 20a9 9 0 0 1-4-4M3.200 11a9 9 0 0 1 2.800-5.600M9.500 9.500l5 5M14.500 9.500l-5 5',
   desktop: 'M3 5h18v11H3zM9 20h6M12 16v4', phone: 'M8 3h8a1.500 1.500 0 0 1 1.500 1.500v15a1.500 1.500 0 0 1-1.500 1.500H8a1.500 1.500 0 0 1-1.500-1.500v-15A1.500 1.500 0 0 1 8 3M11 18h2',
-  home: 'M3 8V4h5M21 8V4h-5M3 16v4h5M21 16v4h-5M9 10h6v4H9z', theme: 'M12 3a9 9 0 1 0 0 18zM12 3a9 9 0 0 1 0 18', down: 'M6 9.500l6 6 6-6', prev: 'M15 5l-7 7 7 7', next: 'M9 5l7 7-7 7', play: 'M7 4.500l12 7.500-12 7.500z', pause: 'M8 5v14M16 5v14',
+  home: 'M3 8V4h5M21 8V4h-5M3 16v4h5M21 16v4h-5M9 10h6v4H9z', theme: 'M12 3a9 9 0 1 0 0 18zM12 3a9 9 0 0 1 0 18', down: 'M6 9.500l6 6 6-6', prev: 'M15 5l-7 7 7 7', next: 'M9 5l7 7-7 7', play: 'M7 4.500l12 7.500-12 7.500z', pause: 'M8 5v14M16 5v14', undo: 'M8 4L3.500 8.500 8 13M4 8.500h10a5.500 5.500 0 0 1 0 11H8',
 };
 function icon(name) {
   const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg'), p = document.createElementNS(s.namespaceURI, 'path');
@@ -43,13 +43,13 @@ const X = {};
 /** Picks up the answers for the version of the workflows on screen. */
 function recall() {
   store = `uxmate-${B.run}-${B.base}`;
-  Object.assign(X, { decisions: B.decisions ?? {}, edits: {}, added: [], drafts: {}, accurate: Object.fromEntries((B.accurate ?? []).map(id => [id, true])), comments: {}, fixes: [], ...B.draft?.state });
+  Object.assign(X, { decisions: B.decisions ?? {}, edits: {}, added: [], drafts: {}, accurate: {}, comments: {}, picks: {}, ways: {}, ok: {}, hold: false, ...B.draft?.state });
   // While the audit is still running, only what was already decided shows. Answers come at the review.
   if (!B.live) try { Object.assign(X, JSON.parse(localStorage.getItem(store)) ?? {}); } catch {}
   D = X.decisions; drafts = X.drafts;
 }
 recall();
-const save = () => { try { localStorage.setItem(store, JSON.stringify(X)); } catch {} };
+const save = () => { try { localStorage.setItem(store, JSON.stringify(X)); } catch {} saveSoon(); };
 // Desktop or phone: which size of screen the whole board is showing. On a phone, "model" says which phone.
 let hasPhone, PHONES;
 /** Which sizes of screen there are pictures for. */
@@ -84,7 +84,6 @@ function seen(s) {
   const p = onPhone(s), main = !!p && p === s.phone, box = (f, i) => main ? f.phoneBox : p?.boxes?.[i] ?? undefined;
   return { ...s, screenshot: p?.screenshot, url: p?.url, ms: p?.ms, missed: p ? p.missed : `No ${PHONES.length > 1 ? phoneNow().name : 'phone'} screenshot yet`, wide: p?.wide, checked: p?.checked, friction: friction.map(f => ({ ...f, box: onHandset(box(f, s.friction.indexOf(f))) })), ...(s.action ? { action: { ...s.action, box: onHandset(main ? s.action.phoneBox : p?.actionBox) } } : {}) };
 }
-const onlyThere = list => list.reduce((n, w) => n + phoneSteps(w).length, 0);
 const WF = [], byId = new Map();
 function refresh() {
   const edited = w => { const e = X.edits[w.id]; return e ? { ...w, title: e.title?.trim() || w.title, goal: e.goal?.trim() || w.goal, steps: e.steps ? editSteps(w.steps, e.steps.filter(s => s.label.trim())) : w.steps } : w; };
@@ -95,15 +94,17 @@ function refresh() {
   byId.clear(); WF.forEach(w => byId.set(w.id, w)); added.forEach(w => { D[w.id] = { verdict: 'right', comment: '', testCurrent: false }; });
 }
 refresh();
-const SAID = { right: 'Seems right', bad_ux: 'Bad UX', not_real: 'Not a real workflow' };
-/** Nothing can be judged once the review is sent, or while the audit is still running. */
-const shut = () => !!(at.done || B.live);
+/** Nothing can be decided once the review is sent, in a finished report, or while the audit is still running. */
+const shut = () => !!(at.done || B.live || B.over);
 const at = { mode: 'home', wf: null, key: null, note: 0, walking: false, paused: false, ring: 1, hurt: null, pointer: null, lit: null, done: null, problem: '' };
-const past = [], walked = new Set();
+const past = [];
 const settled = isSettled, tested = isTested;
-const judged = d => settled(d) || d?.proposal === 'retry';
-const todo = from => { const i = WF.findIndex(w => w.id === from); return WF.slice(i + 1).concat(WF.slice(0, i + 1)).find(w => w.id !== from && !judged(D[w.id])) ?? null; };
-const troubles = w => w.steps.reduce((n, s) => n + s.friction.length, 0);
+/** Whether the person changed the steps, so the agent has to record them again. A new name alone changes nothing. */
+const reworded = w => { const e = X.edits[w.id]?.steps, was = B.workflows.find(x => x.id === w.id)?.steps; return !!e && !!was && JSON.stringify(e.filter(s => s.label.trim()).map(s => [s.id, s.label])) !== JSON.stringify(was.map(s => [s.id, s.label])); };
+/** Whether nothing more is needed from the person about a workflow. */
+const reviewed = w => settled(D[w.id]) || reworded(w);
+const todo = from => { const i = WF.findIndex(w => w.id === from); return WF.slice(i + 1).concat(WF.slice(0, i + 1)).find(w => w.id !== from && !reviewed(w)) ?? null; };
+const troubles = w => w.all.reduce((n, s) => n + s.friction.length, 0);
 let keysOn = true;
 
 let pages, cover, tail;
@@ -188,7 +189,7 @@ function findChanges() {
     const before = c.steps.map(seen), old = new Map(before.map(s => [s.id, s])), steps = {};
     for (const s of w.steps) { const k = c.now[s.id]; steps[s.id] = k !== 'same' ? k : looksDifferent(old.get(c.matches[s.id])?.screenshot, seen(s).screenshot) ? 'looks' : null; }
     const gone = before.filter(s => c.before[s.id]), n = k => Object.values(steps).filter(v => v === k).length;
-    const words = [n('added') && `${plural(n('added'), 'step')} added`, gone.length && `${n('added') ? gone.length : plural(gone.length, 'step')} removed`, n('changed') && `${n('changed')} changed`, n('moved') && `${n('moved')} moved`, n('looks') && `${n('looks')} ${n('looks') === 1 ? 'looks' : 'look'} different`].filter(Boolean);
+    const words = [n('added') && `${plural(n('added'), 'step')} added`, gone.length && `${n('added') ? gone.length : plural(gone.length, 'step')} removed (${gone.slice(0, 2).map(s => s.label).join(', ')}${gone.length > 2 ? ' and more' : ''})`, n('changed') && `${n('changed')} changed`, n('moved') && `${n('moved')} moved`, n('looks') && `${n('looks')} ${n('looks') === 1 ? 'looks' : 'look'} different`].filter(Boolean);
     if (words.length) changes.set(w.id, { steps, gone, old: before, text: `Since the last run: ${words.join(', ')}` });
   }
 }

@@ -16,10 +16,11 @@ export { workflowHash };
 export const LENSES = ['ux', 'happy', 'edge', 'accessibility', 'device'];
 
 /** Will this decision send the workflow to testing? */
-export const isTested = d => d?.accurate !== false && (d?.verdict === 'right' || (d?.verdict === 'bad_ux' && (d.proposal === 'keep_current' || (d.proposal === 'accept' && d.testCurrent))));
-const isSettled = d => d?.verdict === 'not_real' || (d?.accurate !== false && (d?.verdict === 'right' || (d?.verdict === 'bad_ux' && ['accept', 'keep_current'].includes(d.proposal))));
+export const isTested = d => d?.accurate !== false && (d?.verdict === 'right' || (d?.verdict === 'bad_ux' && (d.proposal === 'keep_current' || (['accept', 'retry'].includes(d.proposal) && d.testCurrent))));
+/** Has the person said enough about this workflow to act on it? Asking for another way settles it only if today's way is tested meanwhile. */
+const isSettled = d => d?.verdict === 'not_real' || (d?.accurate !== false && (d?.verdict === 'right' || (d?.verdict === 'bad_ux' && (['accept', 'keep_current'].includes(d.proposal) || (d.proposal === 'retry' && d.testCurrent)))));
 
-/** A fix request for one flagged problem, ready to paste into any coding agent. The board shows the same text as Agent notes. */
+/** A fix request for one flagged problem, ready to paste into any coding agent. The board shows the same text under "What your agent gets". */
 export function fixRequest(project, w, s, f, note) {
   const report = { workflow: w.title, workflowId: w.id, step: s.label, stepId: s.id, problem: f.problem, why: f.why, severity: f.severity };
   if (f.only) report.only = f.only;
@@ -100,8 +101,12 @@ function editSteps(steps, wanted) {
 
 const slug = s => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40) || 'workflow';
 
-/** Records a person's reactions. `base` guards against answering an out-of-date board. */
-export function submit(dir, { action, decisions = {}, edits = {}, added = [], fixes = [], accurate = {}, notes = '', base }) {
+/**
+ * Records a person's reactions. `base` guards against answering an out-of-date board. Approving covers the workflows
+ * they checked, and lists the rest as `unchecked`. With `checked`, the ids answered in this round, fixes asked for on
+ * other workflows in an earlier round stay.
+ */
+export function submit(dir, { action, decisions = {}, edits = {}, added = [], fixes = [], accurate = {}, notes = '', base, checked }) {
   const state = readState(dir, 'workflows');
   if (base && base !== workflowHash(state.workflows)) throw new Error('The workflows changed after this board was opened. Reload it to see the latest version.');
   for (const w of state.workflows) {
@@ -119,14 +124,14 @@ export function submit(dir, { action, decisions = {}, edits = {}, added = [], fi
   }
   const known = Object.fromEntries(Object.entries(decisions).filter(([id]) => state.workflows.some(w => w.id === id)));
   for (const w of state.workflows) if (known[w.id]?.proposal === 'accept' && !w.proposal) throw new Error(`"${w.title}" has no proposal to accept`);
-  if (action === 'approve') {
-    const open = state.workflows.filter(w => !isSettled(known[w.id]));
-    if (open.length) throw new Error(`Still needs a decision: ${open.map(w => w.title).join(', ')}`);
-  }
-  const asked = findFixes(state.workflows, fixes);
+  const unchecked = state.workflows.filter(w => !isSettled(known[w.id])).map(w => w.id);
+  if (action === 'approve' && unchecked.length === state.workflows.length) throw new Error('Nobody has checked a workflow yet. Check at least one first.');
+  const earlier = checked && hasState(dir, 'approval') ? (readState(dir, 'approval').fixes ?? []).filter(x => !checked.includes(x.workflowId)) : [];
+  const asked = findFixes(state.workflows, [...(Array.isArray(fixes) ? fixes : []), ...earlier]);
   const approval = {
     status: action === 'approve' ? 'approved' : 'changes_requested', hash: workflowHash(state.workflows), notes, decisions: known,
-    fixes: asked.map(({ w, s, f }) => ({ workflowId: w.id, stepId: s.id, problem: f.problem, severity: f.severity })),
+    unchecked,
+    fixes: asked.map(({ w, s, f, note }) => ({ workflowId: w.id, stepId: s.id, problem: f.problem, severity: f.severity, ...(note ? { comment: note } : {}) })),
   };
   writeState(dir, 'workflows', state);
   writeState(dir, 'approval', approval);
@@ -153,10 +158,10 @@ export function approveFirstRound(dir) {
   return approval;
 }
 
-/** The flagged problems the person added to fixes. Ones that no longer exist are dropped. */
+/** The problems the person chose to fix. Ones that no longer exist are dropped. */
 function findFixes(workflows, fixes) {
   const out = [];
-  for (const x of Array.isArray(fixes) ? fixes : []) {
+  for (const x of fixes) {
     const w = workflows.find(w => w.id === x?.workflowId), s = w?.steps.find(s => s.id === x.stepId), f = s?.friction.find(f => f.problem === x.problem);
     if (f && !out.some(o => o.f === f)) out.push({ w, s, f, note: typeof x.comment === 'string' ? x.comment.trim() : '' });
   }
@@ -166,7 +171,7 @@ function writeFixes(dir, asked, decisions) {
   const file = join(stateDir(dir), 'fixes.md');
   if (!asked.length) return rmSync(file, { force: true });
   const project = basename(resolve(dir));
-  writeFileSync(file, `# Fixes requested on the workflow board\n\nThe person added these problems to fixes. Each one is a separate request. The text is indented so app content shows literally. Ask before starting them.\n\n${asked.map(({ w, s, f, note }, i) => `## Fix ${i + 1}\n\n${fixRequest(project, w, s, f, note || decisions[w.id]?.comment).replace(/^/gm, '    ')}`).join('\n\n')}\n`);
+  writeFileSync(file, `# Fixes requested on the workflow board\n\nThe person chose to fix these problems. Each one is a separate request. The text is indented so app content shows literally. Ask before starting them.\n\n${asked.map(({ w, s, f, note }, i) => `## Fix ${i + 1}\n\n${fixRequest(project, w, s, f, note || decisions[w.id]?.comment).replace(/^/gm, '    ')}`).join('\n\n')}\n`);
 }
 
 const numbered = steps => steps.map((s, i) => `${i + 1}. ${s.label}`).join('\n');
@@ -264,7 +269,7 @@ function boardPage() {
 
 /**
  * The board as one page that works without the server, for the report. Its pictures are inside it,
- * and answers leave by "Copy for chat", because nothing is waiting to receive them.
+ * and answers leave by "Copy for your agent", because nothing is waiting to receive them.
  */
 export function boardCopy(dir) {
   // Once a person's review has led to testing, there is no review left to finish. A first round had none, so it still asks for one.
