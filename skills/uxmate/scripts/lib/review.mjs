@@ -240,7 +240,7 @@ export function boardData(dir, live, { crawl, walks = [] } = {}) {
   const checkable = memory.improvements.filter(i => i.acceptedRun < memory.run);
   // What was asked for in an earlier round of this run, so a problem that was skipped then still shows as skipped.
   const sent = hasState(dir, 'approval') ? readState(dir, 'approval') : { decisions: {} };
-  const asked = Object.fromEntries(Object.keys(sent.decisions).map(id => [id, (sent.fixes ?? []).filter(f => f.workflowId === id).map(f => `${id}/${f.stepId}/${f.problem}`)]));
+  const asked = Object.fromEntries([...new Set([...Object.keys(sent.decisions), ...(sent.fixes ?? []).map(f => f.workflowId)])].map(id => [id, (sent.fixes ?? []).filter(f => f.workflowId === id).map(f => `${id}/${f.stepId}/${f.problem}`)]));
   // Notes on those fixes. The workflow's own note was added to each, and it is kept with the decision.
   const notes = Object.fromEntries(findFixes(workflows, sent.fixes ?? []).map(({ w, s, f, note }) => { const own = sent.decisions[w.id]?.comment; return [`${w.id}/${s.id}/${f.problem}`, own && note.endsWith(own) ? note.slice(0, -own.length).trim() : note]; }).filter(([, note]) => note));
   const draft = hasState(dir, 'review-draft') ? readState(dir, 'review-draft') : null;

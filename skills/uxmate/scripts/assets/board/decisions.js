@@ -228,8 +228,8 @@ function reviewText() {
     ...WF.map(w => [
       `    ${literal(w.title)} (${w.id})`,
       `    ${answer(w)} · ${plural(willTest() ? checks(w) : 0, 'check')}`,
-      wayOf(w) === 'accept' && settled(D[w.id]) && '    Better way — Build it',
-      wayOf(w) === 'retry' && settled(D[w.id]) && '    Better way — Suggest another one',
+      wayOf(w) === 'accept' && settled(D[w.id]) && D[w.id].verdict !== 'not_real' && '    Better way — Build it',
+      wayOf(w) === 'retry' && settled(D[w.id]) && D[w.id].verdict !== 'not_real' && '    Better way — Suggest another one',
       X.edits[w.id] && `    What the user wants — ${literal(w.goal)}`,
       (w.added || X.edits[w.id]) && '    Steps — ' + literal(w.steps.map(s => s.label).join(' → ')),
       ...(X.ok[w.id] ? problemsOf(w) : problemsOf(w).filter(stillAsked)).map(p => `    ${!X.ok[w.id] || wanted(p) ? 'Fix' : 'Skip'} — ${literal(`${p.f.problem} (step: ${p.s.label}${p.f.only ? `, ${SIZE[p.f.only]}` : ''})`)}`),

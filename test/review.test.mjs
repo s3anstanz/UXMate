@@ -737,6 +737,21 @@ test('a fix from an earlier round keeps its note, and can be removed before send
   await sendIt(page); assert.deepEqual((await review.done).fixes, []);
 });
 
+test('a fix that is still asked for shows on the board, also when its workflow has no decision any more', () => {
+  const dir = projectWith([flow('a', { steps: [step('one', [], { ...shot('one'), friction })] }), flow('b')]);
+  submit(dir, { action: 'feedback', decisions: { a: right }, fixes: [{ workflowId: 'a', stepId: 'one', problem: 'Extra screen' }] });
+  submit(dir, { action: 'feedback', decisions: { b: right }, checked: ['b'] });
+  assert.deepEqual(boardData(dir).asked.a, ['a/one/Extra screen']);
+});
+
+test('a better way asked for before the workflow was left out is not in the text for the agent', async t => {
+  const { page, dir, review } = await board(t, [flow('a', { steps: [step('one', [], shot('one'))] }), flow('b')]);
+  await visit(page, /Flow a/); await notQuite(page, /It should be easier/); await notQuite(page, /People don.t do this/);
+  await visit(page, /Flow b/); await pressButton(page.locator('#dock'), 'Yes, next'); await sendIt(page); await review.done;
+  const text = readFileSync(join(dir, '.uxmate', 'review-feedback.md'), 'utf8');
+  assert.match(text, /Left out/); assert.doesNotMatch(text, /Suggest another one/);
+});
+
 test('changing one answer from an earlier round leaves the other skipped problems skipped', async t => {
   const small = { problem: 'Gray text', why: 'Hard to read', severity: 'low' };
   const { page, review } = await board(t, [flow('a', { steps: [step('one', [], { ...shot('one'), friction: [...friction, small] })] }), flow('b')], { setup: dir => submit(dir, { action: 'feedback', decisions: { a: right } }) }), list = listOf(page);
