@@ -14,6 +14,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Changed
 
+- The review ends on one **Finish review** button, and the board says which answer a workflow still needs.
 - Screens of an iPhone app show in full, inside a phone, on the live page, the board and in the report.
 - `uxmate setup-ios` now checks for Appium and can install it. It no longer creates a "UXMate iPhone" simulator, which audits never used. If you have one, you can delete it in Xcode.
 
