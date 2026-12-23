@@ -35,7 +35,7 @@ test('a version without release notes cannot be released', () => {
   assert.match(r.stdout + r.stderr, /no notes/);
 });
 
-test('commit rules refuse attribution, except in commits GitHub made when it squash-merged', () => {
+test('commit rules refuse attribution, but allow the co-author lines GitHub adds when it squash-merges', () => {
   const dir = mkdtempSync(join(tmpdir(), 'uxmate-commits-'));
   const git = (args, env = {}) => execFileSync('git', args, { cwd: dir, encoding: 'utf8', env: { ...process.env, GIT_AUTHOR_NAME: 'Someone', GIT_AUTHOR_EMAIL: 'someone@example.test', GIT_COMMITTER_NAME: 'Someone', GIT_COMMITTER_EMAIL: 'someone@example.test', ...env } }).trim();
   const check = (base, head) => spawnSync('bash', [join(root, '.github/scripts/check-commits.sh'), base, head], { cwd: dir, encoding: 'utf8', env: { ...process.env, PR_TITLE: '' } });
@@ -44,6 +44,10 @@ test('commit rules refuse attribution, except in commits GitHub made when it squ
   const base = git(['rev-parse', 'HEAD']);
   git(['commit', '-q', '--allow-empty', '-m', 'Squashed (#1)\n\nCo-authored-by: Claude <noreply@anthropic.com>'], { GIT_COMMITTER_NAME: 'GitHub', GIT_COMMITTER_EMAIL: 'noreply@github.com' });
   assert.equal(check(base, git(['rev-parse', 'HEAD'])).status, 0);
+  const squashed = git(['rev-parse', 'HEAD']);
+  git(['commit', '-q', '--allow-empty', '-m', 'Squashed (#2)\n\nClaude-Session: https://claude.ai/code/x'], { GIT_COMMITTER_NAME: 'GitHub', GIT_COMMITTER_EMAIL: 'noreply@github.com' });
+  assert.equal(check(squashed, git(['rev-parse', 'HEAD'])).status, 1);
+  git(['reset', '-q', '--hard', squashed]);
   git(['commit', '-q', '--allow-empty', '-m', 'Mine\n\nCo-authored-by: Claude <noreply@anthropic.com>']);
   const result = check(base, git(['rev-parse', 'HEAD']));
   assert.equal(result.status, 1);
