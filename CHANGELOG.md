@@ -31,6 +31,7 @@ If you are on 0.1.0, run `npx skills update uxmate` once to get this release. Af
 ### Fixed
 
 - UXMate waits for data to load after each click, so screenshots no longer catch loading placeholders and steps no longer act on the wrong record.
+- An iPhone check waits for a loading screen to finish before it decides whether the step worked.
 - The board marks a problem as not verified unless it was seen in the running app during this audit.
 - An audit that nobody reviewed is kept, so the next one can still show what changed.
 - An iPhone audit waits for the app to get past its launch screen and loading spinners before it takes a picture.
