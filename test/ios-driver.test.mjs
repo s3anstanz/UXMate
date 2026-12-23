@@ -324,9 +324,9 @@ test('checks can say that something is gone, or that a switch is on or off', asy
   await driver.start();
   await driver.act({ type: 'click', accessibilityIdentifier: 'task.1' });
   assert.deepEqual(await driver.check({ accessibilityIdentifier: 'task.1', absent: true }), { passed: true });
-  assert.deepEqual(await driver.check({ accessibilityIdentifier: 'detail.title', absent: true }), { passed: false, saw: 'It was still on the screen' });
-  assert.deepEqual(await driver.check({ accessibilityIdentifier: 'remind', on: true }), { passed: true });
-  assert.deepEqual(await driver.check({ accessibilityIdentifier: 'remind', on: false }), { passed: false, saw: 'It was on' });
+  assert.deepEqual(await driver.check({ accessibilityIdentifier: 'detail.title', absent: true }), { passed: false, saw: 'It was still on the screen', name: 'Pick up coffee' });
+  assert.deepEqual(await driver.check({ accessibilityIdentifier: 'remind', on: true }), { passed: true, name: 'Remind me' });
+  assert.deepEqual(await driver.check({ accessibilityIdentifier: 'remind', on: false }), { passed: false, saw: 'It was on', name: 'Remind me' });
   assert.deepEqual(await driver.check({ accessibilityIdentifier: 'missing' }), { passed: false, saw: 'It was not on the screen' });
 });
 
