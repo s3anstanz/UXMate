@@ -1,14 +1,16 @@
 import { writeResults } from './results.mjs';
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { boardCopy } from './review.mjs';
-import { isTested } from './standing.mjs';
+import { boardCopy, decisionsNow } from './review.mjs';
+import { isAbout, isTested, listed, wasSkipped } from './standing.mjs';
+import { loadLine } from './line.mjs';
 import { improvementStatus, loadMemory } from './memory.mjs';
 import { hasState, listPending, listState, readState, stateDir, workflowHash } from './state.mjs';
 
 const ORDER = ['critical', 'high', 'medium', 'low'];
 const bySeverity = (a, b) => ORDER.indexOf(a.severity) - ORDER.indexOf(b.severity);
 export const LENS = { ux: 'Simulated user', happy: 'Happy path', edge: 'Edge cases', accessibility: 'Accessibility', device: 'Devices', recheck: 'Recheck of a known issue', verify: 'Check that an improvement was built' };
+const plural = (n, one) => `${n} ${n === 1 ? one : `${one}s`}`;
 const STATUS = { accepted: 'Not checked yet', built: 'Built', partly_built: 'Partly built', not_built: 'Not built', regressed: 'Was built, now broken' };
 
 /** Why a bug does not count yet, or nothing once a second tester has repeated it with evidence. */
@@ -72,28 +74,51 @@ export function report(dir, { issueIds } = {}) {
     const result = completed.get(`${i.workflowId}--verify`);
     return result ? { ...i, status: improvementStatus(i, result), checked: i.checks.map(text => result.checks?.find(c => c.text === text) ?? { text, passed: false, evidence: 'Not checked' }) } : i;
   });
-  const out = { partial: target, bugs, known, fixed, ignored, ux, unconfirmed, untested, improvements };
+  const about = f => f.workflowId ?? assignments.find(a => a.id === f.assignmentId)?.workflowId;
+  const sent = target ? [] : loadLine(dir).items.filter(i => workflows.some(w => w.id === i.id)), untold = r => [...bugs, ...known, ...ux, ...unconfirmed].every(f => f.title !== r.problem || about(f) !== r.workflowId);
+  // What the person sent from the board and got back fixed, unless it is there again. Workflows can be renamed or removed after that.
+  const still = r => {
+    const w = workflows.find(w => w.id === r.workflowId);
+    return !!w && listed(w).some(p => isAbout(r, p, w)) || !untold(r);
+  };
+  const repaired = target ? [] : (loadLine(dir).repaired ?? []).filter(r => !still(r));
+  // Problems on the steps that nobody fixed, apart from the ones the person chose to leave. A workflow that was left out has none.
+  // The line knows best what was skipped. A workflow that came back has no approval until it gets a new answer.
+  // An answer counts here exactly as on the board: also from an earlier audit, but not once its workflow has changed.
+  const said = decisionsNow(dir), answerTo = w => sent.find(i => i.id === w.id) ?? said[w.id] ?? {};
+  const left = target ? [] : workflows.filter(w => said[w.id]?.verdict !== 'not_real').flatMap(w => listed(w).map(p => ({ workflowId: w.id, ...p, chosen: wasSkipped(answerTo(w), p, w) })));
+  const open = left.filter(p => !p.chosen), leftAlone = left.filter(p => p.chosen);
+  // A bug that testing shows is in its own list already. It is named here as well when the person chose to leave it.
+  for (const f of [...bugs, ...known, ...unconfirmed]) {
+    const w = workflows.find(w => w.id === about(f)), p = { workflowId: w?.id, stepId: `found-${f.id}`, problem: f.title };
+    if (w && wasSkipped(answerTo(w), p, w) && !leftAlone.some(x => x.workflowId === p.workflowId && x.problem === p.problem)) leftAlone.push(p);
+  }
+  const out = { partial: target, bugs, known, fixed, repaired, open, leftAlone, ignored, ux, unconfirmed, untested, improvements };
 
   const name = id => workflows.find(w => w.id === assignments.find(a => a.id === id)?.workflowId)?.title ?? id;
   const nameOf = f => f.assignmentId ? name(f.assignmentId) : workflows.find(w => w.id === f.workflowId)?.title ?? f.workflowId;
   const sections = [
     [memory.run > 1 ? 'New bugs' : 'Confirmed bugs', 'Each was reproduced by a second agent.', bugs, again],
     ...(known.length ? [['Still there', 'Known from an earlier run.', known, i => i.returned ? 'Fixed before, now back' : `First seen in run ${i.firstRun}`]] : []),
-    ['UX findings', 'From simulated users. Treat these as hypotheses to check with real people.', ux, f => again(f) || 'Simulated user'],
+    ['Ideas', 'Not broken, but could be better. They come from simulated users, so check them with real people.', ux, f => again(f) || 'Simulated user'],
     ['Unconfirmed', 'Not proven, so not counted as bugs.', unconfirmed, doubt],
   ];
   // A first round is small and unreviewed, so the report says so before any count.
   const firstRound = !target && hasState(dir, 'approval') && readState(dir, 'approval').firstRound;
-  const scope = !started ? 'Nothing has been tested yet. Run "uxmate review" to judge the workflows.' : target ? `Partial coverage: ${target} only.`
-    : firstRound ? `First round only: ${new Set(assignments.map(a => a.workflowId)).size} of ${workflows.length} workflows were picked for testing. Run "uxmate review" to judge them and test more.` : '';
-  const md = ['# UXMate report', '', `${bugs.length} ${memory.run > 1 ? 'new' : 'confirmed'} bugs, ${known.length ? `${known.length} still there, ` : ''}${fixed.length ? `${fixed.length} fixed, ` : ''}${ux.length} UX findings, ${unconfirmed.length} unconfirmed, ${untested.length} checks not completed.`, ''];
+  const scope = !started ? 'Nothing has been tested yet. Run "uxmate review" to check the workflows.' : target ? `Partial coverage: ${target} only.`
+    : firstRound ? `First round only: ${new Set(assignments.map(a => a.workflowId)).size} of ${workflows.length} workflows were picked for testing. Run "uxmate review" to check them and test more.` : '';
+  const md = ['# UXMate report', '', `${repaired.length ? `${plural(repaired.length, 'problem')} fixed in this review, ` : ''}${plural(bugs.length, `${memory.run > 1 ? 'new' : 'confirmed'} bug`)}, ${known.length ? `${known.length} still there, ` : ''}${fixed.length ? `${fixed.length} fixed since the last run, ` : ''}${plural(ux.length, 'idea')}, ${open.length ? `${plural(open.length, 'problem')} not fixed yet, ` : ''}${unconfirmed.length} unconfirmed, ${plural(untested.length, 'check')} not completed.`, ''];
   if (scope) md[2] = `${scope} ${md[2]}`;
   const assumed = hasState(dir, 'config') ? readState(dir, 'config').setup?.assumed ?? [] : [];
   // The person can finish after sending only some of the workflows.
-  const decided = hasState(dir, 'approval') ? readState(dir, 'approval').decisions : {}, unsent = started && !target && !firstRound ? workflows.filter(w => !assignments.some(a => a.workflowId === w.id) && decided[w.id]?.verdict !== 'not_real') : [];
+  const unsent = started && !target && !firstRound ? workflows.filter(w => !assignments.some(a => a.workflowId === w.id) && said[w.id]?.verdict !== 'not_real') : [];
+  const titled = r => `${r.problem} (${workflows.find(w => w.id === r.workflowId)?.title ?? r.workflowId})`;
   const lists = [
     ['Workflows nobody approved for testing', unsent.map(w => w.title)],
     ['Assumed without asking', assumed],
+    ['Fixed in this review', repaired.map(titled)],
+    ['Problems not fixed yet', open.map(titled)],
+    ['Problems you chose to leave', leftAlone.map(titled)],
     ['Improvements you accepted', improvements.flatMap(i => [`${i.title}: ${STATUS[i.status]}`, ...(i.checked ?? []).map(c => `${c.passed ? 'Yes' : 'No'}: ${c.text}. ${c.evidence}`)])],
     ['Fixed since the last run', fixed.map(i => `${i.title}: ${recheck(i).notes}`)], ['Seen but ignored', ignored.map(i => `${i.title}: ${i.reason}`)],
   ].filter(([, items]) => items.length);

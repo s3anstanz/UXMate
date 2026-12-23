@@ -43,6 +43,6 @@ export function testing(dir) {
 export function foundSoFar(tests) {
   const all = Object.values(tests).flatMap(w => w.found.filter(f => !f.again)), of = state => all.filter(f => f.state === state).length;
   const bugs = of('confirmed'), checking = of('checking'), ux = of('ux');
-  const parts = [bugs && `${bugs} confirmed ${bugs === 1 ? 'bug' : 'bugs'}`, checking && `${checking} possible ${checking === 1 ? 'bug' : 'bugs'} to repeat`, ux && `${ux} UX ${ux === 1 ? 'finding' : 'findings'}`].filter(Boolean);
+  const parts = [bugs && `${bugs} confirmed ${bugs === 1 ? 'bug' : 'bugs'}`, checking && `${checking} possible ${checking === 1 ? 'bug' : 'bugs'} to repeat`, ux && `${ux} ${ux === 1 ? 'idea' : 'ideas'}`].filter(Boolean);
   return parts.length ? `So far: ${parts.join(', ')}.` : undefined;
 }

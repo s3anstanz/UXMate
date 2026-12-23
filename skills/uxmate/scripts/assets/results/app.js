@@ -72,7 +72,7 @@ $('.stats').replaceChildren(
     bugs.length,
     bugs.filter((r) => ['high', 'critical'].includes(r.severity)).length + ' high or critical',
   ),
-  stat('UX findings', ux.length, ux.length ? 'To review' : ''),
+  stat('Ideas', ux.length, ux.length ? 'To review' : ''),
   stat('Incomplete', untested.length, total ? '' : 'No assignments'),
 );
 const gaps = untested.map((a) => a.workflow + ' · ' + a.label + ' — ' + a.reason);
@@ -111,7 +111,7 @@ function draw(focus = false) {
     const kind = tab.dataset.f;
     tab.setAttribute('aria-pressed', filter === kind);
     tab.textContent =
-      { All: 'All', bug: 'Bugs', ux: 'UX' }[kind] +
+      { All: 'All', bug: 'Bugs', ux: 'Ideas' }[kind] +
       ' ' +
       matches.filter((r) => kind === 'All' || r.kind === kind).length;
   }
@@ -122,7 +122,7 @@ function draw(focus = false) {
     const b = document.createElement('button');
     b.className = 'item';
     b.setAttribute('aria-pressed', r === active);
-    const label = [r.severity, r.kind === 'ux' ? 'UX' : r.kind, r.workflow, r.device].join(' · ');
+    const label = [r.severity, r.kind === 'ux' ? 'idea' : r.kind, r.workflow, r.device].join(' · ');
     b.append(
       node('i', 'mark ' + r.severity[0].toUpperCase() + r.severity.slice(1)),
       node('span', '', node('strong', '', r.title), node('small', '', label)),
@@ -158,7 +158,7 @@ function draw(focus = false) {
   back.style.display = 'none';
   const badge = bug
     ? node('span', 'tag', icon('check'), ' Confirmed bug')
-    : node('span', 'tag ux', ux ? 'UX hypothesis' : 'Unconfirmed');
+    : node('span', 'tag ux', ux ? 'Idea' : 'Unconfirmed');
   function arrow(id, label, key) {
     const button = node('button', '', icon(key));
     button.id = id;

@@ -305,7 +305,7 @@ const commands = {
   report() {
     const r = report(dir);
     if (r.partial) say(`Partial coverage: ${r.partial} only.`);
-    say(`${r.bugs.length} new bugs, ${r.known.length} still there, ${r.fixed.length} fixed, ${r.ux.length} new UX findings, ${r.unconfirmed.length} unconfirmed, ${r.untested.length} not tested\nSaved to .uxmate/report.html. It holds the whole workflow board and the findings, so send that file, not only a summary of it. "uxmate finish" moves it to .uxmate/runs/${loadMemory(dir).run}/.`);
+    say(`${r.repaired.length} fixed in this review, ${r.bugs.length} new ${r.bugs.length === 1 ? 'bug' : 'bugs'}, ${r.known.length} still there, ${r.fixed.length} fixed since the last run, ${r.ux.length} new ${r.ux.length === 1 ? 'idea' : 'ideas'}, ${r.open.length} ${r.open.length === 1 ? 'problem' : 'problems'} not fixed yet, ${r.leftAlone.length} left alone by choice, ${r.unconfirmed.length} unconfirmed, ${r.untested.length} not tested\nSaved to .uxmate/report.html. It holds the whole workflow board and the findings, so send that file, not only a summary of it. "uxmate finish" moves it to .uxmate/runs/${loadMemory(dir).run}/.`);
     for (const i of r.improvements) say(`  improvement "${i.title}": ${i.status.replace('_', ' ')}`);
   },
   async finish() {

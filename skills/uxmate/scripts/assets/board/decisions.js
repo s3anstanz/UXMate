@@ -183,7 +183,7 @@ function renderPanel() {
   if (w.id !== lastFlow) tab = null;
   const inIdeas = ideas.some(p => p.spot === open), other = list.length + (better ? 1 : 0), onIdeas = ideas.length > 0 && (open ? inIdeas : tab ? tab === 'ideas' : !other); if (open) tab = inIdeas ? 'ideas' : 'problems';
   const show = which => () => { if (openOne()) showAll(); tab = which; renderPanel(); };
-  swap(el, h('h2', {}, w.added ? 'You added this' : !n ? shutNow || back || lineOf(w) ? 'No problems left' : 'Nothing to decide here' : shutNow ? plural(list.length, 'problem') : list.length || better ? `${plural(n, 'thing')} to decide` : plural(ideas.length, 'idea')),
+  swap(el, h('h2', {}, w.added ? 'You added this' : !n || stageOf(w) === 'done' && !all.length ? shutNow || back || lineOf(w) ? 'No problems left' : 'Nothing to decide here' : shutNow ? list.length ? plural(list.length, 'problem') : 'No problems left' : list.length || better ? `${plural(n, 'thing')} to decide` : plural(ideas.length, 'idea')),
     h('p', { class: 'lead-in' }, w.added ? 'Your agent takes the screenshots, then tests it.' : onIdeas ? 'Not broken, but could be better. They are skipped unless you choose Fix it.' : list.length ? 'Select one to see it on the screen.' : better ? back ? 'Your agent also suggests a better way.' : 'Your agent found no problems, but suggests a better way.' : 'Your agent found no problems in this workflow.'),
     back ? becameOf(w, back) : null,
     ideas.length && other ? h('div', { class: 'tabs' }, seg('What to show', 'tab', [[list.length ? `Problems ${list.length}` : 'Better way', !onIdeas, show('problems')], [`Ideas ${ideas.length}`, onIdeas, show('ideas')]])) : null,

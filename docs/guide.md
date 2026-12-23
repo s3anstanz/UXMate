@@ -69,7 +69,7 @@ Press ? on the board for every keyboard shortcut.
 
 ## Read your results
 
-Open `.uxmate/report.html` after running `uxmate report`. It always opens on **Workflows**, the whole board: every journey, screen and rough spot, on desktop and phones. **Findings** holds the test results, and you can switch back at any time. In Findings, start with incomplete checks, then filter findings by type or device. Select a finding to inspect the steps, expected and observed behavior, and screenshot evidence. Keyboard users can tab through the findings and dismiss dialogs with Escape.
+Open `.uxmate/report.html` after running `uxmate report`. It always opens on **Workflows**, the whole board: every workflow, screen and problem, on desktop and phones. **Findings** holds the test results, bugs and ideas apart, and you can switch back at any time. In Findings, start with incomplete checks, then filter findings by type or device. Select a finding to inspect the steps, expected and observed behavior, and screenshot evidence. Keyboard users can tab through the findings and dismiss dialogs with Escape.
 
 Use **Copy fix request** to prepare a prompt for your assistant. **Recheck issue** prepares instructions for a saved bug. Neither action runs code. After `uxmate finish`, open the numbered report under `.uxmate/runs/` for the saved issue IDs. The Markdown report is still available.
 

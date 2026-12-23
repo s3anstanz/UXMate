@@ -40,11 +40,11 @@ async function turnToReport() {
 // --- testing: what each workflow's checks have shown so far --------------------------
 const testsOn = id => !B.live || B.live.stage === 5 ? B.testing?.[id] : null;
 const OUTCOME = { passed: 'Passed', issues: 'Found problems', blocked: 'Could not finish' };
-const PROOF = { confirmed: 'Confirmed bug', checking: 'Possible bug, waiting for a second tester', unconfirmed: 'Not confirmed', ux: 'UX finding' };
+const PROOF = { confirmed: 'Confirmed bug', checking: 'Possible bug, waiting for a second tester', unconfirmed: 'Not confirmed', ux: 'Idea' };
 /** How far testing is on one workflow, and what it found. */
 function testLine({ checks, found }) {
   const n = state => found.filter(f => f.state === state).length, bugs = n('confirmed'), maybe = n('checking'), ux = n('ux');
-  const words = [bugs && plural(bugs, 'bug'), maybe && plural(maybe, 'possible bug'), ux && plural(ux, 'UX finding')].filter(Boolean).join(', ');
+  const words = [bugs && plural(bugs, 'bug'), maybe && plural(maybe, 'possible bug'), ux && plural(ux, 'idea')].filter(Boolean).join(', ');
   const over = checks.filter(c => c.outcome), stopped = over.filter(c => c.outcome === 'blocked').length;
   return [over.length < checks.length && `${over.length} of ${plural(checks.length, 'check')} done`, words, stopped && `${stopped} could not finish`].filter(Boolean).join(', ') || (over.every(c => c.outcome === 'passed') ? 'All checks passed' : 'Nothing confirmed');
 }

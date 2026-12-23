@@ -153,7 +153,9 @@ const schemas = {
     'unchecked?': list(id),
   }),
   // What the person sent from the board, in the order the agent takes it.
-  line: obj({ run: count, open: bool, 'finished?': bool, 'told?': bool, items: list(obj({ ...sent, 'before?': obj(sent) })) }),
+  line: obj({ run: count, open: bool, 'finished?': bool, 'told?': bool, items: list(obj({ ...sent, 'before?': obj(sent) })),
+    // Everything fixed so far, over all rounds, for the report. A workflow that is sent again starts over in "items".
+    'repaired?': list(obj({ workflowId: id, stepId: id, problem: text })) }),
   assignments: obj({ 'target?': id, assignments: list(obj({ id, workflowId: id, lens: one('ux', 'happy', 'edge', 'accessibility', 'device', 'recheck', 'verify'), 'issueId?': id })) }),
   findings: finding,
   // Findings of an earlier round of testing. Each stays here until the check that found it is done again.

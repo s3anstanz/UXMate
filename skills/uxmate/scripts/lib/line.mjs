@@ -1,5 +1,6 @@
 import { existsSync, mkdirSync, renameSync, rmdirSync, rmSync, statSync } from 'node:fs';
 import { join } from 'node:path';
+import { isDeepStrictEqual } from 'node:util';
 import { loadMemory } from './memory.mjs';
 import { asOfNow, isNew, listed, isAbout, pathOf, samePath, wasSkipped } from './standing.mjs';
 import { testing } from './testing.mjs';
@@ -165,9 +166,9 @@ export function finishItem(dir, id, note = '') {
   const testable = item.test && sameSteps(item, w);
   // Only the kind of check that found something can show that it is gone. While that check is blocked, the finding stays open.
   const repeated = f => { const own = checks.filter(c => c.name === f.check); return testable && checks.length > 0 && (titles.has(f.title) || (own.length ? own : checks).every(c => c.outcome && c.outcome !== 'blocked')); };
-  const asked = [...item.fixes.filter(f => !f.finding || repeated(f.finding)), ...old.filter(f => isBug(f) && !leaves(item, f, w) && repeated(f)).map(f => ({ problem: f.title }))];
+  const asked = [...item.fixes.filter(f => !f.finding || repeated(f.finding)), ...old.filter(f => isBug(f) && !leaves(item, f, w) && repeated(f)).map(f => ({ problem: f.title, finding: f }))];
   const waiting = old.some(f => !repeated(f) && (isBug(f) && !leaves(item, f, w) || item.fixes.some(x => x.finding?.title === f.title)));
-  const left = [...new Set(asked.filter(still).map(f => f.problem))], fixed = [...new Set(asked.filter(f => !still(f)).map(f => f.problem))].filter(p => !left.includes(p));
+  const gone = asked.filter(f => !still(f)), left = [...new Set(asked.filter(still).map(f => f.problem))], fixed = [...new Set(gone.map(f => f.problem))].filter(p => !left.includes(p));
   if (once.length && !note.trim()) throw new Error(`Only one tester has seen: ${once.join('; ')}. Have another tester repeat it first, with notes and evidence, as references/testers.md says. If no other agent can, say so with --note "...". The person then sees that only one tester saw it.`);
   if (left.length && !note.trim()) throw new Error(`Still listed as a problem: ${left.join('; ')}. If it is fixed, walk the workflow again and remove it from workflows.json, or test it again and remove the finding. If not, say why with --note "...".`);
   if (isUnbuilt(item, w) && !note.trim()) throw new Error('The better way they chose is not built yet. Build it and remove the "proposal" from workflows.json. If you cannot, say why with --note "...".');
@@ -182,7 +183,14 @@ export function finishItem(dir, id, note = '') {
   // The person looks again at anything new: a better way they asked for, steps they changed, or a problem they did not already skip.
   const back = !testable || waiting || item.decision?.proposal === 'retry' || left.length > 0 || isUnbuilt(item, w) || isNew(item, w) || [...of('confirmed'), ...once].some(problem => !wasSkipped(item, { problem }, w));
   dropOutdated(dir);
-  return change(dir, line => { const mine = line.items.find(i => i.id === id); Object.assign(mine, { state: 'done', assigned: testable, ...(testable ? { steps: pathOf(w) } : {}), fixed, left, back, ...(note.trim() ? { note: note.trim() } : {}) }); return mine; });
+  return change(dir, line => {
+    const mine = line.items.find(i => i.id === id);
+    // A finding gets a new id each time a tester records it, so its title is what tells it apart.
+    line.repaired ??= [];
+    for (const { stepId, problem, finding } of gone) { const r = { workflowId: id, stepId: finding ? 'found' : stepId, problem }; if (!line.repaired.some(x => isDeepStrictEqual(x, r))) line.repaired.push(r); }
+    Object.assign(mine, { state: 'done', assigned: testable, ...(testable ? { steps: pathOf(w) } : {}), fixed, left, back, ...(note.trim() ? { note: note.trim() } : {}) });
+    return mine;
+  });
 }
 
 /** Notes that the checks of a workflow were handed out, and for which steps. */

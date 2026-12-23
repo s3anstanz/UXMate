@@ -343,7 +343,7 @@ test('a bug on the live page counts only when the report would count it', async 
   assert.deepEqual(state, { new: 'checking', sure: 'confirmed', alone: 'checking', gone: 'unconfirmed', hard: 'ux' });
   assert.deepEqual(a.checks.map(c => c.outcome), [null, null, 'issues', null, null]);
   assert.equal(progress(dir).doing, 'Testing: 1 of 10 checks done');
-  assert.equal(progress(dir).note, 'So far: 1 confirmed bug, 2 possible bugs to repeat, 1 UX finding.');
+  assert.equal(progress(dir).note, 'So far: 1 confirmed bug, 2 possible bugs to repeat, 1 idea.');
 });
 
 test('a workflow says all checks passed only when they did', async t => {

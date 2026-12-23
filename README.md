@@ -8,7 +8,7 @@ UXMate walks through your web app or your iPhone app in the simulator. It captur
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/board-dark.webp">
-  <img alt="The UXMate board for a sample sales app: eight workflows, each shown as its screens in order, with rough spots outlined and phone issues counted" src="docs/images/board-light.webp">
+  <img alt="The UXMate board for a sample sales app: eight workflows to check, each with one picture and how many problems it has, and one button to start" src="docs/images/board-light.webp">
 </picture>
 
 ## Why it matters
@@ -66,7 +66,7 @@ In the sample sales app below, the tester entered **$12,500** and the app saved 
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/finding-dark.webp">
-  <img alt="A workflow open on the board: a deal entered as $12,500 was saved as $12, and the explanation beside the screen offers to add it to fixes" src="docs/images/finding-light.webp">
+  <img alt="A workflow open on the board: a deal entered as $12,500 was saved as $12, and the list beside the screen explains why, with Fix it chosen" src="docs/images/finding-light.webp">
 </picture>
 
 ## Review workflows and send feedback
@@ -115,7 +115,7 @@ Switch to **Phone** to inspect the same workflow at different widths. Here the c
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/phone-dark.webp">
-  <img alt="The same board at phone size, with buttons for iPhone 18 Pro, 18 Pro Max and SE: on an iPhone 18 Pro, a contact list runs off the right of the screen, hiding email and phone number" src="docs/images/phone-light.webp">
+  <img alt="The same board at phone size: on an iPhone 18 Pro, a contact list runs off the right of the screen, hiding email and phone number" src="docs/images/phone-light.webp">
 </picture>
 
 Your own assistant does the thinking, so the quality and cost depend on the model you use.
@@ -133,7 +133,7 @@ Ask “Use UXMate to set up iOS testing for this app.” The assistant runs `uxm
 - Your app's code changes only where you choose **Fix it** or a better way and send it. `auto` never changes it.
 - Your password is never seen or saved. The sign-in is kept in memory and wiped when the audit ends.
 
-**Simulated users are not real users.** Treat their findings as leads. UXMate does not replace research with real people or a full accessibility audit. It helps you walk into that research already knowing where the rough spots are.
+**Simulated users are not real users.** Treat their findings as leads. UXMate does not replace research with real people or a full accessibility audit. It helps you walk into that research already knowing where the problems are.
 
 ## Try the sample app
 
