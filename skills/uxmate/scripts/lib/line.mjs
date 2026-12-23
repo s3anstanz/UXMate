@@ -1,4 +1,4 @@
-import { mkdirSync, rmdirSync, statSync } from 'node:fs';
+import { existsSync, mkdirSync, renameSync, rmdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { loadMemory } from './memory.mjs';
 import { hasState, listState, readState, stateDir, writeState } from './state.mjs';
@@ -71,6 +71,15 @@ const labelsOf = w => w.steps.map(s => s.label);
 export const sameSteps = (item, w) => item.decision?.proposal === 'accept' || JSON.stringify(item.steps) === JSON.stringify(labelsOf(w));
 export { labelsOf };
 
+/** Moves what testers recorded on a workflow so far out of the way. Its checks stay listed, so without new results the report calls it untested. */
+export function setAside(dir, { id, sentAt }) {
+  const jobs = hasState(dir, 'assignments') ? readState(dir, 'assignments').assignments : [], old = new Set(jobs.filter(a => a.workflowId === id).map(a => a.id)), root = stateDir(dir);
+  for (const folder of ['results', 'findings']) for (const x of listState(dir, folder)) if (old.has(x.assignmentId)) {
+    const name = `${folder === 'results' ? x.assignmentId : x.id}.json`, to = join(root, 'earlier', sentAt.replace(/\D/g, ''), folder);
+    mkdirSync(to, { recursive: true }); if (existsSync(join(root, folder, name))) renameSync(join(root, folder, name), join(to, name));
+  }
+}
+
 /** Gives a workflow back to the person, with what became of each fix they asked for. */
 export function finishItem(dir, id, note = '') {
   const item = loadLine(dir).items.find(i => i.id === id && i.state === 'working');
@@ -86,10 +95,12 @@ export function finishItem(dir, id, note = '') {
     if (!item.assigned) throw new Error(`Test it first: run "uxmate assign ${id}".`);
     if (open.length) throw new Error(`No result yet for ${open.map(j => j.id).join(', ')}. Use "blocked" for one that cannot be tested.`);
   }
+  // Results from other steps, or from before the fixes, say nothing about the workflow as it is now.
+  if (!testable) setAside(dir, item);
   const fixed = item.fixes.map(f => f.problem).filter(p => !problems.has(p));
   // The person looks again at anything new: a better way they asked for, steps they changed, or a problem they did not already skip.
   const back = !testable || item.decision?.proposal === 'retry' || [...problems].some(p => !item.skipped.includes(p));
-  return change(dir, line => { const mine = line.items.find(i => i.id === id); Object.assign(mine, { state: 'done', fixed, left, back, ...(note.trim() ? { note: note.trim() } : {}) }); return mine; });
+  return change(dir, line => { const mine = line.items.find(i => i.id === id); Object.assign(mine, { state: 'done', assigned: testable, fixed, left, back, ...(note.trim() ? { note: note.trim() } : {}) }); return mine; });
 }
 
 /** Notes that the checks of a workflow were handed out. */

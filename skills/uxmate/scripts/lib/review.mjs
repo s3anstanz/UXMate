@@ -210,7 +210,8 @@ function writeFixes(dir, asked, decisions) {
 
 const numbered = steps => steps.map((s, i) => `${i + 1}. ${s.label}`).join('\n');
 function writeBacklog(dir, workflows, decisions) {
-  const accepted = workflows.filter(w => decisions[w.id]?.proposal === 'accept');
+  // One that was built has no proposal left, so it is no longer waiting here.
+  const accepted = workflows.filter(w => w.proposal && decisions[w.id]?.proposal === 'accept');
   const file = join(stateDir(dir), 'ux-backlog.md');
   if (!accepted.length) return rmSync(file, { force: true });
   writeFileSync(file, `# UX backlog\n\nImprovements accepted on the workflow board, ready to build.\n\n${accepted.map(w => `## ${w.title}

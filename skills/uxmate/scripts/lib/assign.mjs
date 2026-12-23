@@ -1,7 +1,5 @@
-import { existsSync, mkdirSync, renameSync } from 'node:fs';
-import { join } from 'node:path';
-import { loadLine, markAssigned, sameSteps } from './line.mjs';
-import { hasState, listState, readState, stateDir, workflowHash, writeState } from './state.mjs';
+import { loadLine, markAssigned, sameSteps, setAside } from './line.mjs';
+import { hasState, listState, readState, workflowHash, writeState } from './state.mjs';
 import { loadMemory } from './memory.mjs';
 import { isTested, LENSES } from './review.mjs';
 
@@ -57,11 +55,7 @@ export function assignSent(dir, id) {
     // The better way was built just now, or in an earlier run.
     ...memory.improvements.filter(i => i.workflowId === id && (item.decision.proposal === 'accept' || i.acceptedRun < memory.run)).map(() => ({ id: `${id}--verify`, workflowId: id, lens: 'verify' })),
   ];
-  const old = new Set(all.assignments.filter(a => a.workflowId === id).map(a => a.id)), root = stateDir(dir);
-  if (!item.assigned) for (const folder of ['results', 'findings']) for (const x of listState(dir, folder)) if (old.has(x.assignmentId)) {
-    const name = `${folder === 'results' ? x.assignmentId : x.id}.json`, to = join(root, 'earlier', item.sentAt.replace(/\D/g, ''), folder);
-    mkdirSync(to, { recursive: true }); if (existsSync(join(root, folder, name))) renameSync(join(root, folder, name), join(to, name));
-  }
+  if (!item.assigned) setAside(dir, item);
   writeState(dir, 'assignments', { assignments: [...all.assignments.filter(a => a.workflowId !== id), ...jobs] });
   markAssigned(dir, id);
   return jobs;

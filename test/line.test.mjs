@@ -87,6 +87,21 @@ test('steps the person never saw are not tested, and go back to them', () => {
   assert.ok(assignSent(dir, 'b').some(j => j.lens === 'verify'));
 });
 
+test('results from before the steps changed do not count for the new steps', () => {
+  const dir = projectWith([flow('a')]);
+  sendOne(dir, 'a'); nextStep(dir); pass(dir, assignSent(dir, 'a')); finishItem(dir, 'a');
+  assert.equal(report(dir).untested.length, 0);
+  sendOne(dir, 'a', undefined, { edit: { steps: [{ id: 'one', label: 'Something else' }] } }); nextStep(dir); finishItem(dir, 'a');
+  assert.equal(readdirSync(join(dir, '.uxmate', 'results')).length, 0); assert.equal(report(dir).untested.length, 5);
+});
+
+test('a better way that was built does not stop the next workflow from being sent', () => {
+  const dir = projectWith([flow('a', { proposal }), flow('b')]);
+  sendOne(dir, 'a', { ...right, verdict: 'bad_ux', proposal: 'accept' }); nextStep(dir);
+  change(dir, 'a', w => { delete w.proposal; });
+  assert.deepEqual(sendOne(dir, 'b').sent, ['b']); assert.ok(!existsSync(join(dir, '.uxmate', 'ux-backlog.md')));
+});
+
 test('finishing says which workflows were never sent', () => {
   const dir = projectWith([flow('a'), flow('b')]);
   sendOne(dir, 'a'); nextStep(dir); pass(dir, assignSent(dir, 'a')); finishItem(dir, 'a'); closeLine(dir);
