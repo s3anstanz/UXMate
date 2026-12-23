@@ -1,7 +1,21 @@
-import { hasState, readState, workflowHash, writeState } from './state.mjs';
+import { statSync } from 'node:fs';
+import { join } from 'node:path';
+import { hasState, readState, stateDir, workflowHash, writeState } from './state.mjs';
 
 /** What the tool remembers between runs: verdicts, known issues, and accepted improvements. */
 export const loadMemory = dir => hasState(dir, 'memory') ? readState(dir, 'memory') : { run: 1, verdicts: {}, issues: [], improvements: [] };
+
+const changedAt = path => { try { return statSync(path).mtimeMs; } catch { return 0; } };
+
+/** When this audit began: at the last "uxmate init", or when the previous run was saved. */
+export function auditStart(dir) {
+  const saved = join(stateDir(dir), 'runs', String(loadMemory(dir).run - 1));
+  return Math.max(hasState(dir, 'live') ? readState(dir, 'live').since : 0, changedAt(saved));
+}
+/** Whether a state file was written during this audit, not left behind by an earlier one. */
+export const isFresh = (dir, name) => hasState(dir, name) && changedAt(join(stateDir(dir), `${name}.json`)) >= auditStart(dir);
+/** What was marked by hand during this audit. A mark from an earlier one proves nothing about the app as it is now. */
+export const currentMarks = dir => isFresh(dir, 'exploration') ? readState(dir, 'exploration').marks : [];
 
 /** Earlier decisions that still apply, because the workflow has not changed since. */
 export function carriedDecisions(dir) {

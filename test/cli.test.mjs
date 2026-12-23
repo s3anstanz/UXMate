@@ -206,3 +206,23 @@ test('auto stops when a started run no longer matches its workflows, or is only 
   for (const f of ['assignments.json', 'results']) rmSync(join(dir, '.uxmate', f), { recursive: true });
   assert.match((await auto()).out, /test these 2 assignments/);
 });
+
+test('what an earlier audit marked or walked does not count in a new one', async t => {
+  const app = await startSampleApp(0);
+  t.after(() => app.close());
+  const dir = tempDir(), cli = (...args) => run(dir, ...args);
+  await cli('init', '--url', app.url);
+  writeState(dir, 'config', { ...readState(dir, 'config'), maxPages: 1, phone: false });
+  writeState(dir, 'inventory', { items: ['menu', 'review'].map(id => ({ id, kind: 'route', name: id, source: 'app.js:1', ...(id === 'review' ? { path: '/new/review' } : {}) })) });
+  await cli('crawl');
+  await cli('mark', 'menu', 'reached');
+  writeState(dir, 'workflows', { workflows: [flow('a', { steps: [step('one', [], { url: `${app.url}/new/review` })] })] });
+  await cli('crawl');
+  assert.match((await cli('coverage')).out, /^2 reached/, 'crawling again in the same audit keeps the mark');
+  await new Promise(r => setTimeout(r, 20));
+  await cli('init', '--url', app.url);
+  for (const args of [['coverage'], ['mark', 'menu', 'reached']]) assert.match((await cli(...args)).err, /not explored the app yet/);
+  await cli('crawl');
+  assert.deepEqual(readState(dir, 'exploration').marks, []);
+  assert.match((await cli('coverage')).out, /^0 reached/);
+});

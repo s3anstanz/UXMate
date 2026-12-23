@@ -9,7 +9,7 @@ import { launchBrowser, phonesFor } from './lib/drivers/web.mjs';
 import { evidenceProblems } from './lib/evidence.mjs';
 import { completeFinish, finish } from './lib/finish.mjs';
 import { askOnPage, awaitSignIn, beginAudit, noBrowser, openBrowser, serveLive, serving, showSignIn, startLive, takeOver, wasSeen } from './lib/live.mjs';
-import { carriedDecisions, describeMemory, ignoreIssue, loadMemory } from './lib/memory.mjs';
+import { carriedDecisions, describeMemory, ignoreIssue, isFresh, loadMemory } from './lib/memory.mjs';
 import { nameProblems } from './lib/names.mjs';
 import { report } from './lib/report.mjs';
 import { agreements, startReview, submit, walkedUrls } from './lib/review.mjs';
@@ -19,7 +19,7 @@ import { SIGN_IN_PHONE } from './lib/drivers/simulator.mjs';
 import { verifiedBuild } from './lib/drivers/ios-build.mjs';
 import { checkIos, choosePhone, fixNext, runProgram } from './lib/setup-ios.mjs';
 import { serveSignIn } from './lib/signin.mjs';
-import { hasState, initProject, readState, writeState } from './lib/state.mjs';
+import { initProject, readState, writeState } from './lib/state.mjs';
 import { update } from './lib/update.mjs';
 import { VERSION } from './lib/version.mjs';
 import { UNIQUE, walk } from './lib/walk.mjs';
@@ -74,6 +74,12 @@ const dir = resolve(opt.dir ?? '.');
 const need = (value, what) => { if (!value) throw new Error(`Missing ${what}. Run "uxmate help".`); return value; };
 const say = text => console.log(text);
 
+/** What this audit explored. An earlier audit's screens and marks prove nothing about the app as it is now. */
+const explored = () => {
+  const x = readState(dir, 'exploration');
+  if (!isFresh(dir, 'exploration')) throw new Error('This audit has not explored the app yet, and exploration.json is from an earlier one. Run "uxmate crawl" first.');
+  return x;
+};
 const sayKept = n => { if (n) say(`Kept ${n} workflow${n === 1 ? '' : 's'} from the last run, which was never finished, to compare with.`); };
 
 const commands = {
@@ -185,13 +191,13 @@ const commands = {
   mark() {
     const itemId = need(args[0], 'item id'), status = need(args[1], 'status');
     if (!readState(dir, 'inventory').items.some(i => i.id === itemId)) throw new Error(`No inventory item "${itemId}"`);
-    const x = readState(dir, 'exploration');
+    const x = explored();
     x.marks = [...x.marks.filter(m => m.itemId !== itemId), { itemId, status, reason: opt.reason ?? '' }];
     writeState(dir, 'exploration', x);
     say(`Marked ${itemId} as ${status}`);
   },
   coverage() {
-    const c = coverage(readState(dir, 'inventory'), readState(dir, 'exploration'), walkedUrls(dir, hasState(dir, 'workflows') ? readState(dir, 'workflows').workflows : []));
+    const c = coverage(readState(dir, 'inventory'), explored(), walkedUrls(dir, isFresh(dir, 'workflows') ? readState(dir, 'workflows').workflows : []));
     say(`${c.reached.length} reached, ${c.blocked.length} blocked, ${c.unreached.length} unreached`);
     for (const i of [...c.blocked, ...c.unreached]) say(`  ${i.id} (${i.source}): ${i.reason}`);
     for (const u of c.undocumented) say(`  not in the inventory: ${u}`);
