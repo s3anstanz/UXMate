@@ -212,6 +212,22 @@ test('a new audit leaves alone a finished run, one that is being tested, and fil
   assert.equal(readState(dir, 'live').run, 2);
 });
 
+test('a new audit after a recheck of one bug keeps the screens of the last full audit', async () => {
+  const dir = projectWith([]), picture = join(dir, '.uxmate', 'baseline', 'shots', 'a', 'one.png');
+  recordedRun(dir, ['a']);
+  submit(dir, { action: 'approve', decisions: { a: d('right') } });
+  assign(dir);
+  writeState(dir, 'findings/b1', bug('b1'));
+  finish(dir);
+  submit(dir, { action: 'approve', decisions: carriedDecisions(dir) });
+  assign(dir, 'issue-1');
+  writeFileSync(join(dir, '.uxmate', 'shots', 'a', 'one.png'), 'recheck');
+  result(dir, 'issue-1--recheck', 'passed', { notes: 'Now x' });
+  finish(dir);
+  assert.equal(await beginAudit(dir), 0);
+  assert.deepEqual(readFileSync(picture), PNG);
+});
+
 test('the board receives the last run to compare with', async () => {
   const dir = firstRun([flow('a', { steps: [step('one', [], { screenshot: 'shots/x/one.png' })] })], { a: d('right') });
   writeState(dir, 'workflows', { workflows: [flow('a')] });
