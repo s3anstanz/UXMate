@@ -18,8 +18,9 @@ export const isAbout = (fix, p, w) => fix.problem === p.problem && (fix.stepId =
  */
 export const pathOf = w => w.steps.map(s => [s.label, s.action?.type, s.action?.url, ...s.next.map(n => `${n.label}: ${n.to}`)].filter(Boolean).join('\n'));
 export const samePath = (item, w) => JSON.stringify(item.steps) === JSON.stringify(pathOf(w));
+const wasSkipped = (item, p, w) => item.skipped.some(s => isAbout(s, p, w));
 /** Whether a finished workflow has a problem the person did not already skip. */
-export const isNew = (item, w) => listed(w).some(p => !item.skipped.includes(p.problem));
+export const isNew = (item, w) => listed(w).some(p => !wasSkipped(item, p, w));
 /** A sent workflow as it is now. Work on another one may have changed it since it was finished, so it may need a new look or a new test. */
 export const asOfNow = (item, w) => item.state !== 'done' ? item : { ...item, back: !!item.back || !samePath(item, w) || isNew(item, w), assigned: !!item.assigned && samePath(item, w) };
 
@@ -38,7 +39,7 @@ export function standing(w, { item, earlier, mine, ok, open, redo, edited, way, 
   const built = stage === 'ready' && decision?.proposal === 'accept' && !w.proposal;
   const asked = p => item.fixes.some(f => isAbout(f, p, w));
   // Problems start as "Fix it". One that was skipped before stays that way, also when the workflow comes back.
-  const wants = p => held ? asked(p) : pick(p) ?? (item && !ok ? asked(p) || !item.skipped.includes(p.problem) : !!ok || decision?.verdict !== 'right');
+  const wants = p => held ? asked(p) : pick(p) ?? (item && !ok ? asked(p) || !wasSkipped(item, p, w) : !!ok || decision?.verdict !== 'right');
   // Nothing is fixed, built or tested in a workflow that is left out, or whose steps have to be recorded first.
   const goes = stage !== 'out' && !(redo && !held), choice = way ?? decision?.proposal;
   return {

@@ -383,6 +383,23 @@ test('the report always opens on the whole workflow board, with findings beside 
   assert.equal(await later.locator('#board').isVisible(), true);
 });
 
+test('a copy of the board can hand back a review that leaves every workflow out', async (t) => {
+  const dir = projectWith([flow('a')]);
+  report(dir);
+  const p = await open(t, dir, undefined, 'light', null), board = p.frameLocator('#board');
+  await board.getByRole('button', { name: 'Start with Flow a' }).click();
+  await board.getByRole('button', { name: 'Not quite' }).click();
+  await board.getByRole('button', { name: /People don’t do this/ }).click();
+  await board.getByRole('button', { name: 'See what to copy' }).click();
+  await board.getByText('You left these workflows out').waitFor();
+  await p.evaluate(() => { document.querySelector('#board').contentWindow.navigator.clipboard.writeText = async text => { window.copied = text; }; });
+  await board.getByRole('button', { name: 'Copy for your agent' }).click();
+  await p.waitForFunction(() => /Left out \(not_real\)/.test(window.copied));
+  await board.getByRole('button', { name: 'All workflows' }).click();
+  await board.getByRole('heading', { name: '1 workflow ready to copy' }).waitFor();
+  assert.equal(await board.getByRole('button', { name: 'Finish the review' }).count(), 0);
+});
+
 test('a first round that nobody reviewed still asks for a review', async (t) => {
   const dir = projectWith([flow('a')]);
   approveFirstRound(dir);

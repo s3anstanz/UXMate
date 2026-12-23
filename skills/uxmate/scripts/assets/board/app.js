@@ -185,7 +185,7 @@ function doingNow(w) {
 }
 /** The way on from a workflow that needs nothing now. */
 function nextUp(w) {
-  const t = todo(w.id), ready = inStage('ready').length;
+  const t = todo(w.id), ready = (COPY ? toCopy() : inStage('ready')).length;
   return t ? go('Next', onward, icon('next')) : ready ? go(COPY ? 'See what to copy' : 'See what you are sending', openSend) : go('All workflows', goHome);
 }
 const line = (text, act, k = text) => h('button', { class: 'btn', 'data-k': k, disabled: sending, onclick: act }, text);
@@ -193,7 +193,7 @@ function question(w) {
   if (B.over) return turnOver(w);
   const stage = stageOf(w), on = nextUp(w), now = COPY ? null : line('Send now', () => sendNow(w.id)), ahead = WF.find(x => stageOf(x) === 'working');
   if (stage === 'working') return turn(false, 'Sent. Your agent is on this one now', `${dot(doingNow(w))} The results come back here, so you can carry on.`, on);
-  if (stage === 'waiting') return turn(false, 'Sent. It is in line', `${ahead ? `Your agent finishes “${ahead.title}” first. ` : ''}You can carry on.`, plain('Take it back', () => takeItBack(w.id)), on);
+  if (stage === 'waiting') return turn(false, 'Sent. It is in line', `${ahead ? `Your agent finishes “${ahead.title}” first. ` : ''}You can carry on.`, COPY ? null : plain('Take it back', () => takeItBack(w.id)), on);
   if (stage === 'out') return turn(true, 'Left out', 'Your agent will not test or fix this workflow.', plain('Put it back', () => putBack(w.id)), on);
   if (stage === 'done') return turn(true, 'Done', 'Your agent is finished with this one, and nothing is left for you to decide.', on);
   if (w.added) return turn(true, 'You added this one', 'Your agent records it after you send it, then brings it back to you.', plain('Edit', () => openEdit(w)), now, on);
@@ -208,17 +208,18 @@ const turnOver = w => [h('div', { class: 'q' }, h('h2', {}, w && !B.tested.inclu
 function homeBar() {
   if (B.over) return turnOver();
   if (!WF.length) return turn(true, 'No workflows yet', 'Tell your agent about one that people use.', go('Add a workflow', openAdd));
-  const open = inStage('check'), ready = inStage('ready').length, busy = inStage('working')[0] ?? inStage('waiting')[0], next = open[0], add = narrow() ? null : plain('Add a workflow', openAdd);
+  const open = inStage('check'), ready = (COPY ? toCopy() : inStage('ready')).length, busy = inStage('working')[0] ?? inStage('waiting')[0], next = open[0], add = narrow() ? null : plain('Add a workflow', openAdd);
   const start = next && (() => visit(next.id)), all = COPY ? 'See what to copy' : ready === 1 ? 'Send it' : `Send all ${ready}`;
   if (ready) return turn(true, `${plural(ready, 'workflow')} ready to ${COPY ? 'copy' : 'send'}`, `${open.length ? `${open.length} more to look at. ` : ''}${busy ? `Your agent takes ${ready === 1 ? 'it' : 'them'} after “${busy.title}”.` : 'Your agent takes them one at a time.'}`, next ? line(all, openSend, 'all') : add, next ? go(`Next: ${next.title}`, start) : go(all, openSend));
   if (next) return turn(true, busy ? `${open.length} for you, while your agent works on “${busy.title}”` : open.length < WF.length ? `${open.length} of ${WF.length} left for you` : `Check ${plural(WF.length, 'workflow')}. Your agent found ${plural(WF.reduce((a, x) => a + troubles(x), 0), 'problem')}`,
-    busy ? 'Carry on. Each one comes back here when it is finished.' : COPY ? 'For each one, say if it looks right and choose what to fix.' : 'Send each one as you go, or save them and send everything together.', busy || !inStage('done').length ? add : plain('Finish here', finishReview), go(open.length < WF.length ? `Next: ${next.title}` : `Start with ${next.title}`, start));
+    busy ? 'Carry on. Each one comes back here when it is finished.' : COPY ? 'For each one, say if it looks right and choose what to fix.' : 'Send each one as you go, or save them and send everything together.', busy || COPY || !inStage('done').length ? add : plain('Finish here', finishReview), go(open.length < WF.length ? `Next: ${next.title}` : `Start with ${next.title}`, start));
   if (busy) return turn(false, `Your agent is working on “${busy.title}”`, `${dot(stageOf(busy) === 'working' ? doingNow(busy) : 'It is next in line')} Nothing for you to do now. The results come back here.`, add);
+  if (COPY) return turn(true, 'Nothing left to decide', 'Every workflow here was already sent to your agent.', add);
   return turn(true, 'Nothing left to decide', 'Your agent writes the report once you finish.', add, go('Finish the review', finishReview));
 }
 function sendBar() {
-  const n = inStage('ready').length, busy = inStage('working')[0];
-  if (!n) return turn(true, 'Nothing to send yet', COPY ? 'Say yes to at least one workflow first.' : 'Save at least one workflow first.', go('Back to workflows', goHome));
+  const n = (COPY ? toCopy() : inStage('ready')).length, busy = inStage('working')[0];
+  if (!n) return turn(true, 'Nothing to send yet', COPY ? 'Check at least one workflow first.' : 'Save at least one workflow first.', go('Back to workflows', goHome));
   if (COPY) return turn(true, 'Ready to copy', 'Paste it into the chat with your agent.', copyButton('Copy for your agent', () => reviewText(), 'btn go'));
   return turn(true, sending ? 'Sending' : 'Ready to send', busy ? `Your agent finishes “${busy.title}” first.` : 'Your agent starts right away.', copyButton('Copy instead', () => reviewText(), 'btn quiet'), go(n === 1 ? 'Send it' : `Send all ${n}`, sendAll));
 }

@@ -237,6 +237,8 @@ function checks(w) {
   return verify + (isTested(d) ? B.runsPerWorkflow + B.issues.filter(i => i.kind === 'bug' && i.workflowId === w.id).length : 0);
 }
 const notesIn = w => spotsIn(w.id).filter(s => comment(s)).map(s => { const [, sid, ...rest] = s.split('/'), step = w.all.find(x => x.id === sid); return { text: comment(s), step, problem: rest.join('/') || null }; });
+/** What an offline copy hands to the agent: the workflows that are ready, and the ones just left out. If nothing is open, every one left out counts. */
+const toCopy = () => inStage('ready', 'out').filter(w => stageOf(w) === 'ready' || X.decisions[w.id] || !inStage('check').length);
 /** The answers on these workflows as text, for the agent to read or the person to paste. */
 function reviewText(list = inStage('ready', 'out')) {
   // Indent reviewer and app data as code so Markdown viewers display it literally.
@@ -270,8 +272,8 @@ function renderPage() {
   const part = (title, sub, ...kids) => h('section', {}, h('h3', {}, title), sub ? h('p', {}, sub) : null, kids);
   const names = (list, more = () => null) => h('ul', {}, list.map(w => h('li', {}, h('i', { 'aria-hidden': 'true' }), h('span', {}, w.title), more(w))));
   const see = w => h('button', { class: 'text', 'data-k': `see:${w.id}`, 'aria-label': `See ${w.title}`, onclick: () => visit(w.id) }, 'See it');
-  swap(el, h('div', { class: 'sheet-of' }, h('h2', {}, !mine.length ? 'Nothing to send yet' : COPY ? 'What your agent gets' : `Send ${plural(mine.length, 'workflow')} to your agent`),
-    h('p', {}, `Your agent takes them one at a time: it fixes, tests${COPY ? '' : ', and brings the results back here'}. ${COPY ? 'Pasting this' : 'Sending'} is your go-ahead to change the code.`),
+  swap(el, h('div', { class: 'sheet-of' }, h('h2', {}, !(COPY ? toCopy() : mine).length ? 'Nothing to send yet' : COPY ? 'What your agent gets' : `Send ${plural(mine.length, 'workflow')} to your agent`),
+    h('p', {}, COPY && !mine.length && out.length ? 'You left these workflows out, so there is nothing to fix or test.' : `Your agent takes them one at a time: it fixes, tests${COPY ? '' : ', and brings the results back here'}. ${COPY ? 'Pasting this' : 'Sending'} is your go-ahead to change the code.`),
     fixes.length ? part(`Fix ${plural(fixes.length, 'problem')}`, null, h('ul', {}, fixes.map(p => h('li', { class: p.f.severity }, h('i', { 'aria-hidden': 'true' }), h('span', {}, p.f.problem, ' ', h('small', {}, p.w.title), comment(p.spot) ? h('small', { class: 'mine' }, `Your note: ${comment(p.spot)}`) : null), h('button', { class: 'text', 'aria-label': `Remove ${p.f.problem}`, 'data-k': `drop:${p.spot}`, onclick: () => dropFix(p) }, 'Remove'))))) : null,
     build.length ? part(`Build ${plural(build.length, 'better way')}`, 'You chose these over today’s steps.', names(build)) : null,
     rethink.length ? part(`Suggest another way for ${plural(rethink.length, 'workflow')}`, 'It comes back to this page for you to check.', names(rethink)) : null,
@@ -285,7 +287,7 @@ const ofFlow = (all, id) => Object.fromEntries(Object.entries(all).filter(([spot
 /** What the agent needs to know about one workflow. "marks" is for the board, if the person takes it back. */
 const parcel = w => ({
   id: w.id, hash: B.hashes[w.id], notes: reviewText([w]), ...(X.edits[w.id] ? { edit: X.edits[w.id] } : {}), ...(isSettled(said(w.id)) ? { decision: { ...said(w.id), comment: comment(w.id) } } : {}),
-  fixes: fixList([w]).map(p => ({ stepId: p.s.id, problem: p.f.problem, comment: noteFor(p) })), skipped: standOf(w).skipped.map(p => p.problem), marks: { picks: ofFlow(X.picks, w.id), comments: ofFlow(X.comments, w.id) },
+  fixes: fixList([w]).map(p => ({ stepId: p.s.id, problem: p.f.problem, comment: noteFor(p) })), skipped: standOf(w).skipped.map(({ stepId, problem }) => ({ stepId, problem })), marks: { picks: ofFlow(X.picks, w.id), comments: ofFlow(X.comments, w.id) },
 });
 /** Sends these workflows, and the ones left out, which need nothing more. Resolves to whether they were taken. */
 async function deliver(list, path = 'send') {

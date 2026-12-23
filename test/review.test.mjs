@@ -350,9 +350,9 @@ test('each workflow is sent with its own fixes, and only the sent ones are teste
   assert.throws(() => sending(dir, parcel(dir, 'a')), /still needs an answer/);
   assert.deepEqual(sending(dir, parcel(dir, 'a', right, { fixes: fix })).sent, ['a']);
   assert.throws(() => sending(dir, parcel(dir, 'a', right)), /already sent/);
-  sending(dir, parcel(dir, 'b', right, { skipped: ['Extra screen'] }));
+  sending(dir, parcel(dir, 'b', right, { skipped: [{ stepId: 'one', problem: 'Extra screen' }] }));
   const { items } = loadLine(dir);
-  assert.deepEqual(items.map(i => [i.id, i.test, i.fixes.map(f => [f.problem, f.comment]), i.skipped]), [['a', true, [['Extra screen', 'Keep the title']], []], ['b', true, [], ['Extra screen']]]);
+  assert.deepEqual(items.map(i => [i.id, i.test, i.fixes.map(f => [f.problem, f.comment]), i.skipped.map(p => p.problem)]), [['a', true, [['Extra screen', 'Keep the title']], []], ['b', true, [], ['Extra screen']]]);
   const next = nextStep(dir);
   assert.deepEqual([next.workflow, next.waiting, next.fixes.length], ['a', 1, 1]);
   assert.equal(nextStep(dir).workflow, 'a', 'asking again gives the same one until it is done');
@@ -735,7 +735,7 @@ test('a better way in the text list opens on its own workflow', async t => {
 
 test('a workflow that comes back keeps what was skipped, and says what is left', async t => {
   const small = { problem: 'Gray text', why: 'Hard to read', severity: 'low' };
-  const line = { run: 1, open: true, items: [{ id: 'a', sentAt: new Date().toISOString(), state: 'done', test: true, assigned: true, steps: ['Step one'], notes: '', fixes: [{ stepId: 'one', problem: 'Extra screen' }], skipped: ['Gray text'], fixed: ['Wrong total'], left: ['Extra screen'], back: true, note: 'It comes from another service.' }] };
+  const line = { run: 1, open: true, items: [{ id: 'a', sentAt: new Date().toISOString(), state: 'done', test: true, assigned: true, steps: ['Step one'], notes: '', fixes: [{ stepId: 'one', problem: 'Extra screen' }], skipped: [{ stepId: 'one', problem: 'Gray text' }], fixed: ['Wrong total'], left: ['Extra screen'], back: true, note: 'It comes from another service.' }] };
   const { page, dir } = await board(t, [flow('a', { steps: [step('one', [], { ...shot('one'), friction: [...friction, small] })] }), flow('b')], { setup: dir => writeState(dir, 'line', line) }), list = listOf(page);
   const picked = async problem => list.getByRole('group', { name: `What to do about: ${problem}` }).locator('[aria-pressed=true]').innerText();
   await page.locator('#labels .place').getByText('Back from your agent, 2 problems left').waitFor();
@@ -744,7 +744,7 @@ test('a workflow that comes back keeps what was skipped, and says what is left',
   assert.deepEqual([await picked('Extra screen'), await picked('Gray text')], ['Fix it', 'Skip']);
   await page.locator('#dock').getByRole('heading', { name: 'What next for “Flow a”?' }).waitFor();
   await sendNow(page); await page.locator('#dock').getByRole('heading', { name: /^Sent/ }).waitFor();
-  assert.deepEqual(loadLine(dir).items.map(i => [i.id, i.fixes.map(f => f.problem), i.skipped]), [['a', ['Extra screen'], ['Gray text']]]);
+  assert.deepEqual(loadLine(dir).items.map(i => [i.id, i.fixes.map(f => f.problem), i.skipped.map(p => p.problem)]), [['a', ['Extra screen'], ['Gray text']]]);
 });
 
 test('a workflow whose steps changed with the fix comes back untested, and says so', async t => {
@@ -770,7 +770,7 @@ test('taking a workflow back brings back every choice and note, ready to send ag
   assert.deepEqual([await chosen('Extra screen'), await chosen('Gray text')], ['Fix it', 'Skip']);
   await sendNow(page); await dock.getByRole('heading', { name: 'Sent. It is in line' }).waitFor();
   const again = loadLine(dir).items[1];
-  assert.deepEqual([again.fixes.map(f => f.problem), again.skipped], [['Extra screen'], ['Gray text']]); assert.match(again.notes, /Keep it short/); assert.deepEqual(errors, []);
+  assert.deepEqual([again.fixes.map(f => f.problem), again.skipped.map(p => p.problem)], [['Extra screen'], ['Gray text']]); assert.match(again.notes, /Keep it short/); assert.deepEqual(errors, []);
 });
 
 /** Changes something another way than on this page, and waits until the page has it. */

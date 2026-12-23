@@ -6,9 +6,10 @@ import { flow, proposal, step } from './helpers.mjs';
 const bad = problem => ({ problem, why: 'Slows people down', severity: 'medium' });
 const w = flow('a', { steps: [step('one', [['two', 'Next']], { friction: [bad('Extra screen'), bad('Gray text')] }), step('two', [], { friction: [bad('Gray text')] })] });
 const right = { verdict: 'right', comment: '', testCurrent: false }, some = { ...right, verdict: 'bad_ux', proposal: 'keep_current' }, out = { ...right, verdict: 'not_real', accurate: false };
+const gray = ['one', 'two'].map(stepId => ({ stepId, problem: 'Gray text' }));
 const extra = { stepId: 'one', problem: 'Extra screen' };
 /** A workflow in the line: the person asked to fix the extra screen and skipped the gray text. */
-const sent = (state, more = {}) => ({ id: 'a', state, test: true, assigned: true, steps: pathOf(w), decision: some, fixes: [extra], skipped: ['Gray text'], ...more });
+const sent = (state, more = {}) => ({ id: 'a', state, test: true, assigned: true, steps: pathOf(w), decision: some, fixes: [extra], skipped: gray, ...more });
 const names = list => list.map(p => `${p.stepId}: ${p.problem}`);
 const ALL = ['one: Extra screen', 'one: Gray text', 'two: Gray text'], EXTRA = ['one: Extra screen'];
 
@@ -60,9 +61,10 @@ test('whatever is ready to send has an answer the agent can act on', () => {
 });
 
 test('a finished workflow comes back for new steps or new problems, and only new steps need a new test', () => {
-  const now = x => { const { back, assigned } = asOfNow(sent('done', { skipped: ['Extra screen', 'Gray text'] }), x); return [back, assigned]; };
+  const now = x => { const { back, assigned } = asOfNow(sent('done', { skipped: [extra, ...gray] }), x); return [back, assigned]; };
   assert.deepEqual(now(w), [false, true]);
   assert.deepEqual(now({ ...w, steps: [{ ...w.steps[0], friction: [bad('New one')] }, w.steps[1]] }), [true, true]);
+  assert.deepEqual(now({ ...w, steps: [w.steps[0], { ...w.steps[1], friction: [bad('Gray text'), bad('Extra screen')] }] }), [true, true], 'the same words on another step are a new problem');
   assert.deepEqual(now({ ...w, steps: [w.steps[0]] }), [true, false]);
   assert.deepEqual(asOfNow(sent('working'), { ...w, steps: [] }), sent('working'), 'the agent may change what it works on');
 });

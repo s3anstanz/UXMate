@@ -89,7 +89,7 @@ const sent = {
   id, sentAt: text, state: one('waiting', 'working', 'done'),
   // "test" says whether to test it. Without that the steps are recorded, and the person looks at it again.
   test: bool, 'assigned?': bool, steps: list(str), 'decision?': decision, notes: str,
-  fixes: list(obj({ stepId: id, problem: text, 'comment?': str })), skipped: list(text),
+  fixes: list(obj({ stepId: id, problem: text, 'comment?': str })), skipped: list(obj({ stepId: id, problem: text })),
   // What the person chose and wrote on the board, so taking it back brings that back too.
   'marks?': obj({ picks: map(bool), comments: map(str) }),
   // What the memory held about it before it was sent, for the same reason.

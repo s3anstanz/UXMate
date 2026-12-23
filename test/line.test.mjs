@@ -35,7 +35,7 @@ test('workflows are taken in the order they were sent, one at a time', () => {
 
 test('a workflow goes back with what was fixed, and has to be tested first', () => {
   const dir = projectWith([troubled('a')]);
-  sendOne(dir, 'a', { ...right, verdict: 'bad_ux', proposal: 'keep_current', testCurrent: true }, { ...fix(extra), skipped: ['Gray text'] });
+  sendOne(dir, 'a', { ...right, verdict: 'bad_ux', proposal: 'keep_current', testCurrent: true }, { ...fix(extra), skipped: [{ stepId: 'one', problem: 'Gray text' }] });
   assert.throws(() => finishItem(dir, 'a'), /not the workflow being worked on/);
   const next = nextStep(dir);
   assert.match(next.todo.join('\n'), /fixes\.md.*uxmate walk a.*uxmate assign a.*uxmate done a/s);
@@ -51,7 +51,7 @@ test('a workflow goes back with what was fixed, and has to be tested first', () 
 
 test('something left unfixed needs a reason, and the workflow comes back to be decided again', () => {
   const dir = projectWith([troubled('a')]);
-  sendOne(dir, 'a', { ...right, verdict: 'bad_ux', proposal: 'keep_current', testCurrent: true }, { ...fix(extra), skipped: ['Gray text'] }); nextStep(dir);
+  sendOne(dir, 'a', { ...right, verdict: 'bad_ux', proposal: 'keep_current', testCurrent: true }, { ...fix(extra), skipped: [{ stepId: 'one', problem: 'Gray text' }] }); nextStep(dir);
   pass(dir, assignSent(dir, 'a'));
   const done = finishItem(dir, 'a', 'It comes from another service.');
   assert.deepEqual([done.left, done.back, done.note], [['Extra screen'], true, 'It comes from another service.']);
@@ -144,9 +144,16 @@ test('taking a workflow back takes the approval back too, and shows the earlier 
 
 test('the same words on two steps are two problems', () => {
   const dir = projectWith([flow('a', { steps: [step('one', [['two', 'x']], { friction: [extra] }), step('two', [], { friction: [extra] })] })]);
-  sendOne(dir, 'a', { ...right, verdict: 'bad_ux', proposal: 'keep_current' }, { ...fix(extra), skipped: ['Extra screen'] }); nextStep(dir);
+  sendOne(dir, 'a', { ...right, verdict: 'bad_ux', proposal: 'keep_current' }, { ...fix(extra), skipped: [{ stepId: 'two', problem: 'Extra screen' }] }); nextStep(dir);
   change(dir, 'a', w => { w.steps[0].friction = []; }); pass(dir, assignSent(dir, 'a'));
   const done = finishItem(dir, 'a'); assert.deepEqual([done.fixed, done.left, done.back], [['Extra screen'], [], false]);
+});
+
+test('a problem that was skipped on one step comes back when it shows up on another', () => {
+  const dir = projectWith([flow('a', { steps: [step('one', [['two', 'x']], { friction: [extra] }), step('two')] })]);
+  sendOne(dir, 'a', right, { skipped: [{ stepId: 'one', problem: 'Extra screen' }] }); nextStep(dir);
+  change(dir, 'a', w => { w.steps[1].friction = [extra]; }); pass(dir, assignSent(dir, 'a'));
+  assert.equal(finishItem(dir, 'a').back, true);
 });
 
 test('a finished workflow comes back when work on another one changes it, and its old approval ends', () => {
