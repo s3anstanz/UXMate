@@ -9,7 +9,7 @@ import { PHONE, phonesFor } from './drivers/web.mjs';
 import { compareFlows } from './compare.mjs';
 import { isVerified } from './evidence.mjs';
 import { carriedDecisions, loadMemory, markedAccurate, remember } from './memory.mjs';
-import { comesBack, isSent, joinLine, labelsOf, loadLine } from './line.mjs';
+import { comesBack, forget, isSent, joinLine, labelsOf, loadLine } from './line.mjs';
 import { screenshot } from './results.mjs';
 import { hasState, readState, stateDir, workflowHash, writeState } from './state.mjs';
 
@@ -113,7 +113,7 @@ export function submit(dir, { action, decisions = {} }) {
 function record(dir, workflows, decisions, status, { notes = '', now = decisions, accurate } = {}) {
   const approval = { status, hash: workflowHash(workflows), notes, decisions, unchecked: workflows.filter(w => !isSettled(decisions[w.id])).map(w => w.id) };
   writeState(dir, 'approval', approval);
-  remember(dir, workflows, now, accurate);
+  if (now) remember(dir, workflows, now, accurate);
   writeBacklog(dir, workflows, decisions);
   return approval;
 }
@@ -123,7 +123,7 @@ function record(dir, workflows, decisions, status, { notes = '', now = decisions
  * so nobody answers something that changed since. Workflows they left out are recorded, and the rest join the line.
  */
 export function send(dir, { run, workflows = [], added = [], notes = '' }) {
-  const state = readState(dir, 'workflows'), line = loadLine(dir), items = [], now = {}, accurate = {}, same = carriedDecisions(dir);
+  const state = readState(dir, 'workflows'), line = loadLine(dir), items = [], now = {}, accurate = {}, out = [], memory = loadMemory(dir), same = carriedDecisions(dir);
   if (run !== loadMemory(dir).run) throw new Error('This audit is over. Reload the page to see the latest one.');
   if (!workflows.length && !added.length) throw new Error('There is nothing to send yet.');
   for (const { id, hash, decision, edit, fixes = [], skipped = [], notes = '', marks } of workflows) {
@@ -139,8 +139,8 @@ export function send(dir, { run, workflows = [], added = [], notes = '' }) {
     // Steps the person corrected have to be recorded, and looked at again, before anything is done with them.
     const redo = labels !== JSON.stringify(labelsOf(w));
     if (redo) accurate[id] = false; else now[id] = decision;
-    if (decision?.verdict === 'not_real') continue;
-    items.push({ id, test: !redo && isTested(decision), steps: labelsOf(w), ...(redo ? {} : { decision }), ...(marks ? { marks } : {}), notes, skipped,
+    if (decision?.verdict === 'not_real') { out.push(id); continue; }
+    items.push({ id, test: !redo && isTested(decision), steps: labelsOf(w), ...(redo ? {} : { decision }), ...(marks ? { marks } : {}), had: { ...(memory.verdicts[id] ? { verdict: memory.verdicts[id] } : {}), improvements: memory.improvements.filter(i => i.workflowId === id) }, notes, skipped,
       fixes: redo ? [] : findFixes([w], fixes.map(f => ({ ...f, workflowId: id }))).map(({ s, f, note }) => ({ stepId: s.id, problem: f.problem, ...(note ? { comment: note } : {}) })) });
   }
   for (const a of added) {
@@ -155,18 +155,21 @@ export function send(dir, { run, workflows = [], added = [], notes = '' }) {
   const holds = id => { const item = line.items.find(i => i.id === id); return same[id] || item && !comesBack(item, state.workflows.find(w => w.id === id)); };
   for (const id of Object.keys(before)) if (id in accurate || !holds(id)) delete before[id];
   record(dir, state.workflows, { ...before, ...now }, 'approved', { notes, now, accurate });
+  for (const id of out) forget(dir, id); // what testing found there is about something people do not do
   joinLine(dir, items);
   appendFileSync(join(stateDir(dir), 'review-feedback.md'), `## Sent from the board · ${new Date().toISOString()}\n\n${notes}\n\n`);
   return { sent: items.map(i => i.id) };
 }
 
 /** The person took back what they sent, so nothing about it is approved any more. An earlier round that is finished still counts. */
-export function withdraw(dir, id, before) {
+export function withdraw(dir, { id, before, had }) {
   const { workflows } = readState(dir, 'workflows'), approval = readState(dir, 'approval'), memory = loadMemory(dir), w = workflows.find(w => w.id === id);
   const decisions = { ...approval.decisions }, kept = before?.decision && w && !comesBack(before, w) ? before.decision : null;
   if (kept) decisions[id] = kept; else delete decisions[id];
-  delete memory.verdicts[id]; memory.improvements = memory.improvements.filter(i => i.workflowId !== id || i.acceptedRun < memory.run); writeState(dir, 'memory', memory);
-  record(dir, workflows, decisions, approval.status, { notes: approval.notes, now: kept ? { [id]: kept } : {} });
+  // The memory goes back to what it held before this was sent, a better way built in the earlier round included.
+  if (had?.verdict) memory.verdicts[id] = had.verdict; else delete memory.verdicts[id];
+  memory.improvements = [...memory.improvements.filter(i => i.workflowId !== id), ...had?.improvements ?? []]; writeState(dir, 'memory', memory);
+  record(dir, workflows, decisions, approval.status, { notes: approval.notes, now: null });
 }
 
 /** What the agent has to do with a workflow it takes from the line. Its fix requests go to fixes.md. */

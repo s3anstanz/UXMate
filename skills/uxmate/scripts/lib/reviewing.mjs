@@ -1,6 +1,6 @@
 import { readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
-import { closeLine, comesBack, dropItem, heardFinished, loadLine, openLine, takeBack, takeNext } from './line.mjs';
+import { closeLine, doneNow, dropOutdated, forget, heardFinished, loadLine, openLine, takeBack, takeNext } from './line.mjs';
 import { loadMemory } from './memory.mjs';
 import { boardData, describeItem, send, serveBoard, withdraw } from './review.mjs';
 import { hasState, readState, stateDir, writeState } from './state.mjs';
@@ -15,8 +15,8 @@ export function roundOf(dir) {
   return [...['line', 'workflows', 'exploration', 'assignments'].map(n => changedAt(join(root, `${n}.json`))), ...inside('results'), ...inside('findings')].join();
 }
 export function reviewData(dir) {
-  const board = boardData(dir), look = i => comesBack(i, board.workflows.find(w => w.id === i.id));
-  return { ...board, live: null, follow: true, round: roundOf(dir), line: loadLine(dir).items.map(i => i.state === 'done' ? { ...i, back: !!look(i) } : i), testing: testing(dir) };
+  const board = boardData(dir);
+  return { ...board, live: null, follow: true, round: roundOf(dir), line: loadLine(dir).items.map(i => i.state === 'done' ? doneNow(i, board.workflows.find(w => w.id === i.id)) : i), testing: testing(dir) };
 }
 
 /** The answers the board can give. Each comes back with a reason when it cannot be taken. */
@@ -31,8 +31,8 @@ export function reviewRoutes(dir) {
   };
   return {
     'POST /send': take(data => send(dir, data)),
-    'POST /back': take(({ id }) => { const { marks, decision, before } = takeBack(dir, id); withdraw(dir, id, before); return { marks, decision }; }),
-    'POST /finish': take(data => { if (data.workflows?.length) send(dir, data); closeLine(dir); }),
+    'POST /back': take(({ id }) => { const item = takeBack(dir, id), { marks, decision } = item; withdraw(dir, item); return { marks, decision }; }),
+    'POST /finish': take(data => { if (data.workflows?.length) send(dir, data); dropOutdated(dir); closeLine(dir); }),
     'POST /save': take(({ run, state }) => {
       if (run !== loadMemory(dir).run) throw new Error('This audit is over. Reload the page to see the latest one.');
       const savedAt = new Date().toISOString();
@@ -50,7 +50,7 @@ export function nextStep(dir) {
   }
   const known = new Set(readState(dir, 'workflows').workflows.map(w => w.id));
   let item = takeNext(dir);
-  while (item && !known.has(item.id)) { dropItem(dir, item.id); item = takeNext(dir); }
+  while (item && !known.has(item.id)) { forget(dir, item.id); item = takeNext(dir); }
   return item && { status: 'sent', ...describeItem(dir, item) };
 }
 

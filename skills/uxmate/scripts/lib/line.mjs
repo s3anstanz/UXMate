@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, renameSync, rmdirSync, statSync } from 'node:fs';
+import { existsSync, mkdirSync, renameSync, rmdirSync, rmSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { loadMemory } from './memory.mjs';
 import { hasState, listState, readState, stateDir, writeState } from './state.mjs';
@@ -57,7 +57,7 @@ export const takeBack = (dir, id) => change(dir, line => {
 });
 
 /** Takes out a workflow that is no longer in the audit, so it does not hold up the rest. */
-export const dropItem = (dir, id) => change(dir, line => { line.items = line.items.filter(i => i.id !== id); });
+const dropItem = (dir, id) => change(dir, line => { line.items = line.items.filter(i => i.id !== id); });
 
 /** The workflow to work on now: one that was started and never finished, or else the first in line. */
 export const takeNext = dir => change(dir, line => {
@@ -85,6 +85,31 @@ export function setAside(dir, { id, sentAt }) {
   }
 }
 
+/** Takes everything testing found on a workflow out of this audit, along with its checks. */
+export function forget(dir, id) {
+  const item = loadLine(dir).items.find(i => i.id === id) ?? { id, sentAt: new Date().toISOString() };
+  setAside(dir, item);
+  if (hasState(dir, 'assignments')) {
+    const all = readState(dir, 'assignments'), rest = all.assignments.filter(a => a.workflowId !== id);
+    if (!rest.length) rmSync(join(stateDir(dir), 'assignments.json')); else if (rest.length < all.assignments.length) writeState(dir, 'assignments', { ...all, assignments: rest });
+  }
+  dropItem(dir, id);
+}
+
+/** Whether a workflow still has the steps that were tested. */
+const asTested = (item, w) => JSON.stringify(item.steps) === JSON.stringify(labelsOf(w));
+/** Work on one workflow can change the steps of another. What testing found there is about steps that are gone, so it no longer counts. */
+export function dropOutdated(dir) {
+  const { workflows } = readState(dir, 'workflows'), old = [];
+  for (const item of loadLine(dir).items.filter(i => i.state === 'done' && i.assigned)) {
+    const w = workflows.find(w => w.id === item.id);
+    if (!w) forget(dir, item.id); else if (!asTested(item, w)) { setAside(dir, item); old.push(item.id); }
+  }
+  if (old.length) change(dir, line => { for (const i of line.items) if (old.includes(i.id)) Object.assign(i, { assigned: false, back: true }); });
+}
+/** A finished workflow as the person has to see it: whether they look at it again, and whether it is tested as it is now. */
+export const doneNow = (item, w) => ({ ...item, back: !!comesBack(item, w), assigned: !!item.assigned && !!w && asTested(item, w) });
+
 /** Gives a workflow back to the person, with what became of each fix they asked for. */
 export function finishItem(dir, id, note = '') {
   const item = loadLine(dir).items.find(i => i.id === id && i.state === 'working');
@@ -107,7 +132,8 @@ export function finishItem(dir, id, note = '') {
   if (!testable) setAside(dir, item);
   // The person looks again at anything new: a better way they asked for, steps they changed, or a problem they did not already skip.
   const back = !testable || item.decision?.proposal === 'retry' || left.length > 0 || isNew(item, w);
-  return change(dir, line => { const mine = line.items.find(i => i.id === id); Object.assign(mine, { state: 'done', assigned: testable, ...(back ? {} : { steps: labelsOf(w) }), fixed, left, back, ...(note.trim() ? { note: note.trim() } : {}) }); return mine; });
+  dropOutdated(dir);
+  return change(dir, line => { const mine = line.items.find(i => i.id === id); Object.assign(mine, { state: 'done', assigned: testable, ...(testable ? { steps: labelsOf(w) } : {}), fixed, left, back, ...(note.trim() ? { note: note.trim() } : {}) }); return mine; });
 }
 
 /** Notes that the checks of a workflow were handed out. */

@@ -82,6 +82,8 @@ const workflow = obj({
 });
 
 const nativePath = list(obj({ action, url: text, viewport: text, title: text }));
+const verdict = obj({ title: text, verdict: one('right', 'bad_ux', 'not_real'), 'accurate?': bool, comment: str, 'proposal?': one('accept', 'retry', 'keep_current'), testCurrent: bool, hash: text, run: count });
+const improvement = obj({ workflowId: id, title: text, comment: str, rationale: text, checks: list(text), hash: text, acceptedRun: count, status: one('accepted', 'built', 'partly_built', 'not_built', 'regressed') });
 /** One workflow in the line. */
 const sent = {
   id, sentAt: text, state: one('waiting', 'working', 'done'),
@@ -90,6 +92,8 @@ const sent = {
   fixes: list(obj({ stepId: id, problem: text, 'comment?': str })), skipped: list(text),
   // What the person chose and wrote on the board, so taking it back brings that back too.
   'marks?': obj({ picks: map(bool), comments: map(str) }),
+  // What the memory held about it before it was sent, for the same reason.
+  'had?': obj({ 'verdict?': verdict, improvements: list(improvement) }),
   'fixed?': list(text), 'left?': list(text), 'back?': bool, 'note?': str,
 };
 const schemas = {
@@ -150,9 +154,9 @@ const schemas = {
     run: count,
     // Workflows whose steps a person called accurate, each with a hash of those steps.
     'accurate?': map(text),
-    verdicts: map(obj({ title: text, verdict: one('right', 'bad_ux', 'not_real'), 'accurate?': bool, comment: str, 'proposal?': one('accept', 'retry', 'keep_current'), testCurrent: bool, hash: text, run: count })),
+    verdicts: map(verdict),
     issues: list(obj({ id, kind: one('bug', 'ux'), 'device?': one('Phone', 'Desktop', 'Both'), title: text, workflowId: id, severity, steps: list(str), expected: text, actual: text, 'findingId?': id, status: one('open', 'fixed', 'ignored'), 'reason?': str, firstRun: count, lastRun: count })),
-    improvements: list(obj({ workflowId: id, title: text, comment: str, rationale: text, checks: list(text), hash: text, acceptedRun: count, status: one('accepted', 'built', 'partly_built', 'not_built', 'regressed') })),
+    improvements: list(improvement),
   }),
 };
 

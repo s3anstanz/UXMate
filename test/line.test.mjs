@@ -8,7 +8,7 @@ import { closeLine, finishItem, joinLine, loadLine, openLine, takeBack, takeNext
 import { loadMemory } from '../skills/uxmate/scripts/lib/memory.mjs';
 import { report } from '../skills/uxmate/scripts/lib/report.mjs';
 import { send, withdraw } from '../skills/uxmate/scripts/lib/review.mjs';
-import { nextStep, reviewData } from '../skills/uxmate/scripts/lib/reviewing.mjs';
+import { nextStep, reviewData, reviewRoutes } from '../skills/uxmate/scripts/lib/reviewing.mjs';
 import { readState, workflowHash, writeState } from '../skills/uxmate/scripts/lib/state.mjs';
 import { flow, step, proposal, projectWith } from './helpers.mjs';
 
@@ -134,7 +134,7 @@ test('the commands say what to do next', () => {
 
 test('taking a workflow back takes the approval back too, and shows the earlier round again', () => {
   const dir = projectWith([flow('a', { proposal }), flow('b')]), approved = () => Object.keys(readState(dir, 'approval').decisions);
-  const undo = id => withdraw(dir, id, takeBack(dir, id).before);
+  const undo = id => withdraw(dir, takeBack(dir, id));
   sendOne(dir, 'a', { ...right, verdict: 'bad_ux', proposal: 'accept' }); undo('a');
   assert.deepEqual(approved(), []); assert.equal(loadMemory(dir).improvements.length, 0); assert.ok(!existsSync(join(dir, '.uxmate', 'ux-backlog.md')));
   sendOne(dir, 'b'); nextStep(dir); pass(dir, assignSent(dir, 'b')); finishItem(dir, 'b', 'All good');
@@ -161,4 +161,30 @@ test('a workflow the person left out is not listed as never sent', () => {
   const dir = projectWith([flow('a'), flow('b'), flow('c')]);
   sendOne(dir, 'c', { verdict: 'not_real', comment: '', testCurrent: false }); sendOne(dir, 'a'); nextStep(dir); pass(dir, assignSent(dir, 'a')); finishItem(dir, 'a'); closeLine(dir);
   assert.deepEqual(nextStep(dir).notSent, ['b']);
+});
+
+test('taking back a workflow whose better way was built keeps that it was built', () => {
+  const dir = projectWith([flow('a', { proposal })]);
+  sendOne(dir, 'a', { ...right, verdict: 'bad_ux', proposal: 'accept', testCurrent: true }); nextStep(dir);
+  change(dir, 'a', w => { w.steps = [step('short', [], { label: 'Do it all here' })]; delete w.proposal; }); pass(dir, assignSent(dir, 'a')); finishItem(dir, 'a');
+  const before = loadMemory(dir); sendOne(dir, 'a'); withdraw(dir, takeBack(dir, 'a'));
+  assert.deepEqual([loadMemory(dir).improvements, loadMemory(dir).verdicts], [before.improvements, before.verdicts]); assert.equal(before.improvements.length, 1);
+});
+
+test('a workflow left out after it was tested takes its results out of the report', () => {
+  const dir = projectWith([flow('a'), flow('b')]), out = id => sendOne(dir, id, { verdict: 'not_real', comment: '', testCurrent: false });
+  for (const id of ['a', 'b']) { sendOne(dir, id); nextStep(dir); pass(dir, assignSent(dir, id)); finishItem(dir, id); }
+  out('a'); assert.deepEqual([...new Set(readState(dir, 'assignments').assignments.map(a => a.workflowId))], ['b']);
+  assert.equal(readdirSync(join(dir, '.uxmate', 'results')).length, 5); assert.deepEqual(loadLine(dir).items.map(i => i.id), ['b']);
+  out('b'); closeLine(dir); assert.match(nextStep(dir).todo[0], /Nothing was tested/);
+});
+
+test('results do not count for a workflow whose steps changed while the agent worked on another one', async () => {
+  const dir = projectWith([flow('a'), flow('b')]);
+  for (const id of ['a', 'b']) { sendOne(dir, id); nextStep(dir); pass(dir, assignSent(dir, id)); if (id === 'a') finishItem(dir, id); }
+  change(dir, 'a', w => { w.steps[0].label = 'Something else'; });
+  const seen = reviewData(dir).line[0]; assert.deepEqual([seen.back, seen.assigned], [true, false], 'the board says so at once');
+  finishItem(dir, 'b'); assert.equal(report(dir).untested.length, 5);
+  change(dir, 'b', w => { w.steps[0].label = 'Something else'; }); await reviewRoutes(dir)['POST /finish']([], assert.fail);
+  assert.equal(report(dir).untested.length, 10);
 });
