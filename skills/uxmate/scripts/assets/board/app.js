@@ -298,7 +298,7 @@ function flipOpen() { const spot = openOne(), p = spot && problemsOf(byId.get(at
 
 addEventListener('keydown', e => {
   if (e.key === 'Tab') { tabbed = true; return; }
-  if (dialog.open || document.querySelector('.menu') || e.metaKey && e.key !== 'z' || e.ctrlKey && e.key !== 'z' || e.altKey || e.target.matches?.('input,textarea,select')) return;
+  if (dialog.open || document.querySelector('.menu:popover-open') || e.metaKey && e.key !== 'z' || e.ctrlKey && e.key !== 'z' || e.altKey || e.target.matches?.('input,textarea,select')) return;
   const k = e.key.length === 1 ? e.key.toLowerCase() : e.key, onControl = e.target.closest?.('button,a,input');
   if (at.done) { if (k === 'Escape' || k === 'h') goHome(); return; }
   if (k === 'Escape') { e.preventDefault(); return void (skipWalk() || up()); }

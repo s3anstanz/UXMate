@@ -212,7 +212,7 @@ test('the phone button opens the phones to choose from, and says which ones a pa
   await page.locator('.place').click(); await page.locator('[data-step=two]').click(); await calm(page);
   await top.getByRole('button', { name: 'Phone', exact: true }).click();
   assert.deepEqual(await menu.getByRole('button').allTextContents(), ['iPhone 18 Pro402 × 874 · 1 screen too wide', 'iPhone 18 Pro Max440 × 956', 'iPhone SE375 × 667 · 1 screen too wide']);
-  await page.keyboard.press('Escape'); assert.equal(await menu.count(), 0);
+  await page.keyboard.press('Escape'); await menu.waitFor({ state: 'detached' });
   await phoneSize(page, /^iPhone SE/);
   await page.locator('#labels .foot').getByText('The page is 745 px wide, and this iPhone SE screen is 375 px').waitFor();
   assert.ok(Math.abs(await ratio() - 375 / 867) < .02, 'the picture is the small phone\'s shape');
