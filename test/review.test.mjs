@@ -2,7 +2,7 @@ import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { boardData, startReview, submit, workflowHash, buildMap, fixRequest } from '../skills/uxmate/scripts/lib/review.mjs';
+import { boardData, startReview, submit, workflowHash, buildMap, fixRequest, writeReviewMarkdown } from '../skills/uxmate/scripts/lib/review.mjs';
 import { launchBrowser } from '../skills/uxmate/scripts/lib/drivers/web.mjs';
 import { readState, writeState } from '../skills/uxmate/scripts/lib/state.mjs';
 import { flow, step, proposal, projectWith } from './helpers.mjs';
@@ -44,6 +44,20 @@ test('a workflow shows its screens in order with action labels, branches, and fr
   assert.equal(await page.locator('[data-pin]').count(), 1);
   await page.locator('[data-step=two]').click();
   await page.locator('#labels .notes').getByText('Slows people down').waitFor();
+  assert.deepEqual(errors, []);
+});
+
+test('a problem only counts as verified when it is marked so on a screen this run reached', async t => {
+  const f = (problem, more) => ({ problem, why: 'Slows people down', severity: 'high', ...more });
+  const steps = [step('one', [['two', 'taps Next']], { ...shot('one'), friction: [f('Seen', { verified: true }), f('Read in code', { verified: false }), f('Unsaid')] }),
+    step('two', [], { missed: 'Not reached, because an earlier step was not performed.', friction: [f('Never reached', { verified: true })] })];
+  const { dir, page, errors } = await board(t, [flow('w', { steps })]);
+  await visit(page, /Flow w/);
+  await page.locator('[data-step=one]').click();
+  const notes = page.locator('#labels .notes .src'); await notes.first().waitFor();
+  assert.deepEqual((await notes.allTextContents()).map(s => /not verified/.test(s)), [false, true, true, true]);
+  writeReviewMarkdown(dir);
+  assert.equal(readFileSync(join(dir, '.uxmate', 'review.md'), 'utf8').match(/not verified/g).length, 3);
   assert.deepEqual(errors, []);
 });
 

@@ -137,6 +137,17 @@ test('it ends by itself when nothing uses it and no page is open', async t => {
   await Promise.race([ended, sleep(20000).then(() => assert.fail('still holding the sign-in'))]);
 });
 
+test('an open live page keeps the sign-in, and restarting the page does not lose it', async t => {
+  const app = await startApp(t), dir = tempProject(app.url), page = serveLive(dir);
+  await until(() => serving(dir));
+  const { ended } = await holder(t, dir, { launch: signsIn, idle: 1500 });
+  await until(async () => (await signInStatus(dir))?.state === 'done');
+  await sleep(3500);
+  await takeOver(dir); await page; await sleep(700);
+  assert.equal((await signInStatus(dir))?.state, 'done');
+  await ended;
+});
+
 test('renewing replaces what was there at sign-in, and keeps out what a walk added', async t => {
   const server = createServer((q, r) => { r.setHeader('content-type', 'text/html'); r.end('<h1>App</h1>'); });
   await new Promise(r => server.listen(0, '127.0.0.1', r)); t.after(() => { server.close(); server.closeAllConnections(); });

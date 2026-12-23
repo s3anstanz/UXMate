@@ -54,6 +54,7 @@ const save = () => { try { localStorage.setItem(store, JSON.stringify(X)); } cat
 let hasPhone, PHONES;
 /** Which sizes of screen there are pictures for. */
 const readSizes = () => {
+  root.toggleAttribute('data-ios', !!B.ios);
   hasPhone = B.workflows.some(w => w.steps.some(s => s.phone)) || !!B.map?.nodes.some(n => n.phone);
   // The main phone always; other phones only once a walk or crawl has recorded them.
   PHONES = (B.phones?.length ? B.phones : [B.phone]).filter((p, i) => !i || B.workflows.some(w => w.steps.some(s => tookAny(s, p.id))) || !!B.map?.nodes.some(n => tookAny(n, p.id)));
@@ -112,7 +113,13 @@ const pageShot = n => device === 'phone' ? onPhone(n)?.screenshot : n.screenshot
 
 // --- pictures, with smaller copies so far views stay sharp and cheap --------
 const pics = new Map(), ROUND = .022;
-function rounded(img, w, ht) { const c = document.createElement('canvas'); c.width = w; c.height = ht; const g = c.getContext('2d'); g.beginPath(); g.roundRect(0, 0, w, ht, Math.max(w, ht) * ROUND); g.clip(); g.drawImage(img, 0, 0); return c; }
+/** How round a picture's corners are. A tall iPhone screen has the corners of the phone itself. */
+const roundOf = (w, ht) => B.ios && w < ht / 2 ? w * .137 : Math.max(w, ht) * ROUND;
+/** How thick the phone around a screen is, for an iPhone app. */
+const rim = c => B.ios ? c.w * .032 : 0;
+/** Whether a picture this wide, in pixels, comes from an iPhone with a Dynamic Island. */
+const hasIsland = w => [1179, 1206, 1260, 1290, 1320].includes(w);
+function rounded(img, w, ht) { const c = document.createElement('canvas'); c.width = w; c.height = ht; const g = c.getContext('2d'); g.beginPath(); g.roundRect(0, 0, w, ht, roundOf(w, ht)); g.clip(); g.drawImage(img, 0, 0); return c; }
 function loadPic(src) {
   if (!src || pics.has(src)) return pics.get(src)?.ready;
   const img = new Image(), p = { w: 1024, h: 700, mips: [] };
@@ -129,7 +136,7 @@ function loadPic(src) {
 }
 // A step with no screenshot takes the shape of the others.
 let usual = 1024 / 700;
-function findUsual() { const srcs = [...WF.flatMap(w => w.steps.map(s => s.screenshot)), ...pages.map(pageShot)], p = srcs.map(s => pics.get(s)).find(p => p?.mips.length); usual = p ? p.w / p.h : device === 'phone' ? phoneNow().width / phoneNow().height : 1024 / 700; }
+function findUsual() { const srcs = [...WF.flatMap(w => w.steps.map(s => s.screenshot)), ...pages.map(pageShot)], p = srcs.map(s => pics.get(s)).find(p => p?.mips.length); usual = p ? p.w / p.h : device === 'phone' ? phoneNow().width / phoneNow().height : B.ios ? 402 / 874 : 1024 / 700; }
 const sources = () => [...WF.flatMap(w => w.steps.map(s => s.screenshot)), ...pages.map(pageShot), ...Object.values(B.compare ?? {}).flatMap(c => c.steps.map(s => seen(s).screenshot))].filter(Boolean);
 const aspectOf = src => { const p = pics.get(src); return p?.mips.length ? p.w / p.h : usual; };
 

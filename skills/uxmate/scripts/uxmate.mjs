@@ -6,6 +6,7 @@ import { auto } from './lib/auto.mjs';
 import { coverage } from './lib/coverage.mjs';
 import { crawl } from './lib/crawl.mjs';
 import { launchBrowser, phonesFor } from './lib/drivers/web.mjs';
+import { evidenceProblems } from './lib/evidence.mjs';
 import { completeFinish, finish } from './lib/finish.mjs';
 import { askOnPage, awaitSignIn, beginAudit, noBrowser, openBrowser, serveLive, serving, showSignIn, startLive, takeOver, wasSeen } from './lib/live.mjs';
 import { carriedDecisions, describeMemory, ignoreIssue } from './lib/memory.mjs';
@@ -154,7 +155,14 @@ const commands = {
       if (x.limitHit) say(`Partial exploration: ${x.limits.join(', ')}. ${x.remaining} candidates remain.`);
     } else say(`Opened ${x.pages.length} pages and skipped ${x.skipped.length}.${x.limitHit ? ' A limit was reached, so this is not everything.' : ''}`);
     if (x.pages[0] && isSignInAddress(x.pages[0].url, readState(dir, 'config')) && !await readSession(dir, readState(dir, 'config'))) say('The app asks people to sign in, so only its public pages were opened.');
-    for (const s of x.skipped) say(`  skipped ${s.control?.name || s.control?.accessibilityIdentifier || s.url}: ${s.reason}`);
+    const named = s => s.control?.name || s.control?.accessibilityIdentifier || s.url;
+    if (x.workflowCount === undefined) for (const s of x.skipped) say(`  skipped ${named(s)}: ${s.reason}`);
+    else {
+      // The same control is skipped at every scroll position, so each reason gets one line.
+      const reasons = Map.groupBy(x.skipped, s => s.reason);
+      for (const [reason, all] of reasons) { const names = [...new Set(all.map(named))]; say(`  skipped, ${reason}: ${names.slice(0, 5).join(', ')}${names.length > 5 ? ` and ${names.length - 5} more` : ''}`); }
+      if (x.skipped.length) say('  Every skipped control is in .uxmate/exploration.json.');
+    }
     const problems = new Map(), phones = phonesFor(readState(dir, 'config'));
     for (const p of x.pages) {
       for (const [i, d] of phones.entries()) {
@@ -190,6 +198,7 @@ const commands = {
     const data = readState(dir, need(args[0], 'state file name'));
     say(`${args[0]}.json is valid`);
     if (args[0] === 'workflows') for (const p of nameProblems(data.workflows)) say(`  name to fix: ${p}`);
+    if (args[0] === 'workflows') for (const p of evidenceProblems(data.workflows)) say(`  check again: ${p}`);
   },
   look: () => commands.walk('looks'),
   async walk(from = 'workflows') {
@@ -225,6 +234,7 @@ const commands = {
         }
       }
     }
+    if (from === 'workflows') for (const p of evidenceProblems(workflows.filter(w => ids.includes(w.id)))) say(`Check again: ${p}`);
     if (from === 'workflows') for (const p of nameProblems(workflows)) say(`Name to fix before anyone sees it: ${p}`);
     if (opt.all && from === 'workflows') say('Next, show the person the workflow board: "uxmate review" if they are at this computer, or "uxmate report" and send them .uxmate/report.html. A text list is not enough to judge workflows.');
     if (failed) process.exitCode = 2;

@@ -40,9 +40,10 @@ async function boxOf(driver, tree, at, { width, height }, phone) {
 export const expected = step => step.expect === undefined ? [] : [].concat(step.expect);
 
 /** An expected outcome in plain words, such as: "Task saved" shows. */
-export function expectation({ role, name, url, absent, on, accessibilityIdentifier }) {
+export function expectation({ role, name, url, absent, on, value, accessibilityIdentifier }) {
   if (url !== undefined) return `the address ${absent ? 'no longer starts' : 'starts'} with ${url}`;
   const label = name ?? accessibilityIdentifier, what = role && role !== 'text' ? `the ${role} "${label}"` : `"${label}"`;
+  if (value !== undefined) return `${what} holds "${value}"`;
   return `${what} ${absent ? 'is gone' : on === undefined ? 'shows' : on ? 'is on' : 'is off'}`;
 }
 
@@ -160,16 +161,17 @@ export async function walkSteps(dir, config, steps, shotFolder, { open, approveA
           // The first page opened moves nobody, unless its address asks to.
           await stayed(current === path[0] && type === 'goto' && !url.includes('?') ? undefined : url ?? `"${current.label}"`);
         }
-        const checked = [];
-        let broken = false;
-        if (ios) {
+        let checked = [], broken = false;
+        const checkScreen = async () => {
+          checked = [];
           const checks = expected(current);
           if (!checks.length) await driver.settle();
           for (const e of checks) checked.push(e.url === undefined ? await driver.check(tagged(e)) : { passed: false, saw: 'iOS screens have no address to check' });
           // Going on from the wrong screen could tap something nobody reviewed, so the path ends here, with its picture.
           broken = checked.some(c => !c.passed);
           if (!broken && current.expectedScreen && current.expectedScreen !== driver.location()) throw Error('Unexpected native screen during replay');
-        }
+        };
+        if (ios) await checkScreen();
         // A step already recorded on an earlier path is still checked here, because the next step needs it to be ready.
         if (!ios) for (const e of expected(current)) {
           checked.push(driver.check ? await driver.check(tagged(e)) : { passed: false, saw: 'This kind of app cannot be checked yet' });
@@ -178,7 +180,7 @@ export async function walkSteps(dir, config, steps, shotFolder, { open, approveA
         if (results.get(current.id).ok && checked.every(c => c.passed)) continue;
         const screenshot = `${shotFolder}/${current.id}.png`;
         mkdirSync(dirname(join(stateDir(dir), screenshot)), { recursive: true });
-        const captured = await driver.screenshot(join(stateDir(dir), screenshot));
+        const captured = await driver.screenshot(join(stateDir(dir), screenshot), ios ? { recheck: checkScreen } : undefined);
         const tree = await driver.tree(), size = await driver.size();
         const capture = ios && captured === false ? { captureOmitted: 'Sensitive input' } : { screenshot };
         const fields = tree.filter(c => ['textbox', 'combobox', 'checkbox', 'radio'].includes(c.role));
@@ -245,8 +247,8 @@ async function record(dir, workflowId, { screens = ['desktop', 'phone'], from = 
     if (!options.approveActions && actions.some(a => a.type !== 'launch')) throw Error('Review the iOS workflow and login steps, then pass --approve-actions');
     options.skipLogin = workflow.skipLogin;
     out.platform = 'ios';
-  } else if (actions.some(a => a.type === 'back' || a.accessibilityIdentifier || a.container) || workflow.steps.some(s => expected(s).some(e => e.on !== undefined))) {
-    throw Error('Native locators, back and switch checks require an iOS project');
+  } else if (actions.some(a => a.type === 'back' || a.accessibilityIdentifier || a.container) || workflow.steps.some(s => expected(s).some(e => e.on !== undefined || e.value !== undefined))) {
+    throw Error('Native locators, back, and checks of a switch or of what a text field holds require an iOS project');
   }
   /** Puts each result in place as it comes, and tells the live page which step is next. */
   const follow = (on, keep) => {

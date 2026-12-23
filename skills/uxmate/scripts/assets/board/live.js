@@ -127,7 +127,7 @@ function waitingRoom() {
   if (!el.firstChild) el.append(...[0, 1, 2].map(i => h('div', { class: 'column' }, i === 1 ? h('div', { class: 'frame first' }) : [0, 1, 2].map(n => h('div', { class: 'frame', style: `--d:${(i ? 3 + n : n) * .3}s` })))));
   el.classList.toggle('still', stuck());
   const first = el.querySelector('.first');
-  if (B.live.first && first.dataset.at !== String(B.live.first)) { first.dataset.at = B.live.first; first.classList.remove('in'); first.replaceChildren(); const img = h('img', { alt: `The first screen of ${B.project}`, onload: () => first.classList.add('in'), onerror: () => img.remove() }); img.src = `${link('first')}&at=${B.live.first}`; first.append(img); }
+  if (B.live.first && first.dataset.at !== String(B.live.first)) { first.dataset.at = B.live.first; first.classList.remove('in'); first.replaceChildren(); const img = h('img', { alt: `The first screen of ${B.project}`, onload: () => { if (B.ios) { first.style.setProperty('--shape', img.naturalWidth / img.naturalHeight); first.classList.toggle('island', hasIsland(img.naturalWidth)); first.classList.toggle('square', img.naturalWidth > img.naturalHeight / 2); } first.classList.add('in'); }, onerror: () => img.remove() }); img.src = `${link('first')}&at=${B.live.first}`; first.append(img); }
 }
 
 const WHILE = ['Your first screen shows while the code is read.', 'Screens land here as they are reached.', 'Three researchers each look at different evidence.', 'Every step is performed in the app and photographed.', 'The board opens for review again when this is done.', 'A bug counts once a second tester repeats it.', 'The report holds this board and everything that was found.'];
