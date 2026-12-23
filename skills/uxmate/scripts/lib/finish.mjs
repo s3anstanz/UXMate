@@ -1,4 +1,4 @@
-import { cpSync, existsSync, mkdirSync, renameSync, rmSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { loadMemory } from './memory.mjs';
 import { report } from './report.mjs';
@@ -37,8 +37,10 @@ export function keepUnfinished(dir) {
   if (!hasState(dir, 'workflows') || hasState(dir, 'assignments')) return 0;
   const root = stateDir(dir), old = hasState(dir, 'baseline/workflows') ? readState(dir, 'baseline/workflows').workflows : [];
   const known = new Map(old.map(w => [w.id, JSON.stringify(w)]));
-  const shown = w => w.steps.some(s => [s, s.phone, ...Object.values(s.otherPhones ?? {})].some(p => p?.screenshot && existsSync(join(root, p.screenshot))));
-  const kept = readState(dir, 'workflows').workflows.filter(w => shown(w) && known.get(w.id) !== JSON.stringify(w));
+  const pictures = w => w.steps.flatMap(s => [s, s.phone, ...Object.values(s.otherPhones ?? {})]).map(p => p?.screenshot).filter(p => p && existsSync(join(root, p)));
+  // A new walk reuses the names of its pictures, so what is in them is compared too.
+  const saved = p => { const old = join(root, 'baseline', p); return existsSync(old) && readFileSync(old).equals(readFileSync(join(root, p))); };
+  const kept = readState(dir, 'workflows').workflows.filter(w => pictures(w).length && !(known.get(w.id) === JSON.stringify(w) && pictures(w).every(saved)));
   if (!kept.length) return 0;
   for (const { id } of kept) {
     const to = join(root, 'baseline', 'shots', id);

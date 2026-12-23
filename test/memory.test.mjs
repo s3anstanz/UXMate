@@ -190,6 +190,10 @@ test('a run nobody reviewed is kept, so the next audit has something to compare 
   assert.equal(await beginAudit(dir), 1);
   assert.deepEqual(readState(dir, 'baseline/workflows').workflows.map(w => [w.id, w.steps.length]), [['b', 1], ['a', 2]]);
   assert.equal(readState(dir, 'live').run, 1);
+  assert.equal(await beginAudit(dir), 0, 'already kept');
+  writeFileSync(join(dir, '.uxmate', 'shots', 'a', 'one.png'), 'newer');
+  assert.equal(await beginAudit(dir), 1, 'only the picture changed');
+  assert.equal(readFileSync(join(dir, '.uxmate', 'baseline', 'shots', 'a', 'one.png'), 'utf8'), 'newer');
 });
 
 test('a new audit leaves alone a finished run, one that is being tested, and files it cannot read', async () => {
