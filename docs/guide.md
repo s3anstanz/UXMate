@@ -49,18 +49,21 @@ The skill uses no tools specific to one assistant, and a test checks that it sta
 
 ## Review workflows and send feedback
 
-The bar at the bottom always asks one question and has one main button. Press it, or Enter, to move on. Your answers are saved as you go, in this browser and in `.uxmate/review-draft.json`, so you can close the page and run `uxmate review` again later.
+The bar at the bottom always says what is next and has one main button. Press it, or Enter, to move on. Your answers are saved as you go, in this browser and in `.uxmate/review-draft.json`, so you can close the page and run `uxmate review` again later.
 
 1. **Open a workflow.** It shows what people do today, screen by screen, and the list beside it holds everything to decide.
 2. **Choose what to fix.** Every problem starts as **Fix it**. Choose **Skip** to leave one alone. Select a problem to see it on its screen, add a note, or read **What your agent gets**. Where your agent suggests a better way, choose **Use it**, **Keep today's** or **Try another**.
-3. **Say if it is right.** Choose **Yes, next** if this is how people do it. Choose **Not quite** to correct the steps, leave the workflow out, or ask for an easier way. A workflow whose steps you change is recorded again and comes back to you.
-4. **Send it.** Once every workflow is checked, the last page lists what your agent will test, fix and build. **Send to your agent** hands it over and starts the tests. You can also choose **Send these now** after checking only some: the rest stay untouched until you check them. **Don't test yet** sends your answers without starting any tests.
+3. **Say if it is right, and send it.** If this is how people do it, choose **Send now**: your agent starts on this workflow while you look at the next one. Or choose **Save, send later** and send everything together at the end. Choose **Not quite** to correct the steps, leave the workflow out, or ask for an easier way. A workflow whose steps you change is recorded again and comes back to you.
+4. **See what became of it.** Your agent takes one workflow at a time: it makes the fixes, records the workflow again and tests it. When it is done, the workflow comes back with what was fixed and what was not, and why. If something is left, you can send it again.
+5. **Finish.** When nothing is left to decide, **Finish the review** has your agent write the report. Workflows you never sent stay untouched. You can finish early from the board too.
+
+**Sending is the go-ahead to change your code**, only for the problems marked **Fix it** and the better ways you chose. Your agent does not ask again in chat. **Take it back** works until your agent starts on that workflow.
 
 Add a note to a workflow, a step or a problem at any time, and press **Save** or **Confirm**. A green check shows it is saved to that place.
 
 The two pictures at the top switch between desktop and phone. The phone opens a list of the phones you can choose, such as iPhone 18 Pro or iPhone SE, and says how many screens are too wide for each. On a phone, every screen sits inside the one you choose. The time, address and bars around a web page are drawn, not captured. A problem that only happens on a phone opens at that size by itself.
 
-What you send goes to the process waiting on `uxmate review`. Each problem to fix becomes one request in `.uxmate/fixes.md`, and better ways you chose go to `.uxmate/ux-backlog.md`. Your agent asks in chat before it changes any code. Every round is recorded in `.uxmate/review-feedback.md` and archived under `.uxmate/runs/<run>/` at finish. **Copy instead** copies the same text to paste into a chat. Check it for private data before sharing.
+What you send waits in line in `.uxmate/line.json` until your agent takes it with `uxmate review`. Each problem to fix becomes one request in `.uxmate/fixes.md`, and better ways you chose go to `.uxmate/ux-backlog.md`. Everything you send is recorded in `.uxmate/review-feedback.md` and archived under `.uxmate/runs/<run>/` at finish. **Copy instead** copies the same text to paste into a chat. Check it for private data before sharing.
 
 Press ? on the board for every keyboard shortcut.
 

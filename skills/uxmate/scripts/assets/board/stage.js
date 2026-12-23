@@ -231,9 +231,9 @@ function addTray(is, add) {
   const w = is.w; is.head = h('div', { class: 'head' });
   const el = h('button', { class: 'place', onclick: () => visit(is.id) }, is.head);
   is.fill = () => {
-    const i = improvement(is.id), n = troubles(w), out = D[is.id]?.verdict === 'not_real', done = !B.live && reviewed(w), fixes = X.ok[is.id] ? chosen(w).length : 0;
-    const said = w.added ? 'Added by you' : out ? 'Left out' : reworded(w) ? 'You changed the steps' : done ? B.settledBefore?.includes(is.id) && !X.ok[is.id] ? 'Checked last time' : fixes ? `Checked, ${plural(fixes, 'fix', 'fixes')}` : 'Checked' : n ? plural(n, 'problem') : 'No problems found';
-    const tests = testsOn(w.id), sig = `${said}${done}`; if (is.sig === sig) return; is.sig = sig;
+    const i = improvement(is.id), n = troubles(w), stage = B.live ? 'check' : stageOf(w), out = stage === 'out', done = stage === 'ready' || stage === 'done', fixes = X.ok[is.id] ? chosen(w).length : 0;
+    const said = stage === 'working' ? doingNow(w) : stage === 'waiting' ? 'In line' : out ? 'Left out' : stage === 'done' ? 'Done' : w.added ? 'Added by you, ready to send' : reworded(w) ? 'You changed the steps, ready to send' : done ? B.settledBefore?.includes(is.id) && !X.ok[is.id] ? 'Checked last time' : fixes ? `Ready to send, ${plural(fixes, 'fix', 'fixes')}` : 'Ready to send' : lineOf(w)?.back ? n ? `Back from your agent, ${plural(n, 'problem')} left` : restepped(w) ? 'Back from your agent with new steps' : 'Back from your agent' : n ? plural(n, 'problem') : 'No problems found';
+    const tests = B.live ? testsOn(w.id) : null, sig = `${said}${done}`; if (is.sig === sig) return; is.sig = sig;
     is.head.replaceChildren(h('b', {}, w.title), ...(tests ? [checksLine(tests), foundLine(tests)].filter(Boolean) : [h('span', { class: done && !out ? 'said ok' : 'meta' }, done && !out ? icon('right') : null, said)]), ...(i ? [h('span', { class: `tag ${i.status}` }, BUILT[i.status])] : changes.has(is.id) ? [h('span', { class: 'tag' }, 'Changed since last run')] : []));
     el.setAttribute('aria-label', `${w.title}. ${tests ? `${checksLine(tests).textContent}. ${foundLine(tests)?.textContent ?? 'Nothing found so far'}` : said}.`); forget(is.head);
   };
@@ -454,29 +454,13 @@ function spotlight(c, u) {
   if (size) { ctx.beginPath(); ctx.rect(c.x, c.y, c.w, c.h); ctx.roundRect(m.x, m.y, m.w, m.h, r); ctx.fillStyle = `rgba(0,0,0,${.2 * u})`; ctx.fill('evenodd'); }
   const len = 2 * (m.w + m.h) - 8 * r + 2 * Math.PI * r; path(m, r); ctx.lineCap = 'round'; if (u < 1) ctx.setLineDash([len * u, len]); ctx.strokeStyle = C.flag; ctx.lineWidth = 3 / cam.s; ctx.stroke(); ctx.setLineDash([]); ctx.restore();
 }
-// Simulated users on their way through the approved workflows.
-let crowd = null;
-function walkers(t) {
-  crowd ??= WF.filter(w => tested(D[w.id])).flatMap(w => {
-    const pts = mainCards(island(w.id)).map(c => [c.hx + c.w / 2, c.hy + c.h / 2]), len = [0];
-    for (let i = 1; i < pts.length; i++) len.push(len[i - 1] + Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]));
-    return pts.length < 2 ? [] : Array.from({ length: B.runsPerWorkflow }, (_, i) => ({ pts, len, wait: i * 620 + WF.indexOf(w) * 240, v: 1.05 + (i * 37 % 10) / 22, off: (i % 3 - 1) * 110 }));
-  });
-  for (const [i, p] of crowd.entries()) {
-    const T = p.len.at(-1), go = t - 1500 - p.wait; if (go < 0) continue;
-    const d = still.matches ? T * ((i % 5) + .5) / 5 : (go * p.v) % (T + 900); if (d > T) continue;
-    const k = Math.max(1, p.len.findIndex(l => l >= d)), f = (d - p.len[k - 1]) / (p.len[k] - p.len[k - 1] || 1), x = lerp(p.pts[k - 1][0], p.pts[k][0], f), y = lerp(p.pts[k - 1][1], p.pts[k][1], f) + p.off;
-    ctx.beginPath(); ctx.arc(x, y, 5 / cam.s, 0, 7); ctx.fillStyle = C.accent; ctx.fill(); ctx.lineWidth = 2 / cam.s; ctx.strokeStyle = '#fff'; ctx.stroke();
-  }
-}
-function draw(t) {
+function draw() {
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.globalAlpha = 1; ctx.clearRect(0, 0, W, H); // the page's own background shows through
   ctx.setTransform(dpr * cam.s, 0, 0, dpr * cam.s, dpr * (W / 2 - cam.x * cam.s), dpr * (H / 2 - cam.y * cam.s)); ctx.imageSmoothingQuality = 'high';
   const light = trayLight();
   for (const is of islands) if (is.w) drawTray(is, light * (1 - is.on));
   for (const is of [...islands].sort((a, b) => a.on - b.on)) drawIsland(is, is.w ? Math.max(is.on, light) : is.on);
   const c = focus(); if (c?.step?.friction.length && c.kind !== 'prop' && at.ring > 0 && c.dim < .5) spotlight(c, at.ring);
-  if (at.done === 'approve') walkers(t - at.since); else crowd = null;
 }
 const smooth = u => u < .5 ? 4 * u * u * u : 1 - Math.pow(-2 * u + 2, 3) / 2;
 let prev = 0;
@@ -501,9 +485,8 @@ function tick(t) {
   }
   if (!at.walking && at.ring < 1) near(at, 'ring', 1);
   if (sweeping()) dirty = true;
-  if (at.done === 'approve' && !still.matches) dirty = true;
   if (!dirty) return; dirty = false;
-  placeLabels(); draw(t);
+  placeLabels(); draw();
 }
 
 // --- hands ----------------------------------------------------------------------------
@@ -518,7 +501,7 @@ function zoomAt(px, py, k) {
 function grab() { if (at.walking) { hush(); at.mode = 'step'; renderDock(); } stop(); glide = null; clearTimeout(quiet); }
 function landed() {
   clearTimeout(quiet); quiet = setTimeout(() => {
-    if (at.done || page || fingers.size) return;
+    if (page || fingers.size) return;
     const r = room(), cx = cam.x + (r.x + r.w / 2 - W / 2) / cam.s, cy = cam.y + (r.y + r.h / 2 - H / 2) / cam.s, away = b => Math.hypot(Math.max(b.x - cx, 0, cx - b.x - b.w), Math.max(b.y - cy, 0, cy - b.y - b.h));
     const nearest = (list, of) => list.reduce((a, b) => !a || away(of(b)) < away(of(a)) ? b : a, null), c = focus(), zoom = cam.s / here().s;
     if (at.mode === 'home') { const is = zoom > 1.25 && nearest(islands.filter(i => i.tray), i => i.tray); if (is) return goRoute(is.id); strayed(rest(home, cam)); return fly(rest(home, cam), 260); }

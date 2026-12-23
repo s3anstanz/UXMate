@@ -112,12 +112,12 @@ const schemas = {
   workflows: obj({ workflows: list(workflow) }),
   // Short walks an agent uses to look around. The person never sees them.
   looks: obj({ workflows: list(workflow) }),
-  'review-draft': obj({ base: text, run: count, savedAt: text, state: obj({
+  'review-draft': obj({ run: count, savedAt: text, state: obj({
     decisions: map(decision), drafts: map(str), accurate: map(bool), comments: map(str),
     edits: map(obj({ title: str, goal: str, steps: list(obj({ 'id?': str, label: str })) })),
     added: list(obj({ id, title: text, 'goal?': str, steps: list(str) })),
     // Which problems to fix, which flow to use, and the workflows checked in this review.
-    'picks?': map(bool), 'ways?': map(one('accept', 'retry', 'keep_current')), 'ok?': map(bool), 'hold?': bool,
+    'picks?': map(bool), 'ways?': map(one('accept', 'retry', 'keep_current')), 'ok?': map(bool), 'hashes?': map(text),
   }) }),
   approval: obj({
     status: one('approved', 'changes_requested'), hash: text, notes: str,
@@ -125,6 +125,16 @@ const schemas = {
     // Workflows the person has not checked yet, so nothing about them is approved.
     'unchecked?': list(id),
   }),
+  // What the person sent from the board, in the order the agent takes it.
+  line: obj({ run: count, open: bool, 'finished?': bool, items: list(obj({
+    id, sentAt: text, state: one('waiting', 'working', 'done'),
+    // "test" says whether to test it. Without that the steps are recorded, and the person looks at it again.
+    test: bool, 'assigned?': bool, steps: list(str), 'decision?': decision, notes: str,
+    fixes: list(obj({ stepId: id, problem: text, 'comment?': str })), skipped: list(text),
+    // What the person chose and wrote on the board, so taking it back brings that back too.
+    'marks?': obj({ picks: map(bool), comments: map(str) }),
+    'fixed?': list(text), 'left?': list(text), 'back?': bool, 'note?': str,
+  })) }),
   assignments: obj({ 'target?': id, assignments: list(obj({ id, workflowId: id, lens: one('ux', 'happy', 'edge', 'accessibility', 'device', 'recheck', 'verify'), 'issueId?': id })) }),
   findings: obj({
     id, assignmentId: id, kind: one('bug', 'ux'), 'device?': one('Phone', 'Desktop', 'Both'), title: text, severity, steps: list(str), expected: text, actual: text,

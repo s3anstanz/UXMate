@@ -1,0 +1,66 @@
+import { readdirSync, statSync } from 'node:fs';
+import { join } from 'node:path';
+import { closeLine, dropItem, heardFinished, loadLine, openLine, takeBack, takeNext } from './line.mjs';
+import { loadMemory } from './memory.mjs';
+import { boardData, describeItem, send, serveBoard } from './review.mjs';
+import { hasState, readState, stateDir, writeState } from './state.mjs';
+import { testing } from './testing.mjs';
+
+// The review: the board while a person can answer on it, and the agent works on what they sent.
+
+const changedAt = path => { try { return statSync(path).mtimeMs; } catch { return 0; } };
+/** Changes whenever the agent, or another tab, has put something new on the board. */
+export function roundOf(dir) {
+  const root = stateDir(dir), inside = f => { try { return readdirSync(join(root, f)).map(n => `${n}${changedAt(join(root, f, n))}`); } catch { return []; } };
+  return [...['line', 'workflows', 'exploration', 'assignments'].map(n => changedAt(join(root, `${n}.json`))), ...inside('results'), ...inside('findings')].join();
+}
+export const reviewData = dir => ({ ...boardData(dir), live: null, follow: true, round: roundOf(dir), line: loadLine(dir).items, testing: testing(dir) });
+
+/** The answers the board can give. Each comes back with a reason when it cannot be taken. */
+export function reviewRoutes(dir) {
+  const take = act => async (req, reply) => {
+    let raw = '';
+    for await (const chunk of req) { raw += chunk; if (raw.length > 5e6) return reply(413, 'Too much data'); }
+    try {
+      if (!loadLine(dir).open) throw new Error('This review is over.');
+      return act(raw ? JSON.parse(raw) : {}) ?? {};
+    } catch (e) { return reply(409, e.message); }
+  };
+  return {
+    'POST /send': take(data => send(dir, data)),
+    'POST /back': take(({ id }) => { const { marks, decision } = takeBack(dir, id); return { marks, decision }; }),
+    'POST /finish': take(data => { if (data.workflows?.length) send(dir, data); closeLine(dir); }),
+    'POST /save': take(({ run, state }) => {
+      if (run !== loadMemory(dir).run) throw new Error('This audit is over. Reload the page to see the latest one.');
+      const savedAt = new Date().toISOString();
+      writeState(dir, 'review-draft', { run, savedAt, state }); return { savedAt };
+    }),
+  };
+}
+
+/** What the agent does next: a workflow from the line, or nothing because the person is finished. Null means keep waiting. */
+export function nextStep(dir) {
+  if (heardFinished(dir)) {
+    const done = new Set(loadLine(dir).items.map(i => i.id)), left = readState(dir, 'workflows').workflows.map(w => w.id).filter(id => !done.has(id));
+    return { status: 'finished', notSent: left, todo: [hasState(dir, 'assignments') ? 'Run "uxmate report", then "uxmate finish", and tell the person what was fixed and found.' : 'Nothing was tested, so there is no report to write. Tell the person what changed.'] };
+  }
+  const known = new Set(readState(dir, 'workflows').workflows.map(w => w.id));
+  let item = takeNext(dir);
+  while (item && !known.has(item.id)) { dropItem(dir, item.id); item = takeNext(dir); }
+  return item && { status: 'sent', ...describeItem(dir, item) };
+}
+
+/** Opens the review in this process, until the first thing is sent. The background page does the same and stays up. */
+export async function startReview(dir, at = {}) {
+  boardData(dir); // fail early, before opening a page
+  openLine(dir);
+  let finish, asked = 0;
+  const done = new Promise(r => { finish = r; });
+  const after = route => async (req, reply) => { const out = await route(req, reply); const next = loadLine(dir); if (next.finished || next.items.some(i => i.state === 'waiting')) setImmediate(finish); return out; };
+  const { 'POST /send': sent, 'POST /finish': finished, ...rest } = reviewRoutes(dir);
+  const options = { data: () => reviewData(dir), routes: { ...rest, 'POST /send': after(sent), 'POST /finish': after(finished),
+    'GET /pulse': () => { asked = Date.now(); return { live: null, round: roundOf(dir) }; }, 'GET /live': () => ({ live: null, watching: Date.now() - asked < 5000 }) } };
+  // The address may be taken. A new one still lets the person answer.
+  const server = await serveBoard(dir, { port: at.port, token: at.token, ...options }).catch(e => { if (!at.port) throw e; return serveBoard(dir, options); });
+  return { url: server.url, done: done.then(() => nextStep(dir)), close: server.close };
+}

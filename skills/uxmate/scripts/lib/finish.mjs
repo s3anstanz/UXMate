@@ -5,7 +5,7 @@ import { clearOldRecordings } from './recordings.mjs';
 import { report } from './report.mjs';
 import { hasState, readState, stateDir, writeState } from './state.mjs';
 
-const ARCHIVED = ['findings', 'results', 'assignments.json', 'approval.json', 'review-feedback.md', 'review-draft.json', 'looks.json', 'report.md', 'report.html'];
+const ARCHIVED = ['findings', 'results', 'assignments.json', 'approval.json', 'review-feedback.md', 'review-draft.json', 'line.json', 'earlier', 'looks.json', 'report.md', 'report.html'];
 
 /**
  * Completes a finish that was interrupted. Memory is saved in one step, and only then is anything moved.

@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { crc32, deflateSync } from 'node:zlib';
-import { startReview } from '../skills/uxmate/scripts/lib/review.mjs';
+import { loadLine } from '../skills/uxmate/scripts/lib/line.mjs';
+import { startReview } from '../skills/uxmate/scripts/lib/reviewing.mjs';
 import { launchBrowser } from '../skills/uxmate/scripts/lib/drivers/web.mjs';
 import { writeState } from '../skills/uxmate/scripts/lib/state.mjs';
 import { flow, step, projectWith } from './helpers.mjs';
@@ -49,7 +50,7 @@ async function open(t, workflows, { width, height, shape = [512, 350], motion = 
   t.after(async () => { await page.close(); await review.close(); });
   if (font) await page.route(u => u.pathname === '/', async route => { const r = await route.fetch(); await route.fulfill({ response: r, body: (await r.text()).replace('</head>', `<style>body, kbd { font-family: ${font} !important; }</style></head>`) }); });
   await page.goto(review.url); await page.locator('html[data-ready]').waitFor();
-  return { page, errors };
+  return { page, errors, dir };
 }
 const calm = page => page.evaluate(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(r)))));
 /** Opening a problem that only a phone has shows the board at phone size, once its pictures are in. */
@@ -57,7 +58,7 @@ const sized = async page => { await calm(page); await page.locator('html:not([da
 const clickNth = (page, css, n) => page.evaluate(([css, n]) => [...document.querySelectorAll(css)].filter(e => getComputedStyle(e).display !== 'none' && !e.inert)[n].click(), [css, n]);
 const phoneSize = async (page, name) => { await page.locator('#top').getByRole('button', { name: /^Phone/ }).click(); await page.getByRole('group', { name: 'Phone size' }).getByRole('button', { name }).click(); await page.locator('html[data-device=phone]').waitFor(); await sized(page); };
 const count = (page, css) => page.evaluate(css => [...document.querySelectorAll(css)].filter(e => getComputedStyle(e).display !== 'none' && !e.inert).length, css);
-async function sweep(page, label) {
+async function sweep(page, label, dir) {
   const found = [], look = async where => { await calm(page); found.push(...(await page.evaluate(collisions)).filter(f => where !== 'the better way' || !/top bar covers/.test(f)).map(f => `${label} ${where}: ${f}`)); };
   await look('all workflows');
   const trays = await count(page, '.place');
@@ -69,16 +70,24 @@ async function sweep(page, label) {
     if (await count(page, '#panel [data-k=better]')) { await clickNth(page, '#panel [data-k=better]', 0); await look('the better way'); }
     await page.keyboard.press('Escape'); await sized(page); await page.keyboard.press('x'); await look(`workflow ${i + 1}, left out`); await page.keyboard.press('z');
   }
-  await page.keyboard.press('h'); await calm(page); await clickNth(page, '.place', 0); await calm(page); await clickNth(page, '#dock .btn.go', 0); await look('after a yes');
-  await page.keyboard.press('h'); await look('one checked'); await page.locator('#dock').getByRole('button', { name: 'Send these now' }).click(); await look('what is sent');
+  await page.keyboard.press('h'); await calm(page); await clickNth(page, '.place', 0); await calm(page); await page.keyboard.press('y'); await look('after saving one');
+  await page.keyboard.press('h'); await look('one saved'); await page.locator('#dock').getByRole('button', { name: 'Send it' }).click(); await look('what is sent');
   await page.keyboard.press('Escape'); await page.keyboard.press('z'); await page.keyboard.press('m'); await look('all screens');
+  // One workflow is being worked on, one waits, and two came back, with something fixed and something not.
+  const item = (id, state, more = {}) => ({ id, sentAt: new Date().toISOString(), state, test: true, steps: [], notes: '', fixes: [], skipped: [], ...more });
+  const problem = 'Problem 1 has an unusually long name that keeps going well past what anyone would call short', back = { back: true, fixed: [problem, 'Problem 2'], left: [problem], note: 'The list comes from another service, which this project cannot change. '.repeat(2).trim() };
+  writeState(dir, 'line', { ...loadLine(dir), items: [item('short', 'done', back), item('long', 'working', { fixes: [{ stepId: 's1', problem }] }), item('crowded', 'waiting'), item('one', 'done', { ...back, left: [], note: undefined })] });
+  await page.keyboard.press('h'); await page.locator('#dock').getByRole('heading', { name: /while your agent works/ }).waitFor(); await look('while the agent works');
+  await page.keyboard.press('h');
+  for (let i = 0; i < 5; i++) { await page.keyboard.press('n'); if (i !== 3) await look(`workflow ${i + 1}, once sent`); }
+  writeState(dir, 'line', { ...loadLine(dir), items: [] }); await page.keyboard.press('h'); await page.locator('#dock').getByRole('heading', { name: /^Check 6 workflows/ }).waitFor();
   return found;
 }
 
 for (const [width, height, shape] of [[390, 844], [567, 941], [760, 900], [820, 1180, [390, 844]], [1040, 941], [1280, 640], [1440, 900, [390, 844]], [1920, 1080]]) {
   test(`nothing covers, crosses, or cuts off anything else at ${width} by ${height}${shape ? ', with phone screenshots' : ''}`, async t => {
-    const { page, errors } = await open(t, nasty(), { width, height, shape });
-    assert.deepEqual(await sweep(page, `${width}x${height}`), []);
+    const { page, errors, dir } = await open(t, nasty(), { width, height, shape });
+    assert.deepEqual(await sweep(page, `${width}x${height}`, dir), []);
     assert.deepEqual(errors, []);
   });
 }
@@ -157,7 +166,7 @@ test('the top shows the whole name, how far along the review is, and a way to ev
   await top.getByRole('heading', { name: 'Datenschutzeinstellungen' }).waitFor();
   await top.getByText('3 of 6').waitFor();
   await page.keyboard.press('n'); await top.getByRole('heading', { name: 'Find a thing' }).waitFor();
-  await page.locator('#dock').getByRole('button', { name: 'Yes, next' }).click();
+  await page.locator('#dock').getByRole('button', { name: 'Save, send later' }).click();
   await top.getByRole('button', { name: 'Find a thing, checked', exact: true }).waitFor();
 });
 
@@ -175,13 +184,13 @@ test('a scroll or a pinch always ends on a tidy view', async t => {
 
 for (const [width, height] of [[390, 844], [567, 941], [760, 900], [761, 900], [820, 1180], [1040, 941], [1280, 640], [1920, 1080]]) {
   test(`phone screens have a view of their own, with nothing overlapping at ${width} by ${height}`, async t => {
-    const { page, errors } = await open(t, nasty(), { width, height, phone: true });
-    assert.deepEqual(await sweep(page, `desktop ${width}x${height}`), []);
+    const { page, errors, dir } = await open(t, nasty(), { width, height, phone: true });
+    assert.deepEqual(await sweep(page, `desktop ${width}x${height}`, dir), []);
     await page.keyboard.press('h'); await phoneSize(page, /^iPhone 18 Pro \d|^iPhone 18 Pro$/);
-    assert.deepEqual(await sweep(page, `phone ${width}x${height}`), []);
+    assert.deepEqual(await sweep(page, `phone ${width}x${height}`, dir), []);
     await page.keyboard.press('h'); await page.keyboard.press('s'); await sized(page); await page.keyboard.press('s'); await sized(page);
     await page.getByRole('button', { name: 'Phone, iPhone SE' }).waitFor();
-    assert.deepEqual(await sweep(page, `iPhone SE ${width}x${height}`), []);
+    assert.deepEqual(await sweep(page, `iPhone SE ${width}x${height}`, dir), []);
     assert.deepEqual(errors, []);
   });
 }
@@ -273,10 +282,9 @@ test('the text list has the problems of both sizes, and an answer says which siz
   await page.getByRole('button', { name: 'More' }).click(); await page.getByRole('button', { name: /^Read as a list/ }).click();
   await page.locator('dialog').getByText('Medium · only on phones · step 2, Step two').waitFor();
   await page.keyboard.press('Escape'); await page.locator('dialog').waitFor({ state: 'hidden' }); await page.keyboard.press('d'); await page.locator('html[data-device=phone]').waitFor(); await sized(page);
-  await page.locator('.place').click(); await page.getByRole('button', { name: 'Yes, next' }).click();
-  const sent = page.waitForRequest(r => r.method() === 'POST' && r.url().includes('/submit'));
-  await page.getByRole('button', { name: 'Send to your agent' }).click();
-  assert.equal((await sent).postDataJSON().decisions.w.on, 'phone');
+  await page.locator('.place').click(); const sent = page.waitForRequest(r => r.method() === 'POST' && r.url().includes('/send'));
+  await page.getByRole('button', { name: 'Send now' }).click();
+  assert.equal((await sent).postDataJSON().workflows[0].decision.on, 'phone');
 });
 
 test('a board recorded only on phones opens at phone size', async t => {
@@ -304,9 +312,9 @@ for (const font of [undefined, 'Verdana, "DejaVu Sans", sans-serif']) test(`the 
 // Every system has its own font. Linux letters are wider than a Mac's, and Verdana's are wider still.
 for (const [width, height] of [[390, 844], [600, 941], [761, 900], [920, 900], [1000, 885], [1280, 800]]) {
   test(`wider letters do not break the layout at ${width} by ${height}`, async t => {
-    const { page } = await open(t, nasty(), { width, height, phone: true, font: 'Verdana, "DejaVu Sans", sans-serif' });
-    assert.deepEqual(await sweep(page, `${width}x${height}`), []);
+    const { page, dir } = await open(t, nasty(), { width, height, phone: true, font: 'Verdana, "DejaVu Sans", sans-serif' });
+    assert.deepEqual(await sweep(page, `${width}x${height}`, dir), []);
     await page.keyboard.press('h'); await page.keyboard.press('d'); await page.locator('html[data-device=phone]').waitFor(); await sized(page);
-    assert.deepEqual(await sweep(page, `phone ${width}x${height}`), []);
+    assert.deepEqual(await sweep(page, `phone ${width}x${height}`, dir), []);
   });
 }

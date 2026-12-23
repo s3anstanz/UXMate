@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import { resolve } from 'node:path';
 import { parseArgs } from 'node:util';
-import { assign, handoff } from './lib/assign.mjs';
+import { assign, assignSent, handoff } from './lib/assign.mjs';
 import { isFresh } from './lib/audit.mjs';
 import { auto } from './lib/auto.mjs';
 import { coverage } from './lib/coverage.mjs';
@@ -9,18 +9,20 @@ import { crawl } from './lib/crawl.mjs';
 import { launchBrowser, phonesFor } from './lib/drivers/web.mjs';
 import { evidenceProblems } from './lib/evidence.mjs';
 import { completeFinish, finish } from './lib/finish.mjs';
-import { askOnPage, awaitSignIn, beginAudit, noBrowser, openBrowser, serveLive, serving, showSignIn, startLive, takeOver, wasSeen } from './lib/live.mjs';
+import { askOnPage, awaitSignIn, beginAudit, noBrowser, openBrowser, serveLive, serving, showSignIn, startLive, wasSeen } from './lib/live.mjs';
 import { carriedDecisions, describeMemory, ignoreIssue, loadMemory } from './lib/memory.mjs';
 import { nameProblems } from './lib/names.mjs';
 import { report } from './lib/report.mjs';
-import { agreements, startReview, submit, walkedUrls } from './lib/review.mjs';
+import { agreements, boardData, submit, walkedUrls, writeReviewMarkdown } from './lib/review.mjs';
+import { finishItem, loadLine, openLine } from './lib/line.mjs';
+import { nextStep, startReview } from './lib/reviewing.mjs';
 import { isSignInAddress } from './lib/safety.mjs';
 import { confirmSignIn, forgetSession, readSession, setSignInUrl, signInStatus, startSignIn } from './lib/session.mjs';
 import { SIGN_IN_PHONE } from './lib/drivers/simulator.mjs';
 import { verifiedBuild } from './lib/drivers/ios-build.mjs';
 import { checkIos, choosePhone, fixNext, runProgram } from './lib/setup-ios.mjs';
 import { serveSignIn } from './lib/signin.mjs';
-import { initProject, readState, writeState } from './lib/state.mjs';
+import { hasState, initProject, readState, writeState } from './lib/state.mjs';
 import { update } from './lib/update.mjs';
 import { VERSION } from './lib/version.mjs';
 import { UNIQUE, walk } from './lib/walk.mjs';
@@ -44,12 +46,13 @@ const HELP = `UXMate ${VERSION}
   uxmate walk <workflow> | --all         Perform workflows and capture each step, on desktop and phones
        [--only desktop|phone]
   uxmate look <id> | --all               Look around with short walks in looks.json, which stay off the board
-  uxmate review [--no-open]              Open the workflow board and wait for a person
+  uxmate review [--no-open]              Open the workflow board and wait for the next workflow a person sends
+  uxmate done <id> [--note "..."]        Give a workflow back to the person, after working on it
   uxmate decide <workflow> <verdict>     Record a decision given in chat: right, bad_ux, not_real
        [--comment] [--proposal accept|retry|keep_current] [--test-current]
   uxmate approve                         Approve after every workflow is settled
   uxmate auto                            Go to the full report without approvals. Repeat until it is done
-  uxmate assign                          Hand out test work for approved workflows
+  uxmate assign [id]                     Hand out test work for one sent workflow, or for all approved in chat
   uxmate handoff <issue>                 Print a fix request for an open bug without editing
   uxmate recheck <issue>                 Assign one approved bug recheck (partial coverage)
   uxmate report                          Write report.md and report.html
@@ -66,11 +69,12 @@ const { values: opt, positionals: [command = 'help', ...args] } = parseArgs({
   allowPositionals: true,
   options: {
     dir: { type: 'string' }, 'sign-in': { type: 'string' }, url: { type: 'string' }, seed: { type: 'string', multiple: true }, reason: { type: 'string' }, all: { type: 'boolean' }, only: { type: 'string' },
-    'no-open': { type: 'boolean' }, serve: { type: 'boolean' }, comment: { type: 'string' }, proposal: { type: 'string' }, 'test-current': { type: 'boolean' }, help: { type: 'boolean' },
+    'no-open': { type: 'boolean' }, serve: { type: 'boolean' }, comment: { type: 'string' }, proposal: { type: 'string' }, note: { type: 'string' }, 'test-current': { type: 'boolean' }, help: { type: 'boolean' },
     ios: {type:'boolean'}, app: {type:'string'}, bundle: {type:'string'}, device: {type:'string'}, 'approve-actions': {type:'boolean'},
     fix: { type: 'boolean' }, done: { type: 'boolean' }, yes: { type: 'boolean' }, version: { type: 'boolean' },
   },
 });
+const sleep = ms => new Promise(r => setTimeout(r, ms));
 const dir = resolve(opt.dir ?? '.');
 const need = (value, what) => { if (!value) throw new Error(`Missing ${what}. Run "uxmate help".`); return value; };
 const say = text => console.log(text);
@@ -250,18 +254,25 @@ const commands = {
   },
   async review() {
     const weak = Object.entries(agreements(dir)).filter(([, a]) => a.independent < a.researchers);
-    const live = await takeOver(dir);
-    let review;
-    try { review = await startReview(dir, live ?? undefined); }
-    catch (e) { if (live) await startLive(dir).catch(() => {}); throw e; }
+    boardData(dir); // fail early, before opening a page
+    writeReviewMarkdown(dir);
+    // Something may be waiting already, sent while the agent was busy.
+    let step = nextStep(dir);
+    if (step) { if (loadLine(dir).open) await startLive(dir).catch(() => {}); return say(JSON.stringify(step, null, 2)); }
+    openLine(dir);
     if (weak.length) say(`Weak agreement: in ${weak.length} workflow${weak.length === 1 ? '' : 's'}, the researchers who found it were not all separate agents. The board says so. ${weak[0][1].note}`);
-    say(`Workflow board: ${review.url}\nWaiting for a person to respond...`);
-    // The live page is already open and has just turned into the review.
-    if (!opt['no-open'] && !(live?.watching && review.sameAddress)) openBrowser(review.url);
-    const approval = await review.done;
-    await review.close();
-    if (live) await startLive(dir).catch(() => {}); // the same tab goes on to show the testing
-    say(JSON.stringify({ status: approval.status, decisions: approval.decisions, notes: approval.notes, unchecked: approval.unchecked, fixes: approval.fixes }, null, 2));
+    // The page stays up in the background, so the person can go on while the agent works. Without that, it is up only while this waits.
+    let review = null, url;
+    try { url = await startLive(dir); } catch { review = await startReview(dir, hasState(dir, 'live') ? readState(dir, 'live') : {}); url = review.url; }
+    say(`Workflow board: ${url}\nWaiting for a person to send something...`);
+    if (!opt['no-open'] && !(await serving(dir))?.watching) openBrowser(url);
+    if (review) { step = await review.done; await review.close(); }
+    for (let n = 1; !step; n++) { await sleep(500); step = nextStep(dir); if (n % 20 === 0) await startLive(dir).catch(() => {}); }
+    say(JSON.stringify(step, null, 2));
+  },
+  done() {
+    const { fixed, left, back } = finishItem(dir, need(args[0], 'workflow id'), opt.note);
+    say(`${args[0]} went back to the person${fixed.length ? `, with ${fixed.length} fixed` : ''}${left.length ? `, ${left.length} not fixed` : ''}. ${back ? 'They look at it again. ' : ''}Run "uxmate review" for the next one.`);
   },
   decide() {
     const id = need(args[0], 'workflow id'), verdict = need(args[1], 'verdict');
@@ -280,7 +291,7 @@ const commands = {
     say(`Done. Send the person this file: ${file}\nIt opens on the workflow board, with the findings beside it. No verdicts were recorded for them.${next ? `\n${next}` : ''}`);
   },
   assign() {
-    const jobs = assign(dir);
+    const jobs = args[0] ? assignSent(dir, args[0]) : assign(dir);
     say(`${jobs.length} assignments`);
     for (const j of jobs) say(`  ${j.id}`);
   },

@@ -1,4 +1,7 @@
-import { hasState, listState, readState, workflowHash, writeState } from './state.mjs';
+import { existsSync, mkdirSync, renameSync } from 'node:fs';
+import { join } from 'node:path';
+import { loadLine, markAssigned, sameSteps } from './line.mjs';
+import { hasState, listState, readState, stateDir, workflowHash, writeState } from './state.mjs';
 import { loadMemory } from './memory.mjs';
 import { isTested, LENSES } from './review.mjs';
 
@@ -38,6 +41,30 @@ export function assign(dir, target) {
   }
   writeState(dir, 'assignments', { assignments });
   return assignments;
+}
+
+/** Hands out the checks of one workflow the person sent. What an earlier round of it found is kept aside, so only the new one counts. */
+export function assignSent(dir, id) {
+  const item = loadLine(dir).items.find(i => i.id === id && i.state === 'working'), w = readState(dir, 'workflows').workflows.find(w => w.id === id);
+  if (!item || !w) throw new Error(`"${id}" is not the workflow being worked on. Run "uxmate review" to take the next one.`);
+  if (!item.test) throw new Error(`"${id}" is not to be tested yet. Run "uxmate done ${id}", so the person can look at it first.`);
+  if (!sameSteps(item, w)) throw new Error(`The steps of "${id}" are not the ones the person said yes to. Run "uxmate done ${id}", so they can look at it again.`);
+  const memory = loadMemory(dir), all = hasState(dir, 'assignments') ? readState(dir, 'assignments') : { assignments: [] };
+  if (all.target) throw new Error('Finish the active run before changing its scope.');
+  const jobs = [
+    ...LENSES.map(lens => ({ id: `${id}--${lens}`, workflowId: id, lens })),
+    ...memory.issues.filter(i => i.kind === 'bug' && i.status === 'open' && i.workflowId === id).map(i => ({ id: `${i.id}--recheck`, workflowId: id, lens: 'recheck', issueId: i.id })),
+    // The better way was built just now, or in an earlier run.
+    ...memory.improvements.filter(i => i.workflowId === id && (item.decision.proposal === 'accept' || i.acceptedRun < memory.run)).map(() => ({ id: `${id}--verify`, workflowId: id, lens: 'verify' })),
+  ];
+  const old = new Set(all.assignments.filter(a => a.workflowId === id).map(a => a.id)), root = stateDir(dir);
+  if (!item.assigned) for (const folder of ['results', 'findings']) for (const x of listState(dir, folder)) if (old.has(x.assignmentId)) {
+    const name = `${folder === 'results' ? x.assignmentId : x.id}.json`, to = join(root, 'earlier', item.sentAt.replace(/\D/g, ''), folder);
+    mkdirSync(to, { recursive: true }); if (existsSync(join(root, folder, name))) renameSync(join(root, folder, name), join(to, name));
+  }
+  writeState(dir, 'assignments', { assignments: [...all.assignments.filter(a => a.workflowId !== id), ...jobs] });
+  markAssigned(dir, id);
+  return jobs;
 }
 
 /** What must happen before a fix in an iPhone app can be tested. A web app needs none of this. */

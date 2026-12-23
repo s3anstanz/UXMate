@@ -11,6 +11,8 @@ import { hasLoginSteps } from './safety.mjs';
 import { confirmSignIn, forgetSession, setSignInUrl, signInStatus, startSignIn } from './session.mjs';
 import { clearOldRecordings } from './recordings.mjs';
 import { boardData, serveBoard } from './review.mjs';
+import { loadLine } from './line.mjs';
+import { reviewData, reviewRoutes, roundOf } from './reviewing.mjs';
 import { hasState, readState, stateDir, workflowHash, writeState } from './state.mjs';
 import { foundSoFar, testing } from './testing.mjs';
 import { underway } from './underway.mjs';
@@ -39,13 +41,14 @@ export async function beginAudit(dir) {
   let kept = 0; try { kept = keepUnfinished(dir); } catch {}
   try { clearOldRecordings(dir); } catch {}
   rmSync(firstShot(dir), { force: true });
+  rmSync(join(stateDir(dir), 'line.json'), { force: true }); // nobody is working on what was sent then
   rmSync(join(stateDir(dir), 'looks.json'), { force: true }); // what an earlier audit looked at proves nothing about this one
   await forgetSession(dir); // a sign-in lasts for one audit
   saveLive(dir, { ...live, since: Date.now(), run: loadMemory(dir).run, skipSignIn: false });
   return kept;
 }
 
-const DATA = ['inventory', 'exploration', 'looks', 'workflows', 'approval', 'assignments', 'memory', 'live'];
+const DATA = ['inventory', 'exploration', 'looks', 'workflows', 'approval', 'assignments', 'memory', 'live', 'line'];
 /** Changes whenever the board has something new to show. */
 const versionOf = (dir, stage, { crawl, walks }) => [stage, ...[crawl, ...walks].filter(Boolean).map(r => `${r.file}:${r.n}`), ...DATA.map(n => changedAt(join(stateDir(dir), `${n}.json`))),
   ...(stage === 5 ? ['results', 'findings'].flatMap(f => jsonIn(join(stateDir(dir), f)).map(n => `${n}:${changedAt(join(stateDir(dir), f, n))}`)) : [])].join();
@@ -221,12 +224,15 @@ export async function serveLive(dir, { idle = 30 * MINUTE, after = 10 * MINUTE }
     return { ...last, quiet: Math.max(0, Date.now() - last.changed), first: changedAt(firstShot(dir)), signIn };
   };
   let good = null;
+  /** Whether the person can answer now. Signing in comes first, because the agent cannot go on without it. */
+  const reviewing = () => { try { return loadLine(dir).open && !['needed', 'open'].includes(signIn?.state); } catch { return false; } };
   const server = await serveBoard(dir, {
     port: saved.port, token: saved.token,
-    data: () => { try { const live = now(); good = { ...boardData(dir, live, running), live, follow: true, testing: live.stage === 5 ? testing(dir) : null }; } catch (e) { if (!good) throw e; } return good; },
+    data: () => { try { if (reviewing()) return good = reviewData(dir); const live = now(); good = { ...boardData(dir, live, running), live, follow: true, testing: live.stage === 5 ? testing(dir) : null }; } catch (e) { if (!good) throw e; } return good; },
     routes: {
+      ...reviewRoutes(dir),
       'GET /live': async () => { await lookAtSignIn(); const watching = Date.now() - asked < 5000; return { live: now(), watching }; },
-      'GET /pulse': async () => { asked = Date.now(); await lookAtSignIn(); return { live: now() }; },
+      'GET /pulse': async () => { asked = Date.now(); await lookAtSignIn(); return reviewing() ? { live: null, round: roundOf(dir) } : { live: now() }; },
       'POST /handover': () => { handed = true; setImmediate(close); return { watching: Date.now() - asked < 90000 }; },
       'POST /signin': async (req, send) => {
         let raw = '';
