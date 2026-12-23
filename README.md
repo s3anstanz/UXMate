@@ -77,11 +77,13 @@ Start in **Overview** or **All screens**. Open a workflow to correct its steps o
 - **Add to fixes** (F) selects a problem for your assistant. **Agent notes** previews the request. Sending or approving the review writes the selected requests to `.uxmate/fixes.md`.
 - **Send feedback to agent** returns your review to the waiting assistant. Ask it to revise the workflows and reopen the board. Use **Copy for chat** to take the review to another conversation.
 
-Open **Review scope** to check the decisions and test count. Only **Approve and run** starts the displayed checks. If all decisions are settled and the count is zero, choose **Finalize without testing**. Accepted proposals go to `.uxmate/ux-backlog.md`. You decide separately which changes to implement.
+Select **Finish review** to check the decisions and test count. Only **Approve and run** starts the displayed checks. If all decisions are settled and the count is zero, choose **Finalize without testing**. Accepted proposals go to `.uxmate/ux-backlog.md`. You decide separately which changes to implement.
 
 ## Read your results
 
-Open `.uxmate/report.html` offline. **Workflows** shows the board you reviewed. Switch to **Findings** and start with incomplete checks, then filter by device or issue type. Open a finding to compare the expected outcome with what happened, step by step. Click any screenshot to enlarge it.
+After the audit finishes, open `.uxmate/runs/<run>/report.html` in the numbered folder for that run. The report works offline. If you run `uxmate report` manually, the file stays at `.uxmate/report.html` until `uxmate finish` moves it into the archive.
+
+**Workflows** shows the board you reviewed. Switch to **Findings** and start with incomplete checks, then filter by device or issue type. Open a finding to compare the expected outcome with what happened, step by step. Click any screenshot to enlarge it.
 
 A walk records actions, browser errors and the outcomes it checked. For example, if a test verified that a deal appeared in the list, whether it survived a reload may still be unchecked.
 
