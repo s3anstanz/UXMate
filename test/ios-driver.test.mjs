@@ -485,3 +485,45 @@ test('a value that changes while its picture is taken is checked again', async (
   assert.equal(outcomes.desktop.passed, 0);
   assert.equal(readState(dir, 'workflows').workflows[0].steps[0].checked[0].passed, false);
 });
+
+/** One text field that behaves as it does through WebDriverAgent, whose "clear" leaves a field of only spaces alone. */
+function textField(held, { keeps = (text) => text } = {}) {
+  const field = { held, typed: [] };
+  return Object.assign(field, {
+    source: async () => ({ type: 'Application', rect: { x: 0, y: 0, width: 393, height: 852 }, isVisible: '1',
+      children: [{ type: 'TextField', label: 'Notes', value: field.held, rect: { x: 10, y: 100, width: 200, height: 40 }, isVisible: '1' }] }),
+    mobile: async () => active,
+    call: async (path, body) => {
+      if (path === '/elements') return [{ [key]: 'notes' }];
+      if (path.endsWith('/attribute/label')) return 'Notes';
+      if (path.endsWith('/enabled')) return true;
+      if (path.endsWith('/clear')) { if (field.held.trim()) field.held = ''; return null; }
+      if (path.endsWith('/attribute/value')) return field.held || null;
+      if (path.endsWith('/value')) {
+        field.typed.push(body.text);
+        for (const c of body.text) field.held = c === '\b' ? field.held.slice(0, -1) : field.held + c;
+        field.held = keeps(field.held);
+      }
+      return null;
+    },
+  });
+}
+const fillNotes = (field, value) => iosDriver(field, config, { approveActions: true }).act({ type: 'fill', name: 'Notes', value });
+
+test('filling a field replaces what it holds, even when that is only spaces', async () => {
+  for (const held of ['', 'Old answer', '   ']) {
+    const field = textField(held);
+    await fillNotes(field, 'New');
+    assert.equal(field.held, 'New', JSON.stringify(held));
+  }
+  const emptied = textField('   ');
+  await fillNotes(emptied, '');
+  assert.equal(emptied.held, '');
+});
+
+test('a field that does not take the text says what it holds, unless a secret was typed', async (t) => {
+  await assert.rejects(fillNotes(textField('', { keeps: (text) => text.slice(0, 3) }), 'Coffee'), /did not accept the requested input\. It holds "Cof"/);
+  process.env.UXMATE_TEST_SECRET = 'hunter2';
+  t.after(() => delete process.env.UXMATE_TEST_SECRET);
+  await assert.rejects(fillNotes(textField('', { keeps: (text) => text.slice(0, 3) }), '$UXMATE_TEST_SECRET'), (e) => !/hun/.test(e.message) && /did not accept/.test(e.message));
+});
