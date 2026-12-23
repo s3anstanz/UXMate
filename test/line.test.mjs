@@ -458,6 +458,12 @@ test('a problem skipped in an earlier audit counts as chosen in the next one, al
   const { open, leftAlone } = report(dir); assert.deepEqual([open, leftAlone.map(p => p.problem).sort()], [[], ['Extra screen', 'Gray text']]);
 });
 
+for (const verdict of ['right', 'not_real']) test(`an answer of ${verdict} no longer counts in the report once the workflow has changed`, () => {
+  const dir = projectWith([troubled('a')]), skipped = [extra, wordy].map(p => ({ stepId: 'one', problem: p.problem })); submit(dir, { action: 'approve', decisions: { a: { ...right, verdict, skipped } } });
+  assert.deepEqual(report(dir).open, []); change(dir, 'a', w => { w.steps[0].label = 'New name'; });
+  const { open, leftAlone } = report(dir); assert.deepEqual([open.map(p => p.problem), leftAlone], [['Extra screen', 'Gray text'], []]);
+});
+
 test('the report names a bug from testing that the person chose to leave', () => {
   const dir = projectWith([flow('a')]); sendOne(dir, 'a'); nextStep(dir); pass(dir, assignSent(dir, 'a')); bug(dir, again); finishItem(dir, 'a');
   assert.deepEqual(report(dir).leftAlone, []); yesDone(dir, [lost]);

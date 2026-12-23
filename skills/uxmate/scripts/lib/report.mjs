@@ -1,10 +1,10 @@
 import { writeResults } from './results.mjs';
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { boardCopy } from './review.mjs';
+import { boardCopy, decisionsNow } from './review.mjs';
 import { isAbout, isTested, listed, wasSkipped } from './standing.mjs';
 import { loadLine } from './line.mjs';
-import { carriedDecisions, improvementStatus, loadMemory } from './memory.mjs';
+import { improvementStatus, loadMemory } from './memory.mjs';
 import { hasState, listPending, listState, readState, stateDir, workflowHash } from './state.mjs';
 
 const ORDER = ['critical', 'high', 'medium', 'low'];
@@ -84,8 +84,8 @@ export function report(dir, { issueIds } = {}) {
   const repaired = target ? [] : (loadLine(dir).repaired ?? []).filter(r => !still(r));
   // Problems on the steps that nobody fixed, apart from the ones the person chose to leave. A workflow that was left out has none.
   // The line knows best what was skipped. A workflow that came back has no approval until it gets a new answer.
-  // What was skipped in an earlier audit still counts for a workflow that was not sent in this one.
-  const said = { ...carriedDecisions(dir), ...(hasState(dir, 'approval') ? readState(dir, 'approval').decisions : {}) }, answerTo = w => sent.find(i => i.id === w.id) ?? said[w.id] ?? {};
+  // An answer counts here exactly as on the board: also from an earlier audit, but not once its workflow has changed.
+  const said = decisionsNow(dir), answerTo = w => sent.find(i => i.id === w.id) ?? said[w.id] ?? {};
   const left = target ? [] : workflows.filter(w => said[w.id]?.verdict !== 'not_real').flatMap(w => listed(w).map(p => ({ workflowId: w.id, ...p, chosen: wasSkipped(answerTo(w), p, w) })));
   const open = left.filter(p => !p.chosen), leftAlone = left.filter(p => p.chosen);
   // A bug that testing shows is in its own list already. It is named here as well when the person chose to leave it.
@@ -111,7 +111,7 @@ export function report(dir, { issueIds } = {}) {
   if (scope) md[2] = `${scope} ${md[2]}`;
   const assumed = hasState(dir, 'config') ? readState(dir, 'config').setup?.assumed ?? [] : [];
   // The person can finish after sending only some of the workflows.
-  const decided = hasState(dir, 'approval') ? readState(dir, 'approval').decisions : {}, unsent = started && !target && !firstRound ? workflows.filter(w => !assignments.some(a => a.workflowId === w.id) && decided[w.id]?.verdict !== 'not_real') : [];
+  const unsent = started && !target && !firstRound ? workflows.filter(w => !assignments.some(a => a.workflowId === w.id) && said[w.id]?.verdict !== 'not_real') : [];
   const titled = r => `${r.problem} (${workflows.find(w => w.id === r.workflowId)?.title ?? r.workflowId})`;
   const lists = [
     ['Workflows nobody approved for testing', unsent.map(w => w.title)],
