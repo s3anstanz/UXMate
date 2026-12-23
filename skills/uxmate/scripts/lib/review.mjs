@@ -207,11 +207,11 @@ export function withdraw(dir, { id, before, had, was, became, added }) {
   const now = state.workflows.find(w => w.id === id); return now && workflowHash([now]);
 }
 
-const copyOf = ({ id, title, state, severity, steps, expected, actual, screenshot, phone }) => ({ id, title, state, severity, steps, expected, actual, ...(screenshot ? { screenshot } : {}), phone });
+const copyOf = ({ id, check, title, state, severity, steps, expected, actual, screenshot, phone }) => ({ id, check, title, state, severity, steps, expected, actual, ...(screenshot ? { screenshot } : {}), phone });
 
-/** The person is fine with how a workflow came back, so its answer counts again. */
-export function accepted(dir, id, skipped) {
-  settle(dir, id, skipped);
+/** The person is fine with how a workflow came back, so its answer counts again. `seen` says which version and round they looked at. */
+export function accepted(dir, id, skipped, seen) {
+  settle(dir, id, skipped, seen);
   if (hasState(dir, 'approval')) record(dir, stillCount(dir, [...approvedIds(dir), id]), 'approved', readState(dir, 'approval').notes);
 }
 

@@ -41,7 +41,7 @@ export function reviewRoutes(dir) {
       for (const name of ['workflows', 'memory', 'approval']) if (hasState(dir, name)) readState(dir, name);
       const item = takeBack(dir, id), { marks, decision, edit, added, before } = item; return { marks, decision, edit, added, before, hash: withdraw(dir, item) };
     }),
-    'POST /settle': take(({ id, skipped }) => accepted(dir, id, skipped)),
+    'POST /settle': take(({ id, skipped, hash, sentAt }) => accepted(dir, id, skipped, { hash, sentAt })),
     'POST /finish': take(data => { if (data.workflows?.length) send(dir, data); dropOutdated(dir); closeLine(dir); }),
     'POST /save': take(({ run, state }) => {
       const savedAt = new Date().toISOString();

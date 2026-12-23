@@ -88,7 +88,7 @@ const verdict = obj({ title: text, verdict: one('right', 'bad_ux', 'not_real'), 
 const improvement = obj({ workflowId: id, title: text, comment: str, rationale: text, checks: list(text), hash: text, acceptedRun: count, status: one('accepted', 'built', 'partly_built', 'not_built', 'regressed') });
 /** What the person changed about a workflow, and one they added. */
 const edit = obj({ 'title?': str, 'goal?': str, 'steps?': list(obj({ 'id?': str, label: str })) }), addition = obj({ id, title: text, 'goal?': str, steps: list(str) });
-const seenFinding = obj({ id, title: text, state: one('confirmed', 'checking', 'ux'), severity, steps: list(str), expected: text, actual: text, 'screenshot?': text, phone: bool });
+const seenFinding = obj({ id, 'check?': text, title: text, state: one('confirmed', 'checking', 'ux'), severity, steps: list(str), expected: text, actual: text, 'screenshot?': text, phone: bool });
 /** One workflow in the line. */
 const sent = {
   id, sentAt: text, state: one('waiting', 'working', 'done'),

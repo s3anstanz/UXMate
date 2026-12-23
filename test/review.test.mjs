@@ -941,6 +941,23 @@ test('a workflow that came back is done once the person is fine with it', async 
   await page.keyboard.press('h'); await page.locator('#labels .place').getByText('Done, 1 idea').waitFor();
 });
 
+test('"Yes, done" in a tab that shows an earlier round shows the new one instead', async t => {
+  const { page, dir } = await board(t, [flow('a', { steps: [step('one', [], shot('one'))] }), flow('b')], { setup: testedOnce() }), dock = page.locator('#dock');
+  await visit(page, /Flow a/); await pressButton(listOf(page), 'Skip'); await dock.getByRole('heading', { name: 'Is “Flow a” done?' }).waitFor();
+  // The round changes just before the answer arrives, as when another tab sent it again.
+  await page.route('**/settle*', async route => { const line = readState(dir, 'line'); line.items[0].sentAt = new Date().toISOString(); writeState(dir, 'line', line); await route.continue(); });
+  await pressButton(dock, 'Yes, done'); await dock.getByText(/changed while you were looking at it/).waitFor();
+  assert.equal(loadLine(dir).items[0].back, true); await listOf(page).getByRole('button', { name: 'Skip', exact: true }).waitFor();
+});
+
+test('"Take it back" says so when the agent has just started', async t => {
+  const { page, dir } = await board(t, [flow('a'), flow('b')]), dock = page.locator('#dock');
+  await visit(page, /Flow a/); await sendNow(page); await dock.getByRole('heading', { name: /^Sent/ }).waitFor();
+  await visit(page, /Flow b/); await sendNow(page); await dock.getByRole('heading', { name: 'Sent. It is in line' }).waitFor();
+  await page.route('**/back*', async route => { const line = readState(dir, 'line'); line.items.find(i => i.id === 'b').state = 'working'; writeState(dir, 'line', line); await route.continue(); });
+  await pressButton(dock, 'Take it back'); await dock.getByText('Your agent has already started on this one.').waitFor();
+});
+
 test('a note the agent already got does not stop a workflow from being done, and a new one does', async t => {
   const setup = dir => { testedOnce({ notes: 'Flow a\n    Note — Keep it short' })(dir); writeState(dir, 'review-draft', { run: 1, savedAt: new Date().toISOString(), state: { decisions: {}, drafts: {}, accurate: {}, edits: {}, added: [], comments: { a: 'Keep it short' } } }); };
   const { page } = await board(t, [flow('a', { steps: [step('one', [], shot('one'))] }), flow('b')], { setup }), list = listOf(page), dock = page.locator('#dock');

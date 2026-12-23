@@ -90,8 +90,8 @@ async function settleIt(id = at.wf) {
   const w = byId.get(id); spotsIn(id).forEach(keepNote);
   // They typed a note without saving it. That is something to send, so the question changes.
   if (asks(w)) { save(); return redraw(); }
-  const r = await fetch(link('settle'), { method: 'POST', body: JSON.stringify({ run: B.run, id, skipped: problemsOf(w).filter(p => !isIdea(p)).map(asProblem).map(({ stepId, problem }) => ({ stepId, problem })) }) }).catch(() => null);
-  at.problem = !r ? GONE : r.ok ? '' : await r.text(); if (at.problem) return renderDock();
+  const r = await fetch(link('settle'), { method: 'POST', body: JSON.stringify({ run: B.run, id, hash: B.hashes[id], sentAt: lineOf(w)?.sentAt, skipped: problemsOf(w).filter(p => !isIdea(p)).map(asProblem).map(({ stepId, problem }) => ({ stepId, problem })) }) }).catch(() => null);
+  if (await refused(r)) return;
   for (const all of [X.open, X.ok, X.decisions, X.ways]) delete all[id];
   save(); await refetch(); say(`${w.title}: done`); onward();
 }
@@ -340,6 +340,11 @@ async function deliver(list, path = 'send') {
 }
 /** Shows what the server has now, without moving the person. */
 async function refetch() { try { const d = await fetch(link('data')); if (d.ok) await take(await d.json()); } catch { /* the page asks again in a second */ } }
+/** Says why an answer was not taken, beside what the server has now. New data clears the words in the bar, so they come last. */
+async function refused(r) {
+  const why = !r ? GONE : r.ok ? '' : await r.text(); if (!why) return false;
+  await refetch(); at.problem = why; renderDock(); return true;
+}
 async function sendAll() { if (await deliver(inStage('ready'))) { goHome(); say('Sent to your agent'); } }
 async function takeItBack(id = at.wf) {
   const r = await fetch(link('back'), { method: 'POST', body: JSON.stringify({ run: B.run, id }) }).catch(() => null);
@@ -349,7 +354,7 @@ async function takeItBack(id = at.wf) {
     // What they changed or added is theirs again, on the version from before that.
     if (edit) X.edits[id] = edit; if (added) { X.added.push(added); if (at.wf === id) at.wf = added.id; } else B.hashes[id] = hash; save();
   }
-  at.problem = !r ? GONE : r.ok ? '' : await r.text(); await refetch(); if (at.problem) renderDock();
+  if (!await refused(r)) await refetch();
 }
 /** Nothing more to send: the agent writes the report. */
 const finishReview = () => deliver([], 'finish');

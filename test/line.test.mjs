@@ -321,6 +321,9 @@ test('an answer in chat to a workflow that came back counts, and one the agent h
 
 const bug = (dir, rest = {}) => writeState(dir, 'findings/a--ux--bug', { id: 'a--ux--bug', assignmentId: 'a--ux', kind: 'bug', title: 'Lost value', severity: 'low', steps: ['Look'], expected: 'x', actual: 'y', evidence: ['seen'], foundBy: 't1', ...rest });
 const again = { reproduction: { by: 't2', reproduced: true, notes: 'again' } }, lost = { stepId: 'found-a--ux--bug', problem: 'Lost value' };
+/** The version and round of a workflow that is on screen now. */
+const onScreen = dir => ({ hash: workflowHash([find(dir, 'a')]), sentAt: loadLine(dir).items.find(i => i.id === 'a').sentAt });
+const yesDone = (dir, skipped = [], seen = onScreen(dir)) => accepted(dir, 'a', skipped, seen);
 /** A workflow that came back with one confirmed bug, sent again to fix it. */
 const sentAgain = dir => { sendOne(dir, 'a'); nextStep(dir); pass(dir, assignSent(dir, 'a')); bug(dir, again); finishItem(dir, 'a'); sendOne(dir, 'a', right, { fixes: [lost] }); return nextStep(dir); };
 
@@ -340,14 +343,14 @@ test('a bug fixed in a round without a test is not called fixed until one shows 
 
 test('a skipped bug stays skipped in a later round, also after one without a test', () => {
   const dir = projectWith([flow('a')]); sendOne(dir, 'a'); nextStep(dir); pass(dir, assignSent(dir, 'a')); bug(dir, again); finishItem(dir, 'a');
-  accepted(dir, 'a', [lost]); sendOne(dir, 'a', right, { skipped: [lost] }); nextStep(dir); change(dir, 'a', w => { w.steps[0].label = 'New name'; }); finishItem(dir, 'a');
+  yesDone(dir, [lost]); sendOne(dir, 'a', right, { skipped: [lost] }); nextStep(dir); change(dir, 'a', w => { w.steps[0].label = 'New name'; }); finishItem(dir, 'a');
   sendOne(dir, 'a'); assert.deepEqual(loadMemory(dir).verdicts.a.skipped, [lost]);
   nextStep(dir); pass(dir, assignSent(dir, 'a')); bug(dir, again); assert.equal(finishItem(dir, 'a').back, false);
 });
 
 for (const way of ['retry', 'accept']) test(`saying a workflow is done ends an open choice for ${way === 'retry' ? 'another way' : 'a better way that was not built'}`, () => {
   const dir = projectWith([flow('a', { proposal })]); sendOne(dir, 'a', { verdict: 'bad_ux', proposal: way, comment: '', testCurrent: true }); nextStep(dir); pass(dir, assignSent(dir, 'a')); finishItem(dir, 'a', 'Here it is');
-  accepted(dir, 'a', []); const { stage, way: now } = standing(find(dir, 'a'), { item: loadLine(dir).items[0] });
+  yesDone(dir); const { stage, way: now } = standing(find(dir, 'a'), { item: loadLine(dir).items[0] });
   assert.deepEqual([stage, now, decisionsNow(dir).a.proposal, readState(dir, 'approval').decisions.a.proposal, loadMemory(dir).verdicts.a.proposal], ['done', 'keep_current', 'keep_current', 'keep_current', 'keep_current']); assert.deepEqual(loadMemory(dir).improvements, []);
 });
 
@@ -356,10 +359,29 @@ test('a bug is not called fixed when none of the checks could be done', () => {
   const { fixed, back, recheck } = finishItem(dir, 'a'); assert.deepEqual([fixed, back, recheck.map(f => f.title)], [[], true, ['Lost value']]);
 });
 
+test('a bug is not called fixed while the check that found it is blocked', () => {
+  const dir = projectWith([flow('a')]); sentAgain(dir);
+  const jobs = assignSent(dir, 'a'), own = jobs.filter(j => j.lens === 'ux'), rest = jobs.filter(j => j.lens !== 'ux'); assert.ok(own.length && rest.length);
+  pass(dir, rest); pass(dir, own, 'blocked');
+  let done = finishItem(dir, 'a'); assert.deepEqual([done.fixed, done.back, done.recheck.map(f => f.title)], [[], true, ['Lost value']]);
+  sendOne(dir, 'a'); nextStep(dir); assignSent(dir, 'a'); pass(dir, rest, 'blocked'); pass(dir, own);
+  done = finishItem(dir, 'a'); assert.deepEqual([done.fixed, done.back, done.recheck], [['Lost value'], false, undefined], 'a blocked check of another kind changes nothing');
+});
+
+test('"Yes, done" counts only for the round and the version that were on screen', async () => {
+  const dir = projectWith([flow('a')]); sendOne(dir, 'a'); nextStep(dir); pass(dir, assignSent(dir, 'a')); finishItem(dir, 'a'); const old = onScreen(dir);
+  await new Promise(r => setTimeout(r, 5));
+  sendOne(dir, 'a'); nextStep(dir); pass(dir, assignSent(dir, 'a')); bug(dir, again); finishItem(dir, 'a');
+  assert.throws(() => yesDone(dir, [], old), /changed while you were looking/); assert.equal(loadLine(dir).items[0].back, true);
+  const seen = onScreen(dir); change(dir, 'a', w => { w.steps[0].friction = [extra]; });
+  assert.throws(() => yesDone(dir, [lost], seen), /changed while you were looking/); assert.equal(loadLine(dir).items[0].back, true);
+  yesDone(dir, [lost]); assert.equal(loadLine(dir).items[0].back, false);
+});
+
 test('saying a workflow is done keeps a better way that was built before another one was asked for', () => {
   const dir = projectWith([flow('a', { proposal })]), improve = proposal => change(dir, 'a', w => { if (proposal) w.proposal = proposal; else { w.steps = structuredClone(w.proposal.steps); delete w.proposal; } });
   const round = way => { sendOne(dir, 'a', { verdict: 'bad_ux', proposal: way, comment: '', testCurrent: true }); nextStep(dir); improve(way === 'retry' && proposal); pass(dir, assignSent(dir, 'a')); finishItem(dir, 'a'); };
-  round('accept'); round('retry'); accepted(dir, 'a', []); assert.equal(loadMemory(dir).improvements.length, 1);
+  round('accept'); round('retry'); yesDone(dir); assert.equal(loadMemory(dir).improvements.length, 1);
 });
 
 test('without a second agent, a bug goes back to the person as seen by one tester', () => {
