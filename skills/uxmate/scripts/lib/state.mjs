@@ -131,6 +131,8 @@ const schemas = {
   finishing: obj({ run: count, untested: num, partial: bool }),
   memory: obj({
     run: count,
+    // Workflows whose steps a person called accurate, each with a hash of those steps.
+    'accurate?': map(text),
     verdicts: map(obj({ title: text, verdict: one('right', 'bad_ux', 'not_real'), 'accurate?': bool, comment: str, 'proposal?': one('accept', 'retry', 'keep_current'), testCurrent: bool, hash: text, run: count })),
     issues: list(obj({ id, kind: one('bug', 'ux'), 'device?': one('Phone', 'Desktop', 'Both'), title: text, workflowId: id, severity, steps: list(str), expected: text, actual: text, 'findingId?': id, status: one('open', 'fixed', 'ignored'), 'reason?': str, firstRun: count, lastRun: count })),
     improvements: list(obj({ workflowId: id, title: text, comment: str, rationale: text, checks: list(text), hash: text, acceptedRun: count, status: one('accepted', 'built', 'partly_built', 'not_built', 'regressed') })),
@@ -224,4 +226,6 @@ const CAPTURED = new Set(['screenshot', 'url', 'ms', 'fields', 'required', 'box'
 const APPROVED_URL = new Set(['action', 'expect', 'phoneFirst', 'cleanup']);
 const canonical = (v, within) => Array.isArray(v) ? v.map(x => canonical(x, within))
   : isObj(v) ? Object.fromEntries(Object.keys(v).filter(k => !CAPTURED.has(k) || (k === 'url' && APPROVED_URL.has(within))).sort().map(k => [k, canonical(v[k], k)])) : v;
+/** Only what the steps are, so new friction or a new proposal does not undo a person's word that they are accurate. */
+export const stepsHash = ({ title, goal, steps }) => workflowHash([{ title, goal, steps: steps.map(s => ({ ...s, friction: undefined })) }]);
 export const workflowHash = workflows => createHash('sha256').update(JSON.stringify(canonical(workflows))).digest('hex');

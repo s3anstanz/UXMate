@@ -1,4 +1,4 @@
-import { hasState, readState, workflowHash, writeState } from './state.mjs';
+import { hasState, readState, stepsHash, workflowHash, writeState } from './state.mjs';
 
 /** What the tool remembers between runs: verdicts, known issues, and accepted improvements. */
 export const loadMemory = dir => hasState(dir, 'memory') ? readState(dir, 'memory') : { run: 1, verdicts: {}, issues: [], improvements: [] };
@@ -14,8 +14,20 @@ export function carriedDecisions(dir) {
     }));
 }
 
-export function remember(dir, workflows, decisions) {
+/** Workflows whose steps a person called accurate and that still have those steps. */
+export function markedAccurate(dir, workflows) {
+  const { accurate = {} } = loadMemory(dir);
+  return workflows.filter(w => accurate[w.id] === stepsHash(w)).map(w => w.id);
+}
+
+/** `accurate` says which workflows have accurate steps, for ones with no verdict yet too. */
+export function remember(dir, workflows, decisions, accurate = {}) {
   const memory = loadMemory(dir);
+  for (const w of workflows) {
+    const d = decisions[w.id], marked = accurate[w.id] ?? (d && d.accurate !== false && d.verdict !== 'not_real');
+    if (marked) memory.accurate = { ...memory.accurate, [w.id]: stepsHash(w) };
+    else if (marked === false && memory.accurate) delete memory.accurate[w.id];
+  }
   for (const w of workflows) {
     const d = decisions[w.id], hash = workflowHash([w]), past = memory.verdicts[w.id];
     if (!d) continue;
