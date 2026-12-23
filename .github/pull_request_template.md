@@ -16,6 +16,10 @@
 
 <!-- The line a user should read in the next release's notes, or "Not user-facing". Do not edit CHANGELOG.md: the release pull request collects these lines. -->
 
+## Self-review
+
+<!-- What you checked before opening, how, and what it caught. See "Quality before review" in AGENTS.md. One line is enough for a small change. -->
+
 ## Testing
 
 <!-- Commands run and their results, plus manual checks. Say what is untested and why. -->
