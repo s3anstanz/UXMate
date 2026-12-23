@@ -271,6 +271,12 @@ test('the board shows before and after, visual changes, and what was settled bef
   await page.getByRole('heading', { name: 'You said yes to this one' }).waitFor();
 });
 
+test('an improvement on a workflow nobody checked this time is not tested', () => {
+  const dir = firstRun([flow('a', { proposal: checked }), flow('b')], { a: d('bad_ux', { proposal: 'accept' }), b: d('right') });
+  assert.deepEqual(submit(dir, { action: 'approve', decisions: { b: d('right') } }).unchecked, ['a']);
+  assert.ok(assign(dir).every(j => j.workflowId === 'b'));
+});
+
 test('the board says whether an accepted improvement was built', async t => {
   const dir = firstRun([flow('a', { proposal: checked })], { a: d('bad_ux', { proposal: 'accept' }) });
   nextRun(dir, {});

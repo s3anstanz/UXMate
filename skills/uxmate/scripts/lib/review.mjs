@@ -104,7 +104,7 @@ const slug = s => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, 
 /**
  * Records a person's reactions. `base` guards against answering an out-of-date board. Approving covers the workflows
  * they checked, and lists the rest as `unchecked`. With `checked`, the ids answered in this round, fixes asked for on
- * other workflows in an earlier round stay.
+ * other workflows in an earlier round stay, unless their steps turned out to be wrong.
  */
 export function submit(dir, { action, decisions = {}, edits = {}, added = [], fixes = [], accurate = {}, notes = '', base, checked }) {
   const state = readState(dir, 'workflows');
@@ -126,7 +126,7 @@ export function submit(dir, { action, decisions = {}, edits = {}, added = [], fi
   for (const w of state.workflows) if (known[w.id]?.proposal === 'accept' && !w.proposal) throw new Error(`"${w.title}" has no proposal to accept`);
   const unchecked = state.workflows.filter(w => !isSettled(known[w.id])).map(w => w.id);
   if (action === 'approve' && unchecked.length === state.workflows.length) throw new Error('Nobody has checked a workflow yet. Check at least one first.');
-  const earlier = checked && hasState(dir, 'approval') ? (readState(dir, 'approval').fixes ?? []).filter(x => !checked.includes(x.workflowId)) : [];
+  const earlier = checked && hasState(dir, 'approval') ? (readState(dir, 'approval').fixes ?? []).filter(x => !checked.includes(x.workflowId) && !edits[x.workflowId]?.steps && accurate[x.workflowId] !== false) : [];
   const asked = findFixes(state.workflows, [...(Array.isArray(fixes) ? fixes : []), ...earlier]);
   const approval = {
     status: action === 'approve' ? 'approved' : 'changes_requested', hash: workflowHash(state.workflows), notes, decisions: known,
