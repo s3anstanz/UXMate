@@ -66,10 +66,14 @@ Rules:
    merging squashes them into one.
 9. Split a pull request that a reviewer could not read in one sitting.
 
-Pull requests are squash-merged, so the PR title becomes the final commit
-subject. Write the PR title with the same subject-line rules. The one
-exception is a release pull request from `dev` into `main`, which is merged
-with a merge commit so the two branches keep the same history.
+Every commit subject and PR title must explain what changed, including
+merge commits. Use a title like "Fix clipped contact details on phones".
+Avoid generic subjects like "Merge this PR", "Address feedback" or
+"Update files". A PR number may follow the description.
+
+Use the descriptive PR title as the commit subject for both squash and
+regular merges. Squash changes into `dev`. Use a merge commit for releases
+from `dev` into `main` so the branches keep the same history.
 
 ## Branches and releases
 

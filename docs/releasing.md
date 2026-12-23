@@ -59,3 +59,4 @@ These are set once, on GitHub:
 - `main` stays the default branch.
 - Branch protection on both `main` and `dev`: require a pull request, and require the "Tests (ubuntu-latest, Node 22)", "Tests (macos-latest, Node 24)" and "Commit rules" checks.
 - Merge methods: allow squash merging for normal pull requests into `dev`, and merge commits for release pull requests into `main`.
+- Set the default commit title to the pull request title for both merge methods. Use the pull request description as the body for regular merges.
