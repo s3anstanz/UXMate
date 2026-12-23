@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 96" width="96" height="96" role="img" aria-label="UXMate">
+  <defs><linearGradient id="ink" x2=".85" y2="1"><stop stop-color="#8462ff"/><stop offset="1" stop-color="#4921c9"/></linearGradient></defs>
+  <rect x="4" y="4" width="88" height="88" rx="26" fill="url(#ink)"/>
+  <path d="M26 32v15a22 22 0 0 0 44 0" fill="none" stroke="white" stroke-width="9" stroke-linecap="round"/>
+  <circle cx="70" cy="30" r="8" fill="#ffad70"/>
+</svg>
