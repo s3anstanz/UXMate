@@ -807,6 +807,13 @@ test('a new name on a finished workflow is kept until it is sent', async t => {
   await page.locator('#dock').getByRole('heading', { name: 'Saved, not sent yet' }).waitFor();
 });
 
+test('a workflow whose better way was built can be renamed and sent again', async t => {
+  const { page, dir } = await board(t, [flow('a'), flow('b')], { setup: dir => writeState(dir, 'line', { ...finished, items: finished.items.map(i => ({ ...i, decision: { ...right, verdict: 'bad_ux', proposal: 'accept', testCurrent: true } })) }) });
+  await visit(page, /Flow a/); await page.keyboard.press('e'); await page.getByRole('textbox', { name: 'Workflow name' }).fill('Better name'); await pressButton(page.getByRole('dialog'), 'Done');
+  await sendNow(page); while (loadLine(dir).items[0].state === 'done') await page.waitForTimeout(50);
+  assert.equal(loadLine(dir).items[0].decision.proposal, 'keep_current');
+});
+
 test('undo takes back an edit first, and only then the answer before it', async t => {
   const { page } = await board(t, [flow('a'), flow('b')]), dock = page.locator('#dock'), dialog = page.getByRole('dialog'), undo = () => page.locator('#top').getByRole('button', { name: /^Undo/ }).click();
   await visit(page, /Flow a/); await saveForLater(page); await visit(page, /Flow a/);

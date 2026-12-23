@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { asOfNow, isAbout, pathOf, standing } from '../skills/uxmate/scripts/lib/standing.mjs';
+import { asOfNow, isAbout, isSettled, isTested, pathOf, standing } from '../skills/uxmate/scripts/lib/standing.mjs';
 import { flow, proposal, step } from './helpers.mjs';
 
 const bad = problem => ({ problem, why: 'Slows people down', severity: 'medium' });
@@ -45,6 +45,18 @@ test('a better way counts only while there is one, and never for a workflow that
   assert.equal(way(p, { way: 'accept' }), 'accept'); assert.equal(way(w, { way: 'accept' }), 'keep_current'); assert.equal(way(w, { way: 'retry' }), 'retry');
   assert.equal(way(p, { way: 'accept', mine: out }), 'keep_current'); assert.equal(way(p, { way: 'accept', redo: true }), 'keep_current');
   assert.equal(way(p, { item: sent('waiting', { decision: { ...some, proposal: 'accept' } }) }), 'accept');
+});
+
+test('whatever is ready to send has an answer the agent can act on', () => {
+  const answers = [undefined, right, some, { ...some, proposal: 'accept' }, { ...some, proposal: 'retry', testCurrent: true }], flags = [undefined, true]; let ready = 0;
+  for (const x of [w, { ...w, proposal }]) for (const decision of answers) for (const back of flags) for (const mine of answers) for (const ok of flags) for (const edited of flags) for (const way of [undefined, 'accept', 'retry', 'keep_current']) {
+    const s = standing(x, { item: decision && sent('done', { decision, back }), mine, ok: ok && !!mine, edited, way });
+    if (s.stage !== 'ready') continue;
+    ready++; assert.ok(isSettled(s.decision)); assert.ok(s.decision.proposal !== 'accept' || x.proposal, 'nothing is accepted that is not there');
+  }
+  assert.ok(ready > 100);
+  const built = standing(w, { item: sent('done', { decision: { ...some, proposal: 'accept' } }), edited: true }).decision;
+  assert.deepEqual([built.proposal, isTested(built)], ['keep_current', true]);
 });
 
 test('a finished workflow comes back for new steps or new problems, and only new steps need a new test', () => {

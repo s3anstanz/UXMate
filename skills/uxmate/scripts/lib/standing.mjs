@@ -34,13 +34,15 @@ export function standing(w, { item, earlier, mine, ok, open, redo, edited, way, 
   // What the agent has is as it was sent. After that the newest answer counts, and something that came back needs a new one.
   const decision = held ? item.decision : redo || open ? undefined : own ?? (item ? item.back ? undefined : item.decision : mine ?? earlier);
   const stage = held ? item.state : decision?.verdict === 'not_real' ? 'out' : !redo && !isSettled(decision) ? 'check' : item && !ok && !edited ? 'done' : 'ready';
+  // A better way that was built has nothing left to accept. What the person sends now is about the workflow as it is.
+  const built = stage === 'ready' && decision?.proposal === 'accept' && !w.proposal;
   const asked = p => item.fixes.some(f => isAbout(f, p, w));
   // Problems start as "Fix it". One that was skipped before stays that way, also when the workflow comes back.
   const wants = p => held ? asked(p) : pick(p) ?? (item && !ok ? asked(p) || !item.skipped.includes(p.problem) : !!ok || decision?.verdict !== 'right');
   // Nothing is fixed, built or tested in a workflow that is left out, or whose steps have to be recorded first.
   const goes = stage !== 'out' && !(redo && !held), choice = way ?? decision?.proposal;
   return {
-    stage, decision, wants, fixes: goes ? problems.filter(wants) : [], skipped: goes ? problems.filter(p => !wants(p)) : [],
+    stage, decision: built ? { ...decision, proposal: 'keep_current', testCurrent: false } : decision, wants, fixes: goes ? problems.filter(wants) : [], skipped: goes ? problems.filter(p => !wants(p)) : [],
     way: goes && (choice === 'retry' || choice === 'accept' && w.proposal) ? choice : 'keep_current',
   };
 }
