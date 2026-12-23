@@ -7,8 +7,11 @@ const RANK = { critical: 0, high: 1, medium: 2, low: 3 };
 const spotOf = (...parts) => parts.join('/');
 /** Every problem of a workflow at every size of screen, worst first. */
 const problemsOf = w => w.all.flatMap(s => s.friction.map(f => ({ w, s, f, spot: spotOf(w.id, s.id, f.problem) }))).sort((a, b) => RANK[a.f.severity] - RANK[b.f.severity]);
-/** Problems start as "Fix it". One that was left alone in an earlier round stays that way. */
-const wanted = p => X.picks[p.spot] ?? !(D[p.w.id]?.verdict === 'right' && !X.ok[p.w.id]);
+/** Problems start as "Fix it". One that was skipped in an earlier round stays that way. */
+const wanted = p => {
+  const { id } = p.w, asked = !X.ok[id] && settled(D[id]) ? B.asked?.[id] : null;
+  return X.picks[p.spot] ?? (asked ? asked.includes(p.spot) : X.ok[id] || D[id]?.verdict !== 'right');
+};
 const chosen = w => problemsOf(w).filter(wanted);
 /** Which way of doing it to go with: "accept" for the better way, "retry" for another one, or today's. */
 const wayOf = w => { const way = X.ways[w.id] ?? D[w.id]?.proposal; return way === 'retry' || way === 'accept' && w.proposal ? way : 'keep_current'; };

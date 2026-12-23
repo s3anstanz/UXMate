@@ -238,6 +238,9 @@ export function boardData(dir, live, { crawl, walks = [] } = {}) {
   const memory = loadMemory(dir), decisions = judged && workflows.length ? carriedDecisions(dir) : {};
   // Nobody can have built an improvement in the run that accepted it, so the board says nothing about it until the next one.
   const checkable = memory.improvements.filter(i => i.acceptedRun < memory.run);
+  // What was asked for in an earlier round of this run, so a problem that was skipped then still shows as skipped.
+  const sent = hasState(dir, 'approval') ? readState(dir, 'approval') : { decisions: {} };
+  const asked = Object.fromEntries(Object.keys(sent.decisions).map(id => [id, (sent.fixes ?? []).filter(f => f.workflowId === id).map(f => `${id}/${f.stepId}/${f.problem}`)]));
   const draft = hasState(dir, 'review-draft') ? readState(dir, 'review-draft') : null;
   const previous = Object.fromEntries(workflows.filter(w => memory.verdicts[w.id] && !decisions[w.id]).map(w => [w.id, memory.verdicts[w.id]]));
   const last = new Map((judged && hasState(dir, 'baseline/workflows') ? readState(dir, 'baseline/workflows').workflows : []).map(w => [w.id, w]));
@@ -253,7 +256,7 @@ export function boardData(dir, live, { crawl, walks = [] } = {}) {
       const w = workflows.find(w => w.id === i.workflowId);
       return w ? [{ id: w.id, unchanged: i.hash === workflowHash([w]) }] : [];
     }),
-    project: basename(resolve(dir)), workflows, decisions, previous, compare,
+    project: basename(resolve(dir)), workflows, decisions, asked, previous, compare,
     accurate: judged ? markedAccurate(dir, workflows).filter(id => !decisions[id]) : [], isFirstRun: !last.size,
     settledBefore: Object.keys(decisions).filter(id => memory.verdicts[id].run < memory.run), improvements: checkable, issues: memory.issues.filter(i => i.status === 'open'), base: workflowHash(workflows), runsPerWorkflow: LENSES.length, phone: phones[0] ?? PHONE, phones, ios,
     map: exploration ? buildMap(exploration, workflows) : null, limitHit: exploration?.limitHit ?? false,

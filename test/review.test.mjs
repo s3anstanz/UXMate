@@ -725,3 +725,16 @@ test('a better way in the text list opens on its own workflow', async t => {
   await visit(page, /Flow a/); await page.keyboard.press('l'); await better().click(); await onTop(page, 'Flow b');
   assert.deepEqual(errors, []);
 });
+
+test('what was fixed and what was skipped is remembered when the review opens again', async t => {
+  const small = { problem: 'Gray text', why: 'Hard to read', severity: 'low' };
+  const { page, review } = await board(t, [flow('a', { steps: [step('one', [], { ...shot('one'), friction: [...friction, small] })] })], { setup: dir => submit(dir, { action: 'feedback', decisions: { a: { ...bad, comment: '', proposal: 'keep_current' } }, fixes: [{ workflowId: 'a', stepId: 'one', problem: 'Extra screen' }], checked: ['a'] }) }), list = listOf(page);
+  const picked = async problem => (await list.getByRole('group', { name: `What to do about: ${problem}` }).locator('[aria-pressed=true]').innerText());
+  await visit(page, /Flow a/);
+  assert.deepEqual([await picked('Extra screen'), await picked('Gray text')], ['Fix it', 'Skip']);
+  await list.getByRole('textbox', { name: 'Anything else about “Flow a”?' }).fill('One more thing'); await pressButton(list, 'Save');
+  assert.deepEqual([await picked('Extra screen'), await picked('Gray text')], ['Fix it', 'Skip']);
+  await pressButton(page, 'All workflows'); await page.keyboard.press('Enter');
+  await sendIt(page);
+  assert.deepEqual((await review.done).fixes.map(f => f.problem), ['Extra screen']);
+});
