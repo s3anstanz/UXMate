@@ -14,7 +14,7 @@ Each works alone, does not read the others' files, and writes `proposals/<resear
 
 ## Brief for each
 
-> You are the `<name>` researcher. Using only `<evidence>`, list the workflows real users most likely come here to finish. Aim for 3 to 10. For each, give the goal in the user's words, the steps with exact control names, side paths people commonly hit, and your evidence. Record friction only where you can point to it. Do not pad the list. Return fewer if the evidence is thin.
+> You are the `<name>` researcher. Using only `<evidence>`, list the workflows real users most likely come here to finish. Aim for 3 to 10. For each, give a title that starts with a verb and says what gets done, the goal in the user's words, the steps with exact control names, side paths people commonly hit, and your evidence. Record friction only where you can point to it. Do not pad the list. Return fewer if the evidence is thin.
 
 ## What makes a workflow likely, strongest first
 

@@ -36,6 +36,7 @@ export async function beginAudit(dir) {
   // What an earlier audit left may be damaged. That never stops a new one.
   let kept = 0; try { kept = keepUnfinished(dir); } catch {}
   rmSync(firstShot(dir), { force: true });
+  rmSync(join(stateDir(dir), 'looks.json'), { force: true }); // what an earlier audit looked at proves nothing about this one
   await forgetSession(dir); // a sign-in lasts for one audit
   saveLive(dir, { ...live, since: Date.now(), run: loadMemory(dir).run, skipSignIn: false });
   return kept;
@@ -47,7 +48,7 @@ function auditStart(dir) {
   return Math.max(hasState(dir, 'live') ? readState(dir, 'live').since : 0, changedAt(saved));
 }
 
-const DATA = ['inventory', 'exploration', 'workflows', 'approval', 'assignments', 'memory', 'live'];
+const DATA = ['inventory', 'exploration', 'looks', 'workflows', 'approval', 'assignments', 'memory', 'live'];
 /** Changes whenever the board has something new to show. */
 const versionOf = (dir, stage, { crawl, walks }) => [stage, ...[crawl, ...walks].filter(Boolean).map(r => `${r.file}:${r.n}`), ...DATA.map(n => changedAt(join(stateDir(dir), `${n}.json`))),
   ...(stage === 5 ? ['results', 'findings'].flatMap(f => jsonIn(join(stateDir(dir), f)).map(n => `${n}:${changedAt(join(stateDir(dir), f, n))}`)) : [])].join();
@@ -85,6 +86,8 @@ export function progress(dir, startedRun = loadMemory(dir).run) {
   }
   const shows = ['exploration', 'workflows'].filter(n => fresh(n) || n === 'exploration' && running.crawl);
   const showing = (stage, doing, more) => at(stage, doing, { shows, running, ...more });
+  // Workflows can be there already, written early or being recorded, while the app is still being explored.
+  if (running.crawl && !running.crawl.stopped) return showing(1, exploring(running.crawl));
   if (fresh('workflows')) {
     const { workflows } = readState(dir, 'workflows'), approval = fresh('approval') ? readState(dir, 'approval') : null;
     if (approval?.status === 'changes_requested') return showing(4, walks.length ? recording(walks) : 'Working on your feedback');

@@ -215,7 +215,8 @@ export function agreements(dir, workflows = readState(dir, 'workflows').workflow
   }));
 }
 
-export const walkedUrls = workflows => workflows.flatMap(w => w.steps.map(s => s.url).filter(Boolean));
+/** Addresses that recorded workflows, and the short walks that only looked around, have reached. */
+export const walkedUrls = (dir, workflows) => [...workflows, ...(hasState(dir, 'looks') ? readState(dir, 'looks').workflows : [])].flatMap(w => w.steps.map(s => s.url).filter(Boolean));
 
 const fromBaseline = s => s.screenshot ? { ...s, screenshot: `baseline/${s.screenshot}` } : s;
 
@@ -249,7 +250,7 @@ export function boardData(dir, live, { crawl, walks = [] } = {}) {
     settledBefore: Object.keys(decisions).filter(id => memory.verdicts[id].run < memory.run), improvements: checkable, issues: memory.issues.filter(i => i.status === 'open'), base: workflowHash(workflows), runsPerWorkflow: LENSES.length, phone: phones[0] ?? PHONE, phones, ios,
     map: exploration ? buildMap(exploration, workflows) : null, limitHit: exploration?.limitHit ?? false,
     paths: Object.fromEntries(workflows.map(w => [w.id, [...new Set(w.steps.map(s => s.url && shape(s.url)).filter(Boolean))]])),
-    coverage: exploration && !crawl && hasState(dir, 'inventory') ? coverage(readState(dir, 'inventory'), exploration, walkedUrls(workflows)) : null,
+    coverage: exploration && !crawl && hasState(dir, 'inventory') ? coverage(readState(dir, 'inventory'), exploration, walkedUrls(dir, workflows)) : null,
   };
 }
 
