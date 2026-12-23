@@ -1,16 +1,17 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { assign, handoff } from '../skills/uxmate/scripts/lib/assign.mjs';
 import { compareFlows } from '../skills/uxmate/scripts/lib/compare.mjs';
 import { launchBrowser } from '../skills/uxmate/scripts/lib/drivers/web.mjs';
 import { carriedDecisions, describeMemory, ignoreIssue } from '../skills/uxmate/scripts/lib/memory.mjs';
 import { finish } from '../skills/uxmate/scripts/lib/finish.mjs';
+import { beginAudit } from '../skills/uxmate/scripts/lib/live.mjs';
 import { report } from '../skills/uxmate/scripts/lib/report.mjs';
-import { startReview, submit } from '../skills/uxmate/scripts/lib/review.mjs';
+import { boardData, startReview, submit } from '../skills/uxmate/scripts/lib/review.mjs';
 import { hasState, readState, writeState } from '../skills/uxmate/scripts/lib/state.mjs';
-import { flow, step, proposal, projectWith } from './helpers.mjs';
+import { flow, step, proposal, projectWith, PNG } from './helpers.mjs';
 
 const d = (verdict, more = {}) => ({ verdict, comment: '', testCurrent: false, ...more });
 const bug = (id, more = {}) => ({ id, assignmentId: 'a--happy', kind: 'bug', title: `Bug ${id}`, severity: 'high', steps: ['Open'], expected: 'x', actual: 'y', evidence: ['Screen displayed y'], foundBy: 'qa-1', reproduction: { by: 'qa-2', reproduced: true, notes: 'Saw y after reopening' }, ...more });
@@ -168,6 +169,43 @@ test('comparing flows finds added, removed, changed, and moved steps', () => {
   assert.deepEqual(c.before, { four: 'removed' });
   assert.equal(c.changed, true);
   assert.equal(compareFlows({ steps: was }, { steps: was }).changed, false);
+});
+
+/** A run that was recorded, with its pictures where a walk puts them, and then left alone. */
+function recordedRun(dir, ids, more = {}) {
+  for (const id of ids) { mkdirSync(join(dir, '.uxmate', 'shots', id), { recursive: true }); writeFileSync(join(dir, '.uxmate', 'shots', id, 'one.png'), PNG); }
+  writeState(dir, 'workflows', { workflows: ids.map(id => flow(id, { steps: [step('one', [], { screenshot: `shots/${id}/one.png` })], ...more })) });
+}
+
+test('a run nobody reviewed is kept, so the next audit has something to compare with', async () => {
+  const dir = projectWith([]);
+  assert.equal(await beginAudit(dir), 0);
+  recordedRun(dir, ['a', 'b']);
+  assert.equal(await beginAudit(dir), 2);
+  recordedRun(dir, ['a'], { steps: [step('one', [], { screenshot: 'shots/a/one.png' }), step('extra')] });
+  writeFileSync(join(dir, '.uxmate', 'shots', 'a', 'one.png'), 'new');
+  const { compare } = boardData(dir);
+  assert.equal(compare.a.now.extra, 'added');
+  assert.deepEqual(readFileSync(join(dir, '.uxmate', compare.a.steps[0].screenshot)), PNG);
+  assert.equal(await beginAudit(dir), 1);
+  assert.deepEqual(readState(dir, 'baseline/workflows').workflows.map(w => [w.id, w.steps.length]), [['b', 1], ['a', 2]]);
+  assert.equal(readState(dir, 'live').run, 1);
+});
+
+test('a new audit leaves alone a finished run, one that is being tested, and files it cannot read', async () => {
+  const dir = projectWith([]);
+  recordedRun(dir, ['a']);
+  submit(dir, { action: 'approve', decisions: { a: d('right') } });
+  assign(dir);
+  assert.equal(await beginAudit(dir), 0);
+  assert.ok(!hasState(dir, 'baseline/workflows'));
+  finish(dir);
+  const before = readState(dir, 'baseline/workflows');
+  assert.equal(await beginAudit(dir), 0);
+  assert.deepEqual(readState(dir, 'baseline/workflows'), before);
+  writeFileSync(join(dir, '.uxmate', 'workflows.json'), '{');
+  assert.equal(await beginAudit(dir), 0);
+  assert.equal(readState(dir, 'live').run, 2);
 });
 
 test('the board receives the last run to compare with', async () => {

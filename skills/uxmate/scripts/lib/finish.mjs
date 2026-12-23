@@ -28,6 +28,27 @@ export function completeFinish(dir) {
   return saved ? { run, untested } : null;
 }
 
+/**
+ * Keeps the screens of a run nobody finished, so the next one still has something to compare with. A run already handed
+ * to testers is left for "uxmate finish". Workflows it did not record keep what an earlier run saved for them.
+ */
+export function keepUnfinished(dir) {
+  completeFinish(dir);
+  if (!hasState(dir, 'workflows') || hasState(dir, 'assignments')) return 0;
+  const root = stateDir(dir), old = hasState(dir, 'baseline/workflows') ? readState(dir, 'baseline/workflows').workflows : [];
+  const known = new Map(old.map(w => [w.id, JSON.stringify(w)]));
+  const shown = w => w.steps.some(s => [s, s.phone, ...Object.values(s.otherPhones ?? {})].some(p => p?.screenshot && existsSync(join(root, p.screenshot))));
+  const kept = readState(dir, 'workflows').workflows.filter(w => shown(w) && known.get(w.id) !== JSON.stringify(w));
+  if (!kept.length) return 0;
+  for (const { id } of kept) {
+    const to = join(root, 'baseline', 'shots', id);
+    rmSync(to, { recursive: true, force: true });
+    if (existsSync(join(root, 'shots', id))) cpSync(join(root, 'shots', id), to, { recursive: true });
+  }
+  writeState(dir, 'baseline/workflows', { workflows: [...old.filter(w => !kept.some(k => k.id === w.id)), ...kept] });
+  return kept.length;
+}
+
 /** Closes a run: learns from it, archives it, and keeps its screens to compare with next time. */
 export function finish(dir) {
   const completed = completeFinish(dir);

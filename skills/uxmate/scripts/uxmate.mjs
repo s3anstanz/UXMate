@@ -71,6 +71,8 @@ const dir = resolve(opt.dir ?? '.');
 const need = (value, what) => { if (!value) throw new Error(`Missing ${what}. Run "uxmate help".`); return value; };
 const say = text => console.log(text);
 
+const sayKept = n => { if (n) say(`Kept ${n} workflow${n === 1 ? '' : 's'} from the last run, which was never finished, to compare with.`); };
+
 const commands = {
   help: () => say(HELP),
   version: () => say(VERSION),
@@ -86,7 +88,7 @@ const commands = {
       const ios = { appPath: resolve(dir, need(opt.app,'--app')), bundleId: need(opt.bundle,'--bundle'), device: await choosePhone(opt.device), testBackendConfirmed:false, resetStrategy:'reinstall' };
       const build = inspectBuild(dir, ios);
       const { gitignore } = initProject(dir, { platform:'ios', ios, login:[], allowDestructive:false, setup:undefined });
-      await beginAudit(dir);
+      sayKept(await beginAudit(dir));
       if (gitignore) say('Added ".uxmate/*" and "!.uxmate/memory.json" to .gitignore, so screenshots and results stay out of git and only memory is shared.');
       say(`Audits run on a temporary ${ios.device} simulator.`);
       say(`Simulator build: ${build.app} (${ios.bundleId}, version ${build.version}, SHA-256 ${build.digest}). Verify test data before running uxmate confirm-backend.`);
@@ -96,7 +98,7 @@ const commands = {
     // What was agreed for the last audit does not carry over to this one.
     const { gitignore } = initProject(dir, { platform: 'web', baseUrl: url.href.replace(/\/$/, ''), setup: undefined });
     if (opt['sign-in']) setSignInUrl(dir, opt['sign-in']);
-    await beginAudit(dir);
+    sayKept(await beginAudit(dir));
     say('Ready. Settings are in .uxmate/config.json');
     if (gitignore) say('Added ".uxmate/*" and "!.uxmate/memory.json" to .gitignore, so screenshots and results stay out of git and only memory is shared.');
   },
