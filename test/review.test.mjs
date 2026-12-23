@@ -280,6 +280,12 @@ test('a board that went out of date says so and keeps the answers', async t => {
   assert.equal(await listOf(page).getByRole('button', { name: 'Skip' }).getAttribute('aria-pressed'), 'true');
 });
 
+test('on a phone, a workflow can be added from the More menu', async t => {
+  const { page } = await board(t, [flow('a')], { width: 390, height: 844 });
+  await pressButton(page, 'More'); await page.getByRole('button', { name: /^Add a workflow/ }).click();
+  await page.getByLabel('What is the user trying to do?').waitFor();
+});
+
 test('a person can add a workflow the agents missed', async t => {
   const { page, review, dir } = await board(t, [flow('a')]);
   await page.getByRole('button', { name: 'Add a workflow' }).click();
