@@ -279,13 +279,16 @@ export function iosDriver(api, config, { approveActions = false, patience = 1500
         await call(hit.path + '/click', {});
         if (fill) {
           await foreground();
+          const readable = hit.control.type !== 'SecureTextField';
+          const holds = async () => (await call(hit.path + '/attribute/value')) ?? '';
           await call(hit.path + '/clear', {});
+          // WebDriverAgent takes a field that holds only spaces for an empty one, so those are deleted one by one.
+          const left = readable ? await holds() : '';
+          if (left && !left.trim()) await call(hit.path + '/value', { text: '\b'.repeat(left.length) });
           await call(hit.path + '/value', { text });
-          if (
-            hit.control.type !== 'SecureTextField' &&
-            (await call(hit.path + '/attribute/value')) !== text
-          )
-            throw Error('Text field did not accept the requested input');
+          const now = readable ? await holds() : text;
+          if (now !== text)
+            throw Error('Text field did not accept the requested input.' + (sensitive ? '' : ` It holds ${quote(now)}`));
         }
         break;
       }
