@@ -109,6 +109,8 @@ async function pulse() {
     const { live, round } = await r.json(), changed = !live !== !B.live || (live ? live.version !== B.live.version : round !== B.round);
     if (lost > 5 && !B.live) { at.problem = ''; renderDock(); }
     lost = 0;
+    // The agent is back, so a draft that could not be saved gets another try, and its warning goes.
+    if (at.draftProblem === GONE) keepDraft();
     if (changed && !at.walking && !fingers.size && !dialog.open && performance.now() - lastInput > SETTLE) {
       const d = await fetch(link('data')); if (d.ok) await take(await d.json());
     } else if (live && B.live) { Object.assign(B.live, live, { version: B.live.version }); waitingRoom(); showLive(); }

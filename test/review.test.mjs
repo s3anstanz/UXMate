@@ -980,6 +980,14 @@ test('"Take it back" says so when the agent has just started', async t => {
   assert.equal(await dock.getByRole('alert').textContent({ timeout: 1500 }), 'Your agent has already started on this one.');
 });
 
+test('a draft that could not be saved is saved once the agent is back, and the warning goes', async t => {
+  const { page, dir } = await board(t, [flow('a')]), dock = page.locator('#dock'); let gone = true;
+  await page.route('**/save*', route => gone ? route.abort() : route.continue());
+  await visit(page, /Flow a/); const list = listOf(page); await list.getByRole('textbox', { name: /^Anything else/ }).fill('Keep me'); await pressButton(list, 'Save');
+  await dock.getByText('Your agent is not listening right now.').waitFor(); gone = false;
+  await dock.getByText('Your agent is not listening right now.').waitFor({ state: 'detached' }); assert.equal(readState(dir, 'review-draft').state.comments.a, 'Keep me');
+});
+
 test('a note the agent already got does not stop a workflow from being done, and a new one does', async t => {
   const setup = dir => { testedOnce({ notes: 'Flow a\n    Note — Keep it short' })(dir); writeState(dir, 'review-draft', { run: 1, savedAt: new Date().toISOString(), state: { decisions: {}, drafts: {}, accurate: {}, edits: {}, added: [], comments: { a: 'Keep it short' } } }); };
   const { page } = await board(t, [flow('a', { steps: [step('one', [], shot('one'))] }), flow('b')], { setup }), list = listOf(page), dock = page.locator('#dock');
