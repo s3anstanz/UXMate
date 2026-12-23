@@ -1,6 +1,7 @@
 import { cpSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { loadMemory } from './memory.mjs';
+import { clearOldRecordings } from './recordings.mjs';
 import { report } from './report.mjs';
 import { hasState, readState, stateDir, writeState } from './state.mjs';
 
@@ -17,6 +18,7 @@ export function completeFinish(dir) {
   const saved = loadMemory(dir).run > run;
   if (saved) {
     mkdirSync(archive, { recursive: true });
+    try { clearOldRecordings(dir); } catch {} // before the pictures are copied, and never a reason to stop
     if (!partial) {
       rmSync(baseline, { recursive: true, force: true });
       writeState(dir, 'baseline/workflows', readState(dir, 'workflows'));
