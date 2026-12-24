@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { iosDriver } from '../skills/uxmate/scripts/lib/drivers/ios.mjs';
@@ -37,6 +37,7 @@ function mac() {
       const udid = id(); phones.set(udid, { ...phone, udid, name: a[1] }); return udid;
     }
     if (cmd === 'bootstatus') phone.state = 'Booted';
+    if (cmd === 'shutdown' && phone.state === 'Shutdown') throw Error('Unable to shutdown device in current state: Shutdown');
     if (cmd === 'shutdown') phone.state = 'Shutdown';
     if (cmd === 'delete') phones.delete(a[0]);
     if (cmd === 'install') phone.files = phone.udid;
@@ -64,6 +65,7 @@ test('the person signs in once by hand, and the simulator is kept for this audit
   await until(async () => (await signInStatus(dir)).state === 'done');
   const [phone] = m.phones.values();
   assert.equal(await signedInPhone(dir), phone.udid);
+  assert.ok(!m.ran.some(r => r.startsWith('io ')), 'no picture, because iOS may be asking something over the app');
   assert.equal(phone.state, 'Shutdown', 'only a simulator that is off can be copied');
   assert.ok(m.ran.some(r => r.startsWith('install') && r.endsWith(build.app)));
   await forgetSession(dir);
@@ -85,6 +87,28 @@ test('a simulator that is closed or never signed in to is removed, and says why'
   const late = await until(async () => { const s = await signInStatus(other); return s.state === 'idle' && s; });
   assert.match(late.problem, /Nobody finished signing in/);
   assert.equal(n.phones.size, 0);
+});
+
+test('closing the simulator right after signing in keeps the sign-in, once it is really off', async t => {
+  const dir = project(), m = mac(), { sim } = m;
+  let busy = false;
+  m.sim = async (cmd, ...a) => {
+    if (busy && cmd === 'list') { busy = false; throw Error('simctl did not answer'); }
+    if (cmd !== 'shutdown') return sim(cmd, ...a);
+    const phone = m.phones.get(a[0]); phone.state = 'Shutting Down'; busy = true; setTimeout(() => { phone.state = 'Shutdown'; }, 300);
+    throw Error('Unable to shutdown device in current state: Shutting Down');
+  };
+  await signingIn(t, dir, m); await confirmSignIn(dir);
+  await until(async () => (await signInStatus(dir)).state !== 'open');
+  assert.deepEqual([(await signInStatus(dir)).state, [...m.phones.values()].map(p => p.state)], ['done', ['Shutdown']]);
+});
+
+test('a simulator that does not turn off says so, and is not kept', async t => {
+  const dir = project(), m = mac(), { sim } = m;
+  m.sim = async (cmd, ...a) => { if (cmd === 'shutdown') throw Error('It will not turn off'); return sim(cmd, ...a); };
+  await signingIn(t, dir, m); await confirmSignIn(dir);
+  assert.match((await until(async () => { const s = await signInStatus(dir); return s.state === 'idle' && s; })).problem, /will not turn off/);
+  assert.equal(m.phones.size, 0);
 });
 
 test('a simulator left by a sign-in process that was stopped is removed', async () => {
@@ -168,9 +192,10 @@ test('the live page opens the simulator and asks the person to say when they are
   assert.match(await page.locator('.gate').innerText(), /UXMate sign-in/);
   await assert.rejects(awaitSignIn(dir, () => {}, 600), /--done/);
   await done.click();
-  await page.getByText('You’re in').waitFor();
+  await page.getByText('You’re in').waitFor(); await page.getByText('The simulator closed on purpose.').first().waitFor();
+  await page.locator('#wait .caption').getByText('You’re signed in, and the simulator closed on purpose.').waitFor({ timeout: 10000 });
   assert.equal((await signInStatus(dir)).state, 'done');
-  assert.deepEqual(readFileSync(join(dir, '.uxmate', 'live-first.png')), PNG);
+  assert.ok(!existsSync(join(dir, '.uxmate', 'live-first.png')));
 });
 
 test('the live page shows an iPhone screen in full inside a phone, and a web page as before', async t => {
@@ -182,7 +207,9 @@ test('the live page shows an iPhone screen in full inside a phone, and a web pag
     const page = await browser.newPage({ viewport: { width: 1400, height: 900 }, reducedMotion: 'reduce' }), { port, token } = await until(() => serving(dir));
     await page.goto(`http://127.0.0.1:${port}/?t=${token}`);
     if (!ios) { await page.locator('.frame.first').waitFor({ state: 'attached' }); assert.equal(await page.locator('html[data-ios]').count(), 0); continue; }
-    await page.locator('.frame.first.in.island').waitFor();
+    await page.locator('.frame.first.in.island').waitFor(); await page.getByText('This is only a picture of your app, so nothing on it can be pressed.').waitFor();
+    const frame = await page.locator('.frame.first').boundingBox(), caption = await page.locator('#wait .caption').boundingBox(), dock = await page.locator('#dock').boundingBox();
+    assert.ok(caption.y >= frame.y + frame.height && caption.y + caption.height <= dock.y, 'the words sit under the phone, clear of the bar');
     const { width, height } = await page.locator('.frame.first img').boundingBox();
     assert.ok(Math.abs(width / height - 402 / 874) < .01, `${width} by ${height} cuts the screen off`);
     assert.ok(await page.evaluate(() => [...document.querySelectorAll('#wait .frame')].filter(f => f.offsetParent).every(f => f.offsetHeight > f.offsetWidth * 1.8)), 'the empty places are phones too');

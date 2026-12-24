@@ -133,8 +133,16 @@ function waitingRoom() {
   el.hidden = !on; if (!on) return;
   if (!el.firstChild) el.append(...[0, 1, 2].map(i => h('div', { class: 'column' }, i === 1 ? h('div', { class: 'frame first' }) : [0, 1, 2].map(n => h('div', { class: 'frame', style: `--d:${(i ? 3 + n : n) * .3}s` })))));
   el.classList.toggle('still', stuck());
+  caption(el);
   const first = el.querySelector('.first');
   if (B.live.first && first.dataset.at !== String(B.live.first)) { first.dataset.at = B.live.first; first.classList.remove('in'); first.replaceChildren(); const img = h('img', { alt: `The first screen of ${B.project}`, onload: () => { if (B.ios) { first.style.setProperty('--shape', img.naturalWidth / img.naturalHeight); first.classList.toggle('island', hasIsland(img.naturalWidth)); first.classList.toggle('square', img.naturalWidth > img.naturalHeight / 2); } first.classList.add('in'); }, onerror: () => img.remove() }); img.src = `${link('first')}&at=${B.live.first}`; first.append(img); }
+}
+
+/** Says that the app on the page is only a picture, or after signing in on a simulator, that it closed on purpose. */
+function caption(el) {
+  const s = B.live.signIn, text = s?.phone && s.state === 'done' ? 'You’re signed in, and the simulator closed on purpose. Your screens show here as the audit reaches them.' : B.live.first ? 'This is only a picture of your app, so nothing on it can be pressed.' : '';
+  const p = el.querySelector('.caption') ?? el.children[1].appendChild(h('p', { class: 'caption' }));
+  if (p.textContent !== text) p.textContent = text;
 }
 
 const WHILE = ['Your first screen shows while the code is read.', 'Screens land here as they are reached.', 'Three researchers each look at different evidence.', 'Every step is performed in the app and photographed.', 'The board opens for review again when this is done.', 'A bug counts once a second tester repeats it.', 'The report holds this board and everything that was found.'];
@@ -172,7 +180,7 @@ function putBehind(el) {
 }
 function signInCard() {
   const s = B.live?.signIn, room = $('#signin');
-  if (s?.state === 'done' && ['needed', 'open'].includes(was) && !welcome) { welcome = true; setTimeout(() => { welcome = false; signInCard(); showLive(); }, 2400); }
+  if (s?.state === 'done' && ['needed', 'open'].includes(was) && !welcome) { welcome = true; setTimeout(() => { welcome = false; signInCard(); showLive(); }, s.phone ? 5000 : 2400); }
   was = s?.state ?? '';
   const on = !!B.live && (wantsSignIn() || welcome); document.body.classList.toggle('signing', on); room.hidden = !on;
   if (!on) { if (gate) { gate.box.remove(); gate = null; } return; }
@@ -183,7 +191,7 @@ function signInCard() {
   box.dataset.mode = mode; path.setAttribute('d', mode === 'in' ? TICK : KEY);
   if (fresh || busy) field.value = s.url ?? ''; field.readOnly = busy;
   title.textContent = { ask: `Sign in to ${B.project}`, starting: 'Starting the simulator', open: s.phone ? 'Over to the simulator' : 'Over to Chrome', checking: 'Almost there', in: 'You\u2019re in' }[mode];
-  text.textContent = { ask: 'Do it once, the way you always do. The audit then sees your app as you see it.', starting: 'Your app opens on it in a minute or so.', open: s.phone ? `Sign in on the one named “${s.phone}”, then come back here.` : 'Finish in the window that just opened. It closes by itself.', checking: s.phone ? 'Saving the sign-in for this audit.' : 'Checking that your app lets UXMate in.', in: 'The audit carries on from here.' }[mode];
+  text.textContent = { ask: 'Do it once, the way you always do. The audit then sees your app as you see it.', starting: 'Your app opens on it in a minute or so.', open: s.phone ? `Sign in on the one named “${s.phone}”. Answer anything iOS asks, such as “Save Password?”, then come back here.` : 'Finish in the window that just opened. It closes by itself.', checking: s.phone ? 'Saving the sign-in. The simulator closes by itself.' : 'Checking that your app lets UXMate in.', in: s?.phone ? 'The simulator closed on purpose. The audit carries on with copies of it, and you can follow it here.' : 'The audit carries on from here.' }[mode];
   oops.textContent = mode === 'in' ? '' : s.problem;
   const inPhone = mode === 'open' && s.phone;
   go.textContent = inPhone ? 'I\u2019m signed in' : s.phone ? s.problem ? 'Try again' : 'Open the simulator' : s.problem ? 'Try again in Chrome' : 'Sign in with Chrome'; go.hidden = busy && !inPhone;
@@ -202,7 +210,7 @@ function liveBar() {
   if (report) return turn(true, 'The audit is finished', 'The report has this board and everything that was found.', h('button', { class: 'btn go', 'data-k': 'go', onclick: () => { location.href = `${link('report')}#findings`; } }, 'Open the report'));
   const title = gone ? 'The live page has stopped' : asks ? 'Waiting for you to sign in' : s ? `Nothing new for ${minutes(quiet)}` : doing;
   const ready = researchers?.filter(r => r.done).length, sub = gone ? 'The audit carries on. Ask your agent to run “uxmate live” to bring this page back.' : asks ? 'The audit goes on once you are in.' : s ? 'The agent may have stopped, so check on it. Everything so far is saved.'
-    : [note ?? WHILE[stage], ready && `${ready} of ${researchers.length} ${ready === 1 ? 'is' : 'are'} done.`, quiet > QUIET && `Last update ${minutes(quiet)} ago.`].filter(Boolean).join(' ');
+    : [note ?? (B.ios && !stage ? 'Your screens show here once the code is read.' : WHILE[stage]), ready && `${ready} of ${researchers.length} ${ready === 1 ? 'is' : 'are'} done.`, quiet > QUIET && `Last update ${minutes(quiet)} ago.`].filter(Boolean).join(' ');
   const bar = turn(gone || asks || s || over, title, sub, h('ol', { class: 'path', 'aria-label': 'Stages' }, stages.map((name, i) => h('li', { class: i < stage ? 'over' : i === stage ? 'here' : null, 'aria-current': i === stage ? 'step' : null, 'aria-label': name, title: name }))),
     canSee() ? h('button', { class: 'btn', 'data-k': 'found', onclick: () => openFound(at.wf) }, 'Results') : null, canFollow() ? h('button', { class: 'btn', 'data-k': 'follow', title: 'Keep the newest screens in view', onclick: followAgain }, 'Follow') : null,
     canSignIn() ? h('button', { class: 'btn quiet', 'data-k': 'signin', onclick: () => { askedIn = true; showLive(); } }, signIn.state === 'done' ? 'Switch account' : 'Sign in') : null);

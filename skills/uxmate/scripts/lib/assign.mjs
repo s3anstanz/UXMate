@@ -1,7 +1,7 @@
 import { loadLine, markAssigned, sameSteps, setAside } from './line.mjs';
 import { hasState, listState, readState, workflowHash, writeState } from './state.mjs';
 import { loadMemory } from './memory.mjs';
-import { LENSES } from './review.mjs';
+import { LENSES, walkAgain } from './review.mjs';
 import { isTested } from './standing.mjs';
 
 const FIRST_ROUND = { workflows: 5, lenses: ['happy', 'edge'] };
@@ -67,7 +67,7 @@ export function assignSent(dir, id) {
 
 /** What must happen before a fix in an iPhone app can be tested. A web app needs none of this. */
 export const rebuildSteps = (dir, workflowId) => hasState(dir, 'config') && readState(dir, 'config').platform === 'ios'
-  ? `Rebuild the simulator app. Once you have checked that the new build still uses test data, run "uxmate confirm-backend", then "uxmate walk ${workflowId} --approve-actions".` : '';
+  ? `${walkAgain(workflowId, true, true)}.` : '';
 
 export function handoff(dir, id) {
   const issue = loadMemory(dir).issues.find(i => i.id === id && i.kind === 'bug' && i.status === 'open');

@@ -252,6 +252,15 @@ test('a container locator picks the live element at the chosen frame', async () 
   assert.deepEqual(clicked, ['/element/two/click']);
 });
 
+test('a simulator that takes too long says so in plain words', async (t) => {
+  const server = createServer(() => {});
+  await new Promise((done) => server.listen(0, '127.0.0.1', done));
+  t.after(() => { server.closeAllConnections(); server.close(); });
+  const request = transport('http://127.0.0.1:' + server.address().port);
+  await assert.rejects(request('/source', undefined, 'GET', 50), /^Error: The simulator took longer than .* seconds to answer\. This Mac may be busy/);
+  await assert.rejects(transport('http://127.0.0.1:1')('/source'), /fetch failed/);
+});
+
 /** A list and a task that always opens with its old title, as in an app that loses an edit. */
 function losesEdits() {
   const at = (type, y, more) => ({ type, rect: { x: 10, y, width: 200, height: 40 }, isVisible: '1', ...more });

@@ -145,8 +145,21 @@ const stageOf = w => standOf(w).stage;
 const reviewed = w => stageOf(w) !== 'check';
 const inStage = (...names) => WF.filter(w => names.includes(stageOf(w)));
 const todo = from => { const i = WF.findIndex(w => w.id === from); return WF.slice(i + 1).concat(WF.slice(0, i + 1)).find(w => w.id !== from && stageOf(w) === 'check') ?? null; };
+/** How many different problems these workflows have. Workflows that use the same screen list the same one, and it counts once. */
+const troublesIn = list => {
+  const most = new Map();
+  for (const w of list) {
+    const mine = new Map();
+    // Without a screen, only the workflow itself says where a problem is.
+    for (const s of [...w.all, ...w.found.filter(s => s.found === 'bug')]) for (const { problem } of s.friction) { const k = JSON.stringify([B.screens?.[w.id]?.[s.id] ?? `${w.id}/${s.id}`, problem]); mine.set(k, (mine.get(k) ?? 0) + 1); }
+    for (const [k, n] of mine) most.set(k, Math.max(n, most.get(k) ?? 0));
+  }
+  return [...most.values()].reduce((a, n) => a + n, 0);
+};
 /** How many problems a workflow has. Ideas are counted on their own. */
-const troubles = w => w.all.reduce((n, s) => n + s.friction.length, 0) + w.found.filter(s => s.found === 'bug').length;
+const troubles = w => troublesIn([w]);
+/** How many steps the better way saves, or nothing when it is as long as today's. */
+const shorter = is => is.propMain === is.main ? '' : `${plural(is.propMain, 'step')} instead of ${is.main}`;
 const ideasIn = w => stageOf(w) === 'out' ? 0 : w.found.filter(s => s.found === 'idea').length;
 let keysOn = true;
 
