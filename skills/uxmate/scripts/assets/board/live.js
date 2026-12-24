@@ -59,14 +59,15 @@ function openFound(only) {
 const canFollow = () => !B.live.report && !stuck() && !wantsSignIn() && !tracking();
 function followAgain() { following = true; WF.length ? goHome() : goMap(); }
 
-/** Puts new data on the board. Screens that were there keep their place and move from it. */
-async function take(data) {
+/** Puts new data on the board, if it is still the newest once its pictures are here. Screens that were there keep their place and move from it. */
+async function take(data, isCurrent) {
   const open = byId.get(at.wf), stage = open && !B.live ? stageOf(open) : '';
   const before = B.testing, old = B.shots ?? {}, had = { flows: WF.length, live: !!B.live, pages: pages.length, mode: at.mode }, next = data.shots ?? {};
   // A new picture under an old name replaces it only once it has loaded.
   await Promise.all(Object.keys(next).filter(src => pics.has(src) && old[src] !== next[src]).map(async src => {
     const was = pics.get(src); pics.delete(src); const ready = loadPic(src), now = pics.get(src); pics.set(src, was); await ready; pics.set(src, now);
   }));
+  if (!isCurrent()) return;
   for (const k of Object.keys(B)) delete B[k];
   Object.assign(B, data);
   readSizes(); readMap(); recall(); refresh();
@@ -111,8 +112,8 @@ async function pulse() {
     lost = 0;
     // The agent is back, so a draft that could not be saved gets another try, and its warning goes.
     if (at.draftProblem === GONE) keepDraft();
-    if (changed && !at.walking && !fingers.size && !dialog.open && performance.now() - lastInput > SETTLE) {
-      const d = await fetch(link('data')); if (d.ok) await take(await d.json());
+    if (changed && !returning && !at.walking && !fingers.size && !dialog.open && performance.now() - lastInput > SETTLE) {
+      await refetch();
     } else if (live && B.live) { Object.assign(B.live, live, { version: B.live.version }); waitingRoom(); showLive(); }
   } catch { lost++; showLive(); if (lost === 6 && !B.live) { at.problem = GONE; renderDock(); } }
   taking = false;

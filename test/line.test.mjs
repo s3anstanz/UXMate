@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { existsSync, readdirSync, readFileSync, utimesSync, mkdirSync, writeFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, utimesSync, mkdirSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { assignSent } from '../skills/uxmate/scripts/lib/assign.mjs';
 import { closeLine, finishItem, joinLine, loadLine, openLine, takeBack, takeNext, toldFinished } from '../skills/uxmate/scripts/lib/line.mjs';
@@ -10,7 +10,7 @@ import { report } from '../skills/uxmate/scripts/lib/report.mjs';
 import { finish } from '../skills/uxmate/scripts/lib/finish.mjs';
 import { progress } from '../skills/uxmate/scripts/lib/live.mjs';
 import { accepted, boardData, decisionsNow, send, submit, withdraw } from '../skills/uxmate/scripts/lib/review.mjs';
-import { nextStep, reviewData, reviewRoutes, roundOf } from '../skills/uxmate/scripts/lib/reviewing.mjs';
+import { nextStep, reviewData, reviewRoutes, roundOf, startReview } from '../skills/uxmate/scripts/lib/reviewing.mjs';
 import { standing } from '../skills/uxmate/scripts/lib/standing.mjs';
 import { readState, workflowHash, writeState } from '../skills/uxmate/scripts/lib/state.mjs';
 import { flow, step, proposal, projectWith } from './helpers.mjs';
@@ -122,6 +122,13 @@ test('a better way that was built does not stop the next workflow from being sen
   sendOne(dir, 'a', { ...right, verdict: 'bad_ux', proposal: 'accept' }); nextStep(dir);
   change(dir, 'a', w => { delete w.proposal; });
   assert.deepEqual(sendOne(dir, 'b').sent, ['b']); assert.ok(!existsSync(join(dir, '.uxmate', 'ux-backlog.md')));
+});
+
+test('opening the review does not erase a finish the agent has not heard of', async () => {
+  const dir = projectWith([flow('a')]); openLine(dir); closeLine(dir); openLine(dir);
+  assert.equal(nextStep(dir).status, 'finished');
+  const review = await startReview(dir); assert.equal((await review.done).status, 'finished'); await review.close();
+  toldFinished(dir); openLine(dir); assert.ok(loadLine(dir).open);
 });
 
 test('finishing says which workflows were never sent', () => {
@@ -406,6 +413,14 @@ test('a bug whose fix was not tested stays in the report, and the next audit rep
   assert.deepEqual(open(dir), ['Lost value']); assert.match(readFileSync(join(dir, '.uxmate', 'report.md'), 'utf8'), /### Lost value[^#]*Not tested again yet/);
   finish(dir); const [issue] = loadMemory(dir).issues; assert.deepEqual([issue.title, issue.status, issue.workflowId], ['Lost value', 'open', 'a']);
   assert.ok(existsSync(join(dir, '.uxmate', 'runs', '1', 'findings', `${issue.findingId}.json`))); assert.ok(!existsSync(join(dir, '.uxmate', 'pending')));
+});
+
+test('a finish that stopped between two folders can be completed, also with a finding that was recorded again', () => {
+  const dir = projectWith([flow('a')]), root = join(dir, '.uxmate'), old = join(root, 'runs', '1'); sentAgain(dir); assignSent(dir, 'a'); bug(dir, { title: 'Newest' });
+  assert.ok(existsSync(join(root, 'pending', 'a--ux--bug.json')));
+  writeState(dir, 'finishing', { run: 1, untested: 0, partial: false }); writeState(dir, 'memory', { ...loadMemory(dir), run: 2 }); mkdirSync(old, { recursive: true }); renameSync(join(root, 'findings'), join(old, 'findings'));
+  assert.equal(finish(dir).run, 1); assert.ok(!existsSync(join(root, 'pending'))); assert.ok(!existsSync(join(root, 'findings')));
+  assert.equal(JSON.parse(readFileSync(join(old, 'findings', 'a--ux--bug.json'), 'utf8')).title, 'Newest');
 });
 
 test('a request from a tab that shows an earlier round is refused', async () => {

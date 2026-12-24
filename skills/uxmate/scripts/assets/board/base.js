@@ -42,13 +42,16 @@ let store, drafts;
 const X = {};
 /** The version of a workflow that an answer is about, and the round. Sending it from any browser ends the answers from before. */
 const versionOf = id => [B.hashes?.[id], B.line?.find(i => i.id === id)?.sentAt].join();
+/** When the answers were given. A save that arrives late then does not count as newer than what came after it. */
+let savedAt;
 /** Picks up the answers for the version of the workflows on screen. */
 function recall() {
   store = `uxmate-${B.project}-${B.run}`;
+  savedAt = B.draft?.savedAt;
   Object.assign(X, { decisions: {}, edits: {}, added: [], drafts: {}, accurate: {}, comments: {}, picks: {}, ways: {}, ok: {}, open: {}, hashes: {}, ...B.draft?.state });
   // While the audit is still running, only what was already decided shows. Answers come at the review.
   // The copy in this browser wins only while it is newer than the one in the project folder, which another browser may have saved.
-  if (!B.live) try { const { savedAt = '', ...mine } = JSON.parse(localStorage.getItem(store)) ?? {}; if (!B.draft || savedAt >= B.draft.savedAt) Object.assign(X, mine); } catch {}
+  if (!B.live) try { const { savedAt: when = '', ...mine } = JSON.parse(localStorage.getItem(store)) ?? {}; if (!B.draft || when >= B.draft.savedAt) { Object.assign(X, mine); savedAt = when || savedAt; } } catch {}
   // An answer holds only for the version it was given on. Notes stay, as long as what they are about is still there.
   for (const id of new Set([...Object.keys(X.decisions), ...Object.keys(X.edits), ...Object.keys(X.ok), ...Object.keys(X.open), ...Object.keys(X.hashes)])) if (!X.added.some(a => a.id === id) && X.hashes[id] !== versionOf(id)) dropAnswers(id, true);
   // One that was added here may have been sent from another browser.
@@ -64,7 +67,7 @@ function dropAnswers(id, keep) {
   for (const all of [X.picks, X.comments, X.drafts]) for (const spot of Object.keys(all)) if ((spot === id || spot.startsWith(`${id}/`)) && (all === X.picks || !there(spot))) delete all[spot];
 }
 recall();
-const save = () => { X.hashes = Object.fromEntries(Object.keys(B.hashes ?? {}).map(id => [id, versionOf(id)])); try { localStorage.setItem(store, JSON.stringify({ ...X, savedAt: new Date().toISOString() })); } catch {} saveSoon(); };
+const save = () => { X.hashes = Object.fromEntries(Object.keys(B.hashes ?? {}).map(id => [id, versionOf(id)])); savedAt = new Date().toISOString(); try { localStorage.setItem(store, JSON.stringify({ ...X, savedAt })); } catch {} saveSoon(); };
 // Desktop or phone: which size of screen the whole board is showing. On a phone, "model" says which phone.
 let hasPhone, PHONES;
 /** Which sizes of screen there are pictures for. */

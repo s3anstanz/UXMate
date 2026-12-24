@@ -1,12 +1,12 @@
-import { cpSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmdirSync, rmSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { loadLine } from './line.mjs';
 import { loadMemory } from './memory.mjs';
 import { clearOldRecordings } from './recordings.mjs';
 import { report } from './report.mjs';
-import { hasState, listPending, readState, stateDir, writeState } from './state.mjs';
+import { hasState, readState, stateDir, writeState } from './state.mjs';
 
-const ARCHIVED = ['findings', 'pending', 'results', 'assignments.json', 'approval.json', 'review-feedback.md', 'review-draft.json', 'line.json', 'earlier', 'looks.json', 'report.md', 'report.html'];
+const ARCHIVED = ['findings', 'results', 'assignments.json', 'approval.json', 'review-feedback.md', 'review-draft.json', 'line.json', 'earlier', 'looks.json', 'report.md', 'report.html'];
 
 /**
  * Completes a finish that was interrupted. Memory is saved in one step, and only then is anything moved.
@@ -25,9 +25,14 @@ export function completeFinish(dir) {
       writeState(dir, 'baseline/workflows', readState(dir, 'workflows'));
       if (existsSync(join(root, 'shots'))) cpSync(join(root, 'shots'), join(baseline, 'shots'), { recursive: true });
     }
-    // Memory points at a finding by its place in this folder.
-    for (const f of listPending(dir)) { mkdirSync(join(root, 'findings'), { recursive: true }); renameSync(join(root, 'pending', `${f.id}.json`), join(root, 'findings', `${f.id}.json`)); }
     for (const f of ARCHIVED) if (existsSync(join(root, f))) renameSync(join(root, f), join(archive, f));
+    // Memory points at a finding by its place among the findings. One that was recorded again stays apart, and a second try finds only what is left.
+    const pending = join(root, 'pending'), findings = join(archive, 'findings');
+    if (existsSync(pending)) {
+      mkdirSync(findings, { recursive: true });
+      for (const f of readdirSync(pending)) if (!existsSync(join(findings, f))) renameSync(join(pending, f), join(findings, f));
+      if (readdirSync(pending).length) renameSync(pending, join(archive, 'pending')); else rmdirSync(pending);
+    }
   }
   rmSync(join(root, 'finishing.json'));
   return saved ? { run, untested } : null;

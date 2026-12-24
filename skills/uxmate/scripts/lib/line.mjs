@@ -31,7 +31,8 @@ function change(dir, fn) {
   try { const line = loadLine(dir), was = JSON.stringify(line), out = fn(line); if (JSON.stringify(line) !== was) writeState(dir, 'line', line); return out; } finally { try { rmdirSync(lock); } catch {} }
 }
 
-export const openLine = dir => { if (!loadLine(dir).open) change(dir, line => { line.open = true; delete line.finished; delete line.told; }); };
+/** Opens the line for the person. One they finished stays closed until the agent was told, or it would wait for them forever. */
+export const openLine = dir => { if (!loadLine(dir).open && !isFinished(dir)) change(dir, line => { if (line.finished && !line.told) return; line.open = true; delete line.finished; delete line.told; }); };
 /** The person has nothing more to send. */
 export const closeLine = dir => change(dir, line => {
   if (line.items.some(i => i.state !== 'done')) throw new Error('Your agent is still working on what you sent.');
