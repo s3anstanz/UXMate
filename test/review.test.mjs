@@ -696,6 +696,7 @@ test('what to do next with an iPhone workflow that was sent includes the new bui
   const steps = [step('one', [], { url: 'screen://a/b', friction })], fixes = [{ stepId: 'one', problem: 'Extra screen' }];
   const todo = (platform, more) => { const dir = projectWith([flow('a', { steps })]); if (platform) writeState(dir, 'config', { ...readState(dir, 'config'), platform, ios: { bundleId: 'test.tidy', appPath: 'Tidy.app', device: 'iPhone 17', testBackendConfirmed: true } }); sending(dir, parcel(dir, 'a', right, more)); return nextStep(dir).todo.join('\n'); };
   assert.match(todo('ios', { fixes }), /Rebuild the simulator app.*"uxmate confirm-backend", then "uxmate walk a --approve-actions", then remove/);
+  assert.match(todo('ios'), /If a note makes you change the app, rebuild it/); assert.doesNotMatch(todo(), /rebuild/i);
   assert.match(todo('ios'), /^Run "uxmate walk a --approve-actions"\.$/m);
   assert.match(todo(undefined, { fixes }), /^Run "uxmate walk a", then remove/m);
 });

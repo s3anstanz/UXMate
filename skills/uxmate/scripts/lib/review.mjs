@@ -228,7 +228,7 @@ export function describeItem(dir, item) {
   if (!w) throw new Error(`"${item.id}" was sent, but it is no longer in workflows.json.`);
   const asked = findFixes([w], item.fixes.map(f => ({ ...f, workflowId: w.id }))).map(a => ({ ...a, f: withCode(dir, a.f) }));
   writeFixes(dir, asked, item.decision ? { [w.id]: item.decision } : {});
-  const way = item.decision?.proposal, open = item.test ? stillOpen(dir, item, w) : [];
+  const way = item.decision?.proposal, ios = readState(dir, 'config').platform === 'ios', changed = asked.length > 0 || way === 'accept', open = item.test ? stillOpen(dir, item, w) : [];
   return {
     workflow: w.id, title: w.title, notes: item.notes, comment: item.decision?.comment ?? '', fixes: asked.map(({ s, f, note }) => ({ step: s.id, problem: f.problem, severity: f.severity, ...(note ? { comment: note } : {}) })),
     ...(open.length ? { recheck: open.map(({ title, steps, expected, actual }) => ({ title, steps, expected, actual })) } : {}),
@@ -236,7 +236,8 @@ export function describeItem(dir, item) {
       asked.length && 'Fix each problem in .uxmate/fixes.md. Sending it was the go-ahead to change the code for these, and for nothing else.',
       asked.some(a => a.finding) && 'For each one a tester found, repeat its steps when you test. If it still happens, record the finding again under the same title.',
       way === 'accept' && w.proposal && `Build the better way for ${JSON.stringify(w.title)} in .uxmate/ux-backlog.md, change the steps in workflows.json to match it, and remove its "proposal".`,
-      `${walkAgain(w.id, readState(dir, 'config').platform === 'ios', asked.length > 0 || way === 'accept')}${asked.length ? ', then remove each problem that is really gone from workflows.json' : ''}.`,
+      ios && !changed && 'If a note makes you change the app, rebuild it. Once you have checked that the new build still uses test data, run "uxmate confirm-backend".',
+      `${walkAgain(w.id, ios, changed)}${asked.length ? ', then remove each problem that is really gone from workflows.json' : ''}.`,
       way === 'retry' && 'Read references/improve.md and put a different "proposal" in workflows.json for them to compare.',
       open.length && 'Also repeat the steps of each finding under "recheck" when you test. They are still open, because no test has shown that they are gone. If one still happens, record it again under the same title.',
       item.test && `Run "uxmate assign ${w.id}" and test it as references/testers.md says. If your fix changed the steps, skip this: the person checks the new steps first.`,

@@ -91,9 +91,11 @@ test('a simulator that is closed or never signed in to is removed, and says why'
 
 test('closing the simulator right after signing in keeps the sign-in, once it is really off', async t => {
   const dir = project(), m = mac(), { sim } = m;
+  let busy = false;
   m.sim = async (cmd, ...a) => {
+    if (busy && cmd === 'list') { busy = false; throw Error('simctl did not answer'); }
     if (cmd !== 'shutdown') return sim(cmd, ...a);
-    const phone = m.phones.get(a[0]); phone.state = 'Shutting Down'; setTimeout(() => { phone.state = 'Shutdown'; }, 300);
+    const phone = m.phones.get(a[0]); phone.state = 'Shutting Down'; busy = true; setTimeout(() => { phone.state = 'Shutdown'; }, 300);
     throw Error('Unable to shutdown device in current state: Shutting Down');
   };
   await signingIn(t, dir, m); await confirmSignIn(dir);

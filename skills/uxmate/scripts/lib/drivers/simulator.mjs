@@ -41,9 +41,9 @@ export const isBooted = async (udid, sim = simctl) => await stateNow(udid, sim) 
 export async function turnOff(udid, sim = simctl, wait = 30000) {
   const problem = await sim('shutdown', udid).then(() => null, e => e);
   for (const end = Date.now() + wait; ; await new Promise(r => setTimeout(r, 250))) {
-    const state = await stateNow(udid, sim);
+    const state = await stateNow(udid, sim).catch(() => 'unknown'); // a busy Mac may not answer once
     if (state === 'Shutdown') return;
-    if (state !== 'Shutting Down' || Date.now() > end) throw problem ?? Error('The simulator did not turn off');
+    if (problem && !['Shutting Down', 'unknown'].includes(state) || Date.now() > end) throw problem ?? Error('The simulator did not turn off');
   }
 }
 
