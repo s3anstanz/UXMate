@@ -849,6 +849,34 @@ test('taking back changed steps, an added workflow and an unconfirmed note bring
   assert.ok(!readState(dir, 'workflows').workflows.some(w => w.title === 'My flow')); assert.deepEqual(errors, []);
 });
 
+test('data asked for before a workflow was taken back does not wipe the steps that came back', async t => {
+  const { page, dir } = await board(t, [flow('a'), flow('b'), flow('c')]), dock = page.locator('#dock'); let held, letGo;
+  await visit(page, /Flow a/); await sendNow(page); await dock.getByRole('heading', { name: /^Sent/ }).waitFor();
+  await visit(page, /Flow b/); await page.keyboard.press('e'); await page.getByRole('dialog').getByRole('textbox', { name: 'Step 1' }).fill('Open the list'); await pressButton(page.getByRole('dialog'), 'Done');
+  await sendNow(page); await dock.getByRole('heading', { name: 'Sent. It is in line' }).waitFor();
+  // The page hears that something changed, and the answer to its question is slow.
+  const asked = new Promise(r => { held = r; }), go = new Promise(r => { letGo = r; }); let first = true;
+  await page.route(url => url.pathname.endsWith('/data'), async route => { if (!first) return route.continue(); first = false; const response = await route.fetch(); held(); await go; await route.fulfill({ response }); });
+  sending(dir, parcel(dir, 'c', right)); await asked;
+  await pressButton(dock, 'Take it back'); await dock.getByRole('heading', { name: 'You changed the steps' }).waitFor();
+  const late = page.waitForResponse(r => new URL(r.url()).pathname.endsWith('/data')); letGo(); await late;
+  await page.waitForTimeout(1500); assert.equal(await dock.getByRole('heading', { name: 'You changed the steps' }).count(), 1);
+  assert.equal(readState(dir, 'review-draft').state.edits.b.steps[0].label, 'Open the list');
+});
+
+test('a background save from before a workflow was taken back does not count as newer than the steps that came back', async t => {
+  const { page } = await board(t, [flow('a'), flow('b')]), dock = page.locator('#dock'), saves = [];
+  await visit(page, /Flow a/); await sendNow(page); await dock.getByRole('heading', { name: /^Sent/ }).waitFor();
+  await visit(page, /Flow b/); await page.keyboard.press('e'); await page.getByRole('dialog').getByRole('textbox', { name: 'Step 1' }).fill('Open the list'); await pressButton(page.getByRole('dialog'), 'Done');
+  const release = Promise.withResolvers(), saving = Promise.withResolvers(); t.after(() => release.resolve());
+  await sendNow(page); await dock.getByRole('heading', { name: 'Sent. It is in line' }).waitFor();
+  await page.route('**/save*', async route => { saves.push(1); if (saves.length === 1) { saving.resolve(); await release.promise; } await route.continue(); });
+  await saving.promise;
+  // The old save arrives after the workflow was taken back, just before the board is read again.
+  await page.route('**/data*', async route => { const saved = page.waitForResponse(r => new URL(r.url()).pathname === '/save'); release.resolve(); await saved; await page.unroute('**/data*'); await route.continue(); });
+  await pressButton(dock, 'Take it back'); await dock.getByRole('heading', { name: 'You changed the steps' }).waitFor({ timeout: 5000 });
+});
+
 test('leaving out a finished workflow, and putting back one left out before, both last when the agent changes something', async t => {
   const out = { verdict: 'not_real', comment: '', testCurrent: false, accurate: false };
   const { page, dir, errors } = await board(t, ['a', 'b', 'c'].map(id => flow(id)), { setup: dir => { submit(dir, { action: 'feedback', decisions: { b: out } }); writeState(dir, 'line', finished); } }), dock = page.locator('#dock');

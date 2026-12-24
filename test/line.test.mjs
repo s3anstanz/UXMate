@@ -10,7 +10,7 @@ import { report } from '../skills/uxmate/scripts/lib/report.mjs';
 import { finish } from '../skills/uxmate/scripts/lib/finish.mjs';
 import { progress } from '../skills/uxmate/scripts/lib/live.mjs';
 import { accepted, boardData, decisionsNow, send, submit, withdraw } from '../skills/uxmate/scripts/lib/review.mjs';
-import { nextStep, reviewData, reviewRoutes, roundOf } from '../skills/uxmate/scripts/lib/reviewing.mjs';
+import { nextStep, reviewData, reviewRoutes, roundOf, startReview } from '../skills/uxmate/scripts/lib/reviewing.mjs';
 import { standing } from '../skills/uxmate/scripts/lib/standing.mjs';
 import { readState, workflowHash, writeState } from '../skills/uxmate/scripts/lib/state.mjs';
 import { flow, step, proposal, projectWith } from './helpers.mjs';
@@ -122,6 +122,13 @@ test('a better way that was built does not stop the next workflow from being sen
   sendOne(dir, 'a', { ...right, verdict: 'bad_ux', proposal: 'accept' }); nextStep(dir);
   change(dir, 'a', w => { delete w.proposal; });
   assert.deepEqual(sendOne(dir, 'b').sent, ['b']); assert.ok(!existsSync(join(dir, '.uxmate', 'ux-backlog.md')));
+});
+
+test('opening the review does not erase a finish the agent has not heard of', async () => {
+  const dir = projectWith([flow('a')]); openLine(dir); closeLine(dir); openLine(dir);
+  assert.equal(nextStep(dir).status, 'finished');
+  const review = await startReview(dir); assert.equal((await review.done).status, 'finished'); await review.close();
+  toldFinished(dir); openLine(dir); assert.ok(loadLine(dir).open);
 });
 
 test('finishing says which workflows were never sent', () => {

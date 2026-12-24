@@ -42,8 +42,7 @@ export function reviewRoutes(dir) {
     }),
     'POST /settle': take(({ id, skipped, hash, sentAt }) => accepted(dir, id, skipped, { hash, sentAt })),
     'POST /finish': take(data => { if (data.workflows?.length) send(dir, data); dropOutdated(dir); closeLine(dir); }),
-    'POST /save': take(({ run, state }) => {
-      const savedAt = new Date().toISOString();
+    'POST /save': take(({ run, state, savedAt = new Date().toISOString() }) => {
       writeState(dir, 'review-draft', { run, savedAt, state }); return { savedAt };
     }),
   };
@@ -67,7 +66,7 @@ export async function startReview(dir, at = {}) {
   boardData(dir); // fail early, before opening a page
   openLine(dir);
   let finish, asked = 0;
-  const done = new Promise(r => { finish = r; });
+  const done = new Promise(r => { finish = r; }); if (isFinished(dir)) finish();
   const after = route => async (req, reply) => { const out = await route(req, reply); const next = loadLine(dir); if (next.finished || next.items.some(i => i.state === 'waiting')) setImmediate(finish); return out; };
   const { 'POST /send': sent, 'POST /finish': finished, ...rest } = reviewRoutes(dir);
   const options = { data: () => reviewData(dir), routes: { ...rest, 'POST /send': after(sent), 'POST /finish': after(finished),

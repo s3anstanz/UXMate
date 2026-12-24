@@ -114,7 +114,7 @@ function saveSoon() { if (COPY || shut()) return; clearTimeout(saveT); saveT = s
 async function keepDraft() {
   if (sending || shut()) return;
   let said = '';
-  try { const r = await fetch(link('save'), { method: 'POST', body: JSON.stringify({ run: B.run, state: X }) }); if (!r.ok) said = await r.text(); }
+  try { const r = await fetch(link('save'), { method: 'POST', body: JSON.stringify({ run: B.run, savedAt, state: X }) }); if (!r.ok) said = await r.text(); }
   catch { said = GONE; }
   if (sending || shut() || said === at.draftProblem) return;
   at.draftProblem = said; renderDock();
@@ -349,7 +349,12 @@ async function deliver(list, path = 'send') {
   save(); await refetch(); return true;
 }
 /** Shows what the server has now, without moving the person. */
-async function refetch() { try { const d = await fetch(link('data')); if (d.ok) await take(await d.json()); } catch { /* the page asks again in a second */ } }
+let fetched = 0;
+/** Gets the board as it is now. Only the newest answer counts: a slow one from before a send or a "Take it back" would undo it here. */
+async function refetch() {
+  const n = ++fetched;
+  try { const d = await fetch(link('data')); if (d.ok) await take(await d.json(), () => n === fetched); } catch { /* the page asks again in a second */ }
+}
 /** Says why an answer was not taken, beside what the server has now. New data clears the words in the bar, so they come last. */
 async function refused(r) {
   const why = !r ? GONE : r.ok ? '' : await r.text(); if (!why) return false;
