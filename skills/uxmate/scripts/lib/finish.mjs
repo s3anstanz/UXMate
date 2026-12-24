@@ -1,10 +1,12 @@
-import { cpSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmdirSync, rmSync, statSync } from 'node:fs';
 import { join } from 'node:path';
+import { loadLine } from './line.mjs';
 import { loadMemory } from './memory.mjs';
+import { clearOldRecordings } from './recordings.mjs';
 import { report } from './report.mjs';
 import { hasState, readState, stateDir, writeState } from './state.mjs';
 
-const ARCHIVED = ['findings', 'results', 'assignments.json', 'approval.json', 'review-feedback.md', 'review-draft.json', 'looks.json', 'report.md', 'report.html'];
+const ARCHIVED = ['findings', 'results', 'assignments.json', 'approval.json', 'review-feedback.md', 'review-draft.json', 'line.json', 'earlier', 'looks.json', 'report.md', 'report.html'];
 
 /**
  * Completes a finish that was interrupted. Memory is saved in one step, and only then is anything moved.
@@ -17,12 +19,20 @@ export function completeFinish(dir) {
   const saved = loadMemory(dir).run > run;
   if (saved) {
     mkdirSync(archive, { recursive: true });
+    try { clearOldRecordings(dir); } catch {} // before the pictures are copied, and never a reason to stop
     if (!partial) {
       rmSync(baseline, { recursive: true, force: true });
       writeState(dir, 'baseline/workflows', readState(dir, 'workflows'));
       if (existsSync(join(root, 'shots'))) cpSync(join(root, 'shots'), join(baseline, 'shots'), { recursive: true });
     }
     for (const f of ARCHIVED) if (existsSync(join(root, f))) renameSync(join(root, f), join(archive, f));
+    // Memory points at a finding by its place among the findings. One that was recorded again stays apart, and a second try finds only what is left.
+    const pending = join(root, 'pending'), findings = join(archive, 'findings');
+    if (existsSync(pending)) {
+      mkdirSync(findings, { recursive: true });
+      for (const f of readdirSync(pending)) if (!existsSync(join(findings, f))) renameSync(join(pending, f), join(findings, f));
+      if (readdirSync(pending).length) renameSync(pending, join(archive, 'pending')); else rmdirSync(pending);
+    }
   }
   rmSync(join(root, 'finishing.json'));
   return saved ? { run, untested } : null;
@@ -59,6 +69,8 @@ export function finish(dir) {
   const completed = completeFinish(dir);
   if (completed) return completed;
   if (!hasState(dir, 'assignments')) throw new Error('There is nothing to finish. Approve workflows and run "uxmate assign" first.');
+  const open = loadLine(dir).items.filter(i => i.state !== 'done').map(i => i.id);
+  if (open.length) throw new Error(`The person sent ${open.join(', ')}, and that is not done yet. Run "uxmate review" to take the next one.`);
   const issueIds = new Map();
   const r = report(dir, { issueIds }), memory = loadMemory(dir), { run } = memory;
   const { assignments } = readState(dir, 'assignments');

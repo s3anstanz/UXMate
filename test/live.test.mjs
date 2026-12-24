@@ -121,8 +121,8 @@ test('screens and workflows arrive in the open page, and nothing can be judged y
   await page.locator('#labels .place').getByText('Flow a').waitFor();
   writeState(dir, 'workflows', { workflows: [recorded('a'), recorded('b')] });
   await page.locator('#labels .place').getByText('Flow b').click();
-  for (const name of [/accurate/i, /Feels good/i, /Add to fixes/, /^Edit/, /Add workflow/, /Send feedback/, /Approve/]) assert.equal(await page.getByRole('button', { name }).count(), 0, String(name));
-  for (const key of 'aegf') await page.keyboard.press(key);
+  for (const name of [/^Yes/, /Not quite/, /^Fix it/, /^Skip/, /^Edit/, /Add a workflow/, /^Save/, /^Send/]) assert.equal(await page.getByRole('button', { name }).count(), 0, String(name));
+  for (const key of 'aefxcu') await page.keyboard.press(key);
   assert.equal(await page.locator('dialog[open]').count(), 0);
   assert.equal(existsSync(join(dir, '.uxmate', 'approval.json')), false);
   assert.equal(loads(), 1); assert.deepEqual(errors, []);
@@ -253,18 +253,14 @@ test('a new screen’s arrow draws itself in, and is there at once with reduced 
   }
 });
 
-test('trays and their screens move together when the board makes room', async t => {
+test('workflows glide to their new places when the board makes room', async t => {
   const dir = await project(), { url } = await live(t, dir), some = n => ({ workflows: 'abcdefg'.slice(0, n).split('').map(recorded) });
   writeState(dir, 'exploration', pages(1)); writeState(dir, 'workflows', some(2));
   const { page } = await watch(t, url, { motion: true });
   await until(async () => await page.locator('.place:visible').count() === 2); await sleep(1500);
-  await page.evaluate(() => { window.out = 0; window.seen = new Set(); const look = () => {
-    const shown = q => [...document.querySelectorAll(q)].filter(e => e.style.display !== 'none').map(e => e.getBoundingClientRect()), trays = shown('.place');
-    const loose = shown('.hit').filter(r => r.width > 4 && !trays.some(p => r.left >= p.left - 2 && r.right <= p.right + 2 && r.top >= p.top - 2 && r.bottom <= p.bottom + 2));
-    window.out = Math.max(window.out, loose.length); window.seen.add(Math.round(trays[0]?.width)); requestAnimationFrame(look); }; look(); });
+  await page.evaluate(() => { window.seen = new Set(); const look = () => { window.seen.add(Math.round(document.querySelector('.place').getBoundingClientRect().left)); requestAnimationFrame(look); }; look(); });
   writeState(dir, 'workflows', some(7)); await until(async () => await page.locator('.place:visible').count() === 7); await sleep(1200);
-  const { out, sizes } = await page.evaluate(() => ({ out: window.out, sizes: window.seen.size }));
-  assert.ok(sizes > 3, 'the trays were seen moving'); assert.equal(out, 0);
+  assert.ok(await page.evaluate(() => window.seen.size) > 3, 'the workflows were seen moving'); assert.deepEqual(await page.evaluate(collisions), []);
 });
 
 test('a file caught halfway through being written changes nothing on the page', async t => {
@@ -280,46 +276,52 @@ test('a file caught halfway through being written changes nothing on the page', 
   assert.deepEqual(errors, []);
 });
 
-test('the same tab becomes the review, answers it, and goes back to following the audit', async t => {
+test('the same tab stays the board while the agent works on what was sent, until the person is finished', async t => {
   const dir = await project(), server = await live(t, dir);
   writeState(dir, 'workflows', { workflows: [recorded('a')] });
   const { page, errors, loads } = await watch(t, server.url);
   await page.locator('#labels .place').getByText('Flow a').waitFor();
   await until(async () => (await serving(dir)).watching);
-  const out = []; const child = spawn(process.execPath, [CLI, 'review', '--dir', dir], { env: { ...process.env, PATH: '' } });
-  t.after(() => child.kill());
-  child.stdout.on('data', d => out.push(d)); const exit = new Promise(r => child.once('exit', r));
-  await page.getByRole('button', { name: /Review first/ }).click();
+  const review = () => { const out = [], child = spawn(process.execPath, [CLI, 'review', '--dir', dir], { env: { ...process.env, PATH: '' } }); t.after(() => child.kill()); child.stdout.on('data', d => out.push(d)); return { out, exit: new Promise(r => child.once('exit', r)) }; };
+  const cli = (...args) => { const r = spawnSync(process.execPath, [CLI, ...args, '--dir', dir], { encoding: 'utf8' }); return r.stdout + r.stderr; };
+  const { out, exit } = review(), dock = page.locator('#dock');
+  await page.getByRole('button', { name: /^Start with/ }).click();
   assert.match(out.join(''), new RegExp(`127.0.0.1:${server.port}/`));
-  await page.getByLabel('Add a comment').fill('Too many screens');
-  await page.getByRole('button', { name: 'Finish review' }).click();
-  await page.getByRole('button', { name: 'Send feedback to agent' }).click();
+  await page.getByRole('textbox', { name: /^Anything else about/ }).fill('Too many screens');
+  await dock.getByRole('button', { name: 'Send now' }).click();
   await exit;
-  assert.match(out.join(''), /Too many screens/);
-  await page.locator('#dock').getByText('Working on your feedback').waitFor();
+  assert.match(out.join(''), /"status": "sent".*Too many screens/s);
+  await dock.getByRole('heading', { name: 'Sent. Your agent is on this one now' }).waitFor();
+  assert.match(cli('done', 'a'), /Test it first/);
+  assert.match(cli('assign', 'a'), /5 assignments/);
+  await dock.getByText('Testing, 0 of 5 checks done').waitFor();
+  for (const { id } of readState(dir, 'assignments').assignments) result(dir, id);
+  assert.match(cli('done', 'a'), /a went back to the person/);
+  await dock.getByRole('heading', { name: 'Done', exact: true }).waitFor();
+  const second = review();
+  await dock.getByRole('button', { name: 'All workflows' }).click(); await dock.getByRole('button', { name: 'Finish the review' }).click();
+  await second.exit;
+  assert.match(second.out.join(''), /"status": "finished"/);
+  await dock.getByText('Testing is done. Writing the report').waitFor();
   assert.equal(loads(), 1); assert.deepEqual(errors, []);
 });
 
-test('undo in a second review never brings back an answer from the first', async t => {
+test('undo never brings back an answer that was sent', async t => {
   const dir = await project(), server = await live(t, dir);
-  writeState(dir, 'workflows', { workflows: [recorded('a')] });
-  const { page, errors } = await watch(t, server.url);
-  const review = () => { const child = spawn(process.execPath, [CLI, 'review', '--no-open', '--dir', dir]); t.after(() => child.kill()); return new Promise(r => child.once('exit', r)); };
-  const first = review();
-  await page.getByRole('button', { name: /Review first/ }).click();
-  await page.getByRole('button', { name: 'Flag friction', exact: true }).click();
-  await page.getByLabel(/What bothers you/).fill('Too long');
-  await page.getByRole('button', { name: 'Finish review' }).click();
-  await page.getByRole('button', { name: 'Send feedback to agent' }).click();
-  await first;
-  writeState(dir, 'workflows', { workflows: [recorded('b')] });
-  await page.locator('#labels .place').getByText('Flow b').waitFor();
-  review();
-  await page.getByRole('button', { name: /Review first/ }).waitFor();
+  writeState(dir, 'workflows', { workflows: [recorded('a'), recorded('b')] });
+  const { page, errors } = await watch(t, server.url), dock = page.locator('#dock');
+  const child = spawn(process.execPath, [CLI, 'review', '--no-open', '--dir', dir]); t.after(() => child.kill()); const exit = new Promise(r => child.once('exit', r));
+  await page.getByRole('button', { name: /^Start with/ }).click();
+  await dock.getByRole('button', { name: 'Save, send later' }).click();
+  await page.getByRole('button', { name: 'Undo: Flow a, saved' }).waitFor();
+  await page.keyboard.press('h'); await dock.getByRole('button', { name: 'Send it' }).click(); await dock.getByRole('button', { name: 'Send it' }).click();
+  await exit;
+  await dock.getByRole('heading', { name: '1 for you, while your agent works on “Flow a”' }).waitFor();
+  assert.equal(await page.getByRole('button', { name: /^Undo/ }).count(), 0);
   await page.keyboard.press('z');
   await sleep(300);
+  await page.locator('#labels .place').filter({ hasText: 'Flow a' }).getByText('Getting ready to test').waitFor();
   assert.deepEqual(errors, []);
-  await page.locator('#dock').getByText('0 of 1 reviewed').waitFor();
 });
 
 /** Approves every workflow and hands out the tests. */
@@ -338,19 +340,25 @@ test('a bug on the live page counts only when the report would count it', async 
   result(dir, 'a--edge', 'issues');
   writeFileSync(join(dir, '.uxmate', 'findings', 'half.json'), '{"id": "ha');
   const { a, b } = testing(dir), state = Object.fromEntries([...a.found, ...b.found].map(f => [f.id, f.state]));
-  assert.deepEqual(state, { new: 'checking', sure: 'confirmed', alone: 'unconfirmed', gone: 'unconfirmed', hard: 'ux' });
+  assert.deepEqual(state, { new: 'checking', sure: 'confirmed', alone: 'checking', gone: 'unconfirmed', hard: 'ux' });
   assert.deepEqual(a.checks.map(c => c.outcome), [null, null, 'issues', null, null]);
   assert.equal(progress(dir).doing, 'Testing: 1 of 10 checks done');
-  assert.equal(progress(dir).note, 'So far: 1 confirmed bug, 1 possible bug to repeat, 1 UX finding.');
+  assert.equal(progress(dir).note, 'So far: 1 confirmed bug, 2 possible bugs to repeat, 1 idea.');
+});
+
+test('a workflow says all checks passed only when they did', async t => {
+  const dir = await project(), { url } = await live(t, dir), jobs = approved(dir, 'a', 'b'), { page } = await watch(t, url), tile = name => page.locator('.place', { hasText: name });
+  for (const j of jobs) result(dir, j.id, j.id === 'b--edge' ? 'blocked' : 'passed');
+  await tile('Flow a').getByText('All checks passed').waitFor(); await tile('Flow b').getByText('1 could not finish', { exact: true }).waitFor();
 });
 
 test('checks and findings land on their workflow, and the tab becomes the report', async t => {
   const dir = await project(), { url } = await live(t, dir), jobs = approved(dir, 'a', 'b'), { page, errors } = await watch(t, url), tray = page.locator('.place', { hasText: 'Flow a' });
   await tray.getByText('0 of 5 checks done').waitFor();
   finding(dir, 'x', 'a--edge'); result(dir, 'a--edge', 'issues');
-  await tray.getByText('1 of 5 checks done').waitFor(); await tray.getByText('1 possible bug').waitFor();
+  await tray.getByText('1 of 5 checks done, 1 possible bug').waitFor();
   finding(dir, 'x', 'a--edge', { title: '<img src=x onerror=alert(1)>', ...repeated() });
-  await tray.getByText('1 bug', { exact: true }).waitFor();
+  await tray.getByText('1 of 5 checks done, 1 bug', { exact: true }).waitFor();
   await page.getByRole('button', { name: 'Results' }).click();
   await page.locator('#dialog').getByText('Confirmed bug, high severity').waitFor(); await page.locator('#dialog').getByText('<img src=x onerror=alert(1)>').waitFor();
   await page.getByRole('button', { name: 'Close' }).click();
@@ -443,7 +451,7 @@ test('nothing on the live page covers or cuts off anything else, at any size', a
       found.push(...await page.evaluate(() => {
         const out = [], box = q => document.querySelector(q)?.getBoundingClientRect(), dock = box('#dock');
         if (document.documentElement.scrollWidth > innerWidth) out.push('scrolls sideways');
-        for (const el of document.querySelectorAll('#dock .doing *, #dock .side *')) { const r = el.getBoundingClientRect(); if (r.width && (r.right > dock.right || r.bottom > dock.bottom + 1 || r.top < dock.top - 1)) out.push(`${el.textContent} leaves the panel`); }
+        for (const el of document.querySelectorAll('#dock .turn, #dock .q *, #dock .acts *')) { const r = el.getBoundingClientRect(); if (r.width && (r.right > dock.right || r.bottom > dock.bottom + 1 || r.top < dock.top - 1)) out.push(`${el.textContent} leaves the panel`); }
         if (!document.querySelector('#wait').hidden) for (const el of document.querySelectorAll('#wait .frame')) { const r = el.getBoundingClientRect(); if (r.width && (r.bottom > dock.top || r.top < 60)) out.push('a frame runs under a bar'); }
         return out;
       }).then(all => all.map(b => `${name} ${at}: ${b}`)));
@@ -456,8 +464,8 @@ test('nothing on the live page covers or cuts off anything else, at any size', a
       await page.route('**/pulse*', async r => { const got = await (await r.fetch()).json(); await r.fulfill({ json: { live: { ...got.live, quiet: 0, stage: 0, signIn: { ...signIn, url: 'https://auth.a-rather-long-practice-name.example.com/sign-in' } } } }); });
       await page.waitForTimeout(1300);
       found.push(...await page.evaluate(() => {
-        const out = [], dock = document.querySelector('#dock').getBoundingClientRect(), kids = [...document.querySelectorAll('#dock .doing > *, #dock .side > *')];
-        for (const el of document.querySelectorAll('#dock .doing *, #dock .side *')) { const r = el.getBoundingClientRect(); if (r.width && (r.right > dock.right + 1 || r.left < dock.left - 1 || r.bottom > dock.bottom + 1 || r.top < dock.top - 1)) out.push(`${el.textContent} leaves the panel`); }
+        const out = [], dock = document.querySelector('#dock').getBoundingClientRect(), kids = [...document.querySelectorAll('#dock .turn, #dock .q > *, #dock .acts > *')];
+        for (const el of document.querySelectorAll('#dock .turn, #dock .q *, #dock .acts *')) { const r = el.getBoundingClientRect(); if (r.width && (r.right > dock.right + 1 || r.left < dock.left - 1 || r.bottom > dock.bottom + 1 || r.top < dock.top - 1)) out.push(`${el.textContent} leaves the panel`); }
         const card = document.querySelector('#signin .gate'), room = document.querySelector('#signin');
         if (card) { if (room.getBoundingClientRect().bottom > dock.top + 1) out.push('the card runs under the panel'); const c = card.getBoundingClientRect(), all = [...card.querySelectorAll('h2, p, input, button')].filter(e => e.offsetWidth); if (c.left < 0 || c.right > innerWidth) out.push('the card runs off the side'); if (innerHeight >= 640 && room.scrollHeight > room.clientHeight + 1) out.push(`the card does not fit by ${room.scrollHeight - room.clientHeight}`);
           for (const el of all) if (el.scrollWidth > el.clientWidth + 1 && el.tagName !== 'INPUT') out.push(`${el.textContent} is cut off`);

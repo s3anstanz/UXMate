@@ -1,8 +1,17 @@
-import { execFile } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
 
-/** Runs one simctl command. It must not block, because the sign-in process answers other commands meanwhile. */
+/**
+ * Runs one simctl command. It must not block, because the sign-in process answers other commands meanwhile.
+ * Ctrl+C reaches every program a terminal started, so each command gets a group of its own. Otherwise a second
+ * Ctrl+C would stop the command that is removing a simulator.
+ */
 export const simctl = (...args) => new Promise((done, fail) => {
-  execFile('xcrun', ['simctl', ...args], { encoding: 'utf8', timeout: 180000, maxBuffer: 16e6 }, (e, out) => e ? fail(e) : done(out.trim()));
+  const child = spawn('xcrun', ['simctl', ...args], { detached: true, stdio: ['ignore', 'pipe', 'pipe'], timeout: 180000 });
+  let out = '', said = '';
+  child.stdout.setEncoding('utf8').on('data', text => { out += text; });
+  child.stderr.setEncoding('utf8').on('data', text => { said += text; });
+  child.once('error', fail);
+  child.once('close', code => code === 0 ? done(out.trim()) : fail(Error(`Command failed: xcrun simctl ${args.join(' ')}\n${said}`)));
 });
 
 /** The simulator the person signs in on. They pick it out by this name. */

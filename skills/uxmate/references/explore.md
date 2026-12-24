@@ -9,4 +9,6 @@
    - Run `uxmate mark <item> reached` for each one you actually saw.
 3. For anything you could not reach, run `uxmate mark <item> blocked --reason "Needs an admin account"`. Be specific. "Not tested" is not a reason.
 
+Marks last for one audit. Crawling again keeps them, but a new audit starts without any.
+
 Create only the test data you need. Never delete, buy, send, or invite anyone unless the person allowed it.

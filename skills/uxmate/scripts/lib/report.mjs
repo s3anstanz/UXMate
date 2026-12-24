@@ -1,13 +1,16 @@
 import { writeResults } from './results.mjs';
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { boardCopy, isTested } from './review.mjs';
+import { boardCopy, decisionsNow } from './review.mjs';
+import { isAbout, isTested, listed, wasSkipped } from './standing.mjs';
+import { loadLine } from './line.mjs';
 import { improvementStatus, loadMemory } from './memory.mjs';
-import { hasState, listState, readState, stateDir, workflowHash } from './state.mjs';
+import { hasState, listPending, listState, readState, stateDir, workflowHash } from './state.mjs';
 
 const ORDER = ['critical', 'high', 'medium', 'low'];
 const bySeverity = (a, b) => ORDER.indexOf(a.severity) - ORDER.indexOf(b.severity);
 export const LENS = { ux: 'Simulated user', happy: 'Happy path', edge: 'Edge cases', accessibility: 'Accessibility', device: 'Devices', recheck: 'Recheck of a known issue', verify: 'Check that an improvement was built' };
+const plural = (n, one) => `${n} ${n === 1 ? one : `${one}s`}`;
 const STATUS = { accepted: 'Not checked yet', built: 'Built', partly_built: 'Partly built', not_built: 'Not built', regressed: 'Was built, now broken' };
 
 /** Why a bug does not count yet, or nothing once a second tester has repeated it with evidence. */
@@ -20,12 +23,22 @@ export function doubt(f) {
   return '';
 }
 
+/** Why a check does not count as done, or nothing when it does. `found` holds what was recorded since the check was handed out. */
+export function whyUndone(a, result, found) {
+  if (!result) return 'No result was recorded';
+  if (result.outcome === 'blocked') return result.notes.trim() || 'Blocked';
+  if (a.lens === 'recheck' && result.outcome === 'passed' && !result.notes.trim()) return 'Missing recheck observation in notes';
+  if (result.outcome === 'issues' && !['recheck', 'verify'].includes(a.lens) && !found.some(f => f.assignmentId === a.id)) return 'It reported issues, but its finding is missing. Another finding with the same id may have replaced it';
+  return '';
+}
+
 export function report(dir, { issueIds } = {}) {
   // Without assignments nothing was tested, but the workflows are still worth handing back.
   const started = hasState(dir, 'assignments');
   const { assignments, target } = started ? readState(dir, 'assignments') : { assignments: [] };
   const { workflows } = readState(dir, 'workflows');
-  const findings = listState(dir, 'findings').sort(bySeverity);
+  // What an earlier round found stays open until its check is done again.
+  const pending = listPending(dir), again = f => pending.includes(f) ? 'Not tested again yet' : '', findings = [...listState(dir, 'findings'), ...pending].sort(bySeverity);
   const results = listState(dir, 'results');
   if (target) {
     const approval = readState(dir, 'approval');
@@ -50,14 +63,8 @@ export function report(dir, { issueIds } = {}) {
   const untested = [];
   const completed = new Map();
   for (const a of assignments) {
-    const result = results.find(r => r.assignmentId === a.id);
-    if (!result) untested.push({ ...a, reason: 'No result was recorded' });
-    else if (result.outcome === 'blocked') untested.push({ ...a, reason: result.notes.trim() || 'Blocked' });
-    else if (a.lens === 'recheck' && result.outcome === 'passed' && !result.notes.trim()) {
-      untested.push({ ...a, reason: 'Missing recheck observation in notes' });
-    } else if (result.outcome === 'issues' && !['recheck', 'verify'].includes(a.lens) && !findings.some(f => f.assignmentId === a.id)) {
-      untested.push({ ...a, reason: 'It reported issues, but its finding is missing. Another finding with the same id may have replaced it' });
-    } else completed.set(a.id, result);
+    const result = results.find(r => r.assignmentId === a.id), reason = whyUndone(a, result, findings.filter(f => !pending.includes(f)));
+    if (reason) untested.push({ ...a, reason }); else completed.set(a.id, result);
   }
   if (target && findings.length && completed.get(assignments[0].id)?.outcome === 'passed') {
     throw new Error('The recheck says passed but records a finding. Resolve the conflicting evidence first.');
@@ -70,25 +77,51 @@ export function report(dir, { issueIds } = {}) {
     const result = completed.get(`${i.workflowId}--verify`);
     return result ? { ...i, status: improvementStatus(i, result), checked: i.checks.map(text => result.checks?.find(c => c.text === text) ?? { text, passed: false, evidence: 'Not checked' }) } : i;
   });
-  const out = { partial: target, bugs, known, fixed, ignored, ux, unconfirmed, untested, improvements };
+  const about = f => f.workflowId ?? assignments.find(a => a.id === f.assignmentId)?.workflowId;
+  const sent = target ? [] : loadLine(dir).items.filter(i => workflows.some(w => w.id === i.id)), untold = r => [...bugs, ...known, ...ux, ...unconfirmed].every(f => f.title !== r.problem || about(f) !== r.workflowId);
+  // What the person sent from the board and got back fixed, unless it is there again. Workflows can be renamed or removed after that.
+  const still = r => {
+    const w = workflows.find(w => w.id === r.workflowId);
+    return !!w && listed(w).some(p => isAbout(r, p, w)) || !untold(r);
+  };
+  const repaired = target ? [] : (loadLine(dir).repaired ?? []).filter(r => !still(r));
+  // Problems on the steps that nobody fixed, apart from the ones the person chose to leave. A workflow that was left out has none.
+  // The line knows best what was skipped. A workflow that came back has no approval until it gets a new answer.
+  // An answer counts here exactly as on the board: also from an earlier audit, but not once its workflow has changed.
+  const said = decisionsNow(dir), answerTo = w => sent.find(i => i.id === w.id) ?? said[w.id] ?? {};
+  const left = target ? [] : workflows.filter(w => said[w.id]?.verdict !== 'not_real').flatMap(w => listed(w).map(p => ({ workflowId: w.id, ...p, chosen: wasSkipped(answerTo(w), p, w) })));
+  const open = left.filter(p => !p.chosen), leftAlone = left.filter(p => p.chosen);
+  // A bug that testing shows is in its own list already. It is named here as well when the person chose to leave it.
+  for (const f of [...bugs, ...known, ...unconfirmed]) {
+    const w = workflows.find(w => w.id === about(f)), p = { workflowId: w?.id, stepId: `found-${f.id}`, problem: f.title };
+    if (w && wasSkipped(answerTo(w), p, w) && !leftAlone.some(x => x.workflowId === p.workflowId && x.problem === p.problem)) leftAlone.push(p);
+  }
+  const out = { partial: target, bugs, known, fixed, repaired, open, leftAlone, ignored, ux, unconfirmed, untested, improvements };
 
   const name = id => workflows.find(w => w.id === assignments.find(a => a.id === id)?.workflowId)?.title ?? id;
   const nameOf = f => f.assignmentId ? name(f.assignmentId) : workflows.find(w => w.id === f.workflowId)?.title ?? f.workflowId;
   const sections = [
-    [memory.run > 1 ? 'New bugs' : 'Confirmed bugs', 'Each was reproduced by a second agent.', bugs, () => ''],
+    [memory.run > 1 ? 'New bugs' : 'Confirmed bugs', 'Each was reproduced by a second agent.', bugs, again],
     ...(known.length ? [['Still there', 'Known from an earlier run.', known, i => i.returned ? 'Fixed before, now back' : `First seen in run ${i.firstRun}`]] : []),
-    ['UX findings', 'From simulated users. Treat these as hypotheses to check with real people.', ux, () => 'Simulated user'],
+    ['Ideas', 'Not broken, but could be better. They come from simulated users, so check them with real people.', ux, f => again(f) || 'Simulated user'],
     ['Unconfirmed', 'Not proven, so not counted as bugs.', unconfirmed, doubt],
   ];
   // A first round is small and unreviewed, so the report says so before any count.
   const firstRound = !target && hasState(dir, 'approval') && readState(dir, 'approval').firstRound;
-  const scope = !started ? 'Nothing has been tested yet. Run "uxmate review" to judge the workflows.' : target ? `Partial coverage: ${target} only.`
-    : firstRound ? `First round only: ${new Set(assignments.map(a => a.workflowId)).size} of ${workflows.length} workflows were picked for testing. Run "uxmate review" to judge them and test more.` : '';
-  const md = ['# UXMate report', '', `${bugs.length} ${memory.run > 1 ? 'new' : 'confirmed'} bugs, ${known.length ? `${known.length} still there, ` : ''}${fixed.length ? `${fixed.length} fixed, ` : ''}${ux.length} UX findings, ${unconfirmed.length} unconfirmed, ${untested.length} checks not completed.`, ''];
+  const scope = !started ? 'Nothing has been tested yet. Run "uxmate review" to check the workflows.' : target ? `Partial coverage: ${target} only.`
+    : firstRound ? `First round only: ${new Set(assignments.map(a => a.workflowId)).size} of ${workflows.length} workflows were picked for testing. Run "uxmate review" to check them and test more.` : '';
+  const md = ['# UXMate report', '', `${repaired.length ? `${plural(repaired.length, 'problem')} fixed in this review, ` : ''}${plural(bugs.length, `${memory.run > 1 ? 'new' : 'confirmed'} bug`)}, ${known.length ? `${known.length} still there, ` : ''}${fixed.length ? `${fixed.length} fixed since the last run, ` : ''}${plural(ux.length, 'idea')}, ${open.length ? `${plural(open.length, 'problem')} not fixed yet, ` : ''}${unconfirmed.length} unconfirmed, ${plural(untested.length, 'check')} not completed.`, ''];
   if (scope) md[2] = `${scope} ${md[2]}`;
   const assumed = hasState(dir, 'config') ? readState(dir, 'config').setup?.assumed ?? [] : [];
+  // The person can finish after sending only some of the workflows.
+  const unsent = started && !target && !firstRound ? workflows.filter(w => !assignments.some(a => a.workflowId === w.id) && said[w.id]?.verdict !== 'not_real') : [];
+  const titled = r => `${r.problem} (${workflows.find(w => w.id === r.workflowId)?.title ?? r.workflowId})`;
   const lists = [
+    ['Workflows nobody approved for testing', unsent.map(w => w.title)],
     ['Assumed without asking', assumed],
+    ['Fixed in this review', repaired.map(titled)],
+    ['Problems not fixed yet', open.map(titled)],
+    ['Problems you chose to leave', leftAlone.map(titled)],
     ['Improvements you accepted', improvements.flatMap(i => [`${i.title}: ${STATUS[i.status]}`, ...(i.checked ?? []).map(c => `${c.passed ? 'Yes' : 'No'}: ${c.text}. ${c.evidence}`)])],
     ['Fixed since the last run', fixed.map(i => `${i.title}: ${recheck(i).notes}`)], ['Seen but ignored', ignored.map(i => `${i.title}: ${i.reason}`)],
   ].filter(([, items]) => items.length);

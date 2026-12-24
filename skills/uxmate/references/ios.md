@@ -123,3 +123,5 @@ Use the existing workflows schema. A step can include an expected visible contro
 Review every action, including login and any fixture arguments, before running `uxmate walk <id> --approve-actions`. The flag applies to this invocation. Risky labels and identifiers remain blocked even with allowDestructive. Unexpected foreground changes stop the path. System permission prompts are not automatically answered.
 
 Recordings use the primary workflow fields with one PNG per captured step, normalized action boxes and opaque screen addresses. Check missed steps and captureOmitted before sharing evidence. Native network failures are not observable. Device logs are best effort. The driver does not store raw system logs.
+
+Every walk and crawl keeps its pictures in a folder of its own, named `ios-` and the time it began. Starting an audit and `uxmate finish` delete the ones that are over an hour old and that no file in `.uxmate` names, so give the full path of any picture you want to keep.

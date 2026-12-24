@@ -29,7 +29,9 @@ const obj = shape => (v, at, out) => {
   }
 };
 
-const decision = obj({ verdict: one('right', 'bad_ux', 'not_real'), 'accurate?': bool, comment: str, 'proposal?': one('accept', 'retry', 'keep_current'), testCurrent: bool, 'on?': one('phone', 'desktop') });
+/** A problem on one step. The same words on another step are another problem. */
+const problemAt = obj({ stepId: id, problem: text });
+const decision = obj({ verdict: one('right', 'bad_ux', 'not_real'), 'accurate?': bool, comment: str, 'proposal?': one('accept', 'retry', 'keep_current'), testCurrent: bool, 'on?': one('phone', 'desktop'), 'skipped?': list(problemAt) });
 const severity = one('critical', 'high', 'medium', 'low');
 const locator = { 'role?': str, 'name?': str, 'accessibilityIdentifier?': text, 'container?': text };
 const actionShape = obj({ type: one('goto', 'launch', 'click', 'fill', 'press', 'swipe', 'back', 'wait'), ...locator, 'url?': str, 'value?': str, 'box?': list(num), 'phoneBox?': list(num) });
@@ -57,11 +59,14 @@ const outcome = (v, at, out) => {
   if (v.value !== undefined && (v.absent || v.url !== undefined || v.on !== undefined)) out.push(`${at}: "value" is for a text field that shows, so it cannot go with absent, on or url`);
 };
 const outcomes = (v, at, out) => Array.isArray(v) ? list(outcome)(v, at, out) : outcome(v, at, out);
-const checked = list(obj({ passed: bool, 'saw?': str }));
+// "name" is what the control says on the screen, when the step only gave its name in the code.
+const checked = list(obj({ passed: bool, 'saw?': str, 'name?': str }));
 // "device" is the phone that took it, from the phones in config.json.
 const phone = obj({ 'device?': str, 'screenshot?': str, 'url?': str, 'ms?': num, 'missed?': str, 'wide?': num, 'checked?': checked });
 // Phones other than the main one, by id. "boxes" follows the step's friction, in order; "actionBox" is the action's.
 const otherPhones = map(obj({ 'device?': str, 'screenshot?': str, 'url?': str, 'ms?': num, 'missed?': str, 'wide?': num, 'checked?': checked, 'actionBox?': list(num), 'boxes?': list((v, at, out) => v === null || list(num)(v, at, out)) }));
+// The lines that cause a problem, quoted from the project's own code. "sure" is for code that was shown to cause it.
+const code = obj({ file: text, snippet: text, why: text, sure: bool, 'line?': count });
 const step = obj({
   id, label: text, 'action?': action, 'expect?': outcomes, 'checked?': checked, 'expectedScreen?': text, 'captureOmitted?': text, 'screenshot?': str, 'url?': str, 'ms?': num, 'fields?': num, 'required?': num, 'missed?': str,
   // "phoneFirst" is what a phone needs before the action, such as opening a menu. The walk fills in "phone".
@@ -69,7 +74,7 @@ const step = obj({
   'wireframe?': obj({ title: str, elements: list(obj({ type: one('heading', 'text', 'input', 'button', 'list', 'image', 'nav', 'message'), label: str, 'changed?': bool })) }),
   // "only" is for a problem that one size of screen has and the other does not.
   // "at" names the control the problem is about; "box" is where the walk found it (0 to 1).
-  friction: list(obj({ problem: text, why: text, severity, 'evidence?': str, 'verified?': bool, 'at?': obj({ 'role?': str, name: str }), 'only?': one('phone', 'desktop'), 'box?': list(num), 'phoneBox?': list(num) })),
+  friction: list(obj({ problem: text, why: text, severity, 'evidence?': str, 'verified?': bool, 'at?': obj({ 'role?': str, name: str }), 'only?': one('phone', 'desktop'), 'box?': list(num), 'phoneBox?': list(num), 'code?': code })),
   next: list(obj({ to: id, label: str })),
 });
 const workflow = obj({
@@ -81,6 +86,31 @@ const workflow = obj({
 });
 
 const nativePath = list(obj({ action, url: text, viewport: text, title: text }));
+const verdict = obj({ title: text, verdict: one('right', 'bad_ux', 'not_real'), 'accurate?': bool, comment: str, 'proposal?': one('accept', 'retry', 'keep_current'), testCurrent: bool, 'skipped?': list(problemAt), hash: text, run: count });
+const improvement = obj({ workflowId: id, title: text, comment: str, rationale: text, checks: list(text), hash: text, acceptedRun: count, status: one('accepted', 'built', 'partly_built', 'not_built', 'regressed') });
+/** What the person changed about a workflow, and one they added. */
+const edit = obj({ 'title?': str, 'goal?': str, 'steps?': list(obj({ 'id?': str, label: str })) }), addition = obj({ id, title: text, 'goal?': str, steps: list(str) });
+const seenFinding = obj({ id, 'check?': text, title: text, state: one('confirmed', 'checking', 'ux'), severity, steps: list(str), expected: text, actual: text, 'screenshot?': text, phone: bool, 'code?': code });
+/** One workflow in the line. */
+const sent = {
+  id, sentAt: text, state: one('waiting', 'working', 'done'),
+  // "test" says whether to test it. Without that the steps are recorded, and the person looks at it again.
+  test: bool, 'assigned?': bool, steps: list(str), 'decision?': decision, notes: str,
+  // A fix for something a tester found keeps a copy of it, because the next round of testing moves the finding away.
+  fixes: list(obj({ stepId: id, problem: text, 'comment?': str, 'finding?': seenFinding })), skipped: list(problemAt),
+  // What the person chose and wrote on the board, so taking it back brings that back too.
+  'marks?': obj({ picks: map(bool), comments: map(str) }),
+  // What the memory held about it before it was sent, for the same reason.
+  'had?': obj({ 'verdict?': verdict, 'accurate?': text, improvements: list(improvement) }),
+  // The workflow before the person changed its steps or name, with what they changed, or the one they added.
+  'was?': workflow, 'became?': workflow, 'edit?': edit, 'added?': addition,
+  'fixed?': list(text), 'left?': list(text), 'back?': bool,
+  'note?': str,
+};
+const finding = obj({
+  id, assignmentId: id, kind: one('bug', 'ux'), 'device?': one('Phone', 'Desktop', 'Both'), title: text, severity, steps: list(str), expected: text, actual: text, 'code?': code,
+  evidence: list(str), foundBy: text, 'issueId?': id, 'reproduction?': obj({ by: text, reproduced: bool, notes: str }),
+});
 const schemas = {
   config: obj({
     platform: one('web', 'ios'), 'baseUrl?': str, allowedHosts: list(str), allowDestructive: bool, 'allowCleanup?': bool, 'phone?': bool, 'phones?': list(text),
@@ -111,29 +141,38 @@ const schemas = {
   workflows: obj({ workflows: list(workflow) }),
   // Short walks an agent uses to look around. The person never sees them.
   looks: obj({ workflows: list(workflow) }),
-  'review-draft': obj({ base: text, run: count, savedAt: text, state: obj({
+  'review-draft': obj({ run: count, savedAt: text, state: obj({
     decisions: map(decision), drafts: map(str), accurate: map(bool), comments: map(str),
-    edits: map(obj({ title: str, goal: str, steps: list(obj({ 'id?': str, label: str })) })),
-    added: list(obj({ id, title: text, 'goal?': str, steps: list(str) })),
+    edits: map(edit),
+    added: list(addition),
+    // Which problems to fix, which flow to use, and the workflows checked in this review.
+    'picks?': map(bool), 'ways?': map(one('accept', 'retry', 'keep_current')), 'ok?': map(bool), 'open?': map(bool), 'hashes?': map(text),
   }) }),
   approval: obj({
     status: one('approved', 'changes_requested'), hash: text, notes: str,
     decisions: map(decision), 'firstRound?': bool,
+    // Workflows the person has not checked yet, so nothing about them is approved.
+    'unchecked?': list(id),
   }),
+  // What the person sent from the board, in the order the agent takes it.
+  line: obj({ run: count, open: bool, 'finished?': bool, 'told?': bool, items: list(obj({ ...sent, 'before?': obj(sent) })),
+    // Everything fixed so far, over all rounds, for the report. A workflow that is sent again starts over in "items".
+    'repaired?': list(obj({ workflowId: id, stepId: id, problem: text })) }),
   assignments: obj({ 'target?': id, assignments: list(obj({ id, workflowId: id, lens: one('ux', 'happy', 'edge', 'accessibility', 'device', 'recheck', 'verify'), 'issueId?': id })) }),
-  findings: obj({
-    id, assignmentId: id, kind: one('bug', 'ux'), 'device?': one('Phone', 'Desktop', 'Both'), title: text, severity, steps: list(str), expected: text, actual: text,
-    evidence: list(str), foundBy: text, 'issueId?': id, 'reproduction?': obj({ by: text, reproduced: bool, notes: str }),
-  }),
+  findings: finding,
+  // Findings of an earlier round of testing. Each stays here until the check that found it is done again.
+  pending: finding,
   results: obj({ assignmentId: id, by: text, outcome: one('passed', 'issues', 'blocked'), notes: str, 'checks?': list(obj({ text, passed: bool, evidence: str })) }),
   baseline: obj({ workflows: list(workflow) }),
   // Exists only while "uxmate finish" is saving a run, so one that was interrupted can be completed.
   finishing: obj({ run: count, untested: num, partial: bool }),
   memory: obj({
     run: count,
-    verdicts: map(obj({ title: text, verdict: one('right', 'bad_ux', 'not_real'), 'accurate?': bool, comment: str, 'proposal?': one('accept', 'retry', 'keep_current'), testCurrent: bool, hash: text, run: count })),
+    // Workflows whose steps a person called accurate, each with a hash of those steps.
+    'accurate?': map(text),
+    verdicts: map(verdict),
     issues: list(obj({ id, kind: one('bug', 'ux'), 'device?': one('Phone', 'Desktop', 'Both'), title: text, workflowId: id, severity, steps: list(str), expected: text, actual: text, 'findingId?': id, status: one('open', 'fixed', 'ignored'), 'reason?': str, firstRun: count, lastRun: count })),
-    improvements: list(obj({ workflowId: id, title: text, comment: str, rationale: text, checks: list(text), hash: text, acceptedRun: count, status: one('accepted', 'built', 'partly_built', 'not_built', 'regressed') })),
+    improvements: list(improvement),
   }),
 };
 
@@ -200,6 +239,8 @@ export function listState(dir, folder) {
   if (!existsSync(path)) return [];
   return readdirSync(path).filter(f => f.endsWith('.json')).sort().map(f => readState(dir, `${folder}/${f.slice(0, -5)}`));
 }
+/** Findings of an earlier round that no test has settled yet. One that was recorded again counts as new. */
+export const listPending = dir => listState(dir, 'pending').filter(f => !hasState(dir, `findings/${f.id}`));
 
 export function initProject(dir, settings = {}) {
   const defaults = { platform: 'web', allowedHosts: [], allowDestructive: false, maxPages: 100, maxPerRoute: 3, maxWorkflows: 20 };
@@ -218,10 +259,12 @@ export function initProject(dir, settings = {}) {
   return { gitignore: false };
 }
 
-// Captured by a walk, so not part of what a person approved.
-const CAPTURED = new Set(['screenshot', 'url', 'ms', 'fields', 'required', 'box', 'missed', 'captureOmitted', 'phone', 'otherPhones', 'phoneBox', 'checked']);
+// Captured by a walk, or found in the code later, so not part of what a person approved.
+const CAPTURED = new Set(['screenshot', 'url', 'ms', 'fields', 'required', 'box', 'missed', 'captureOmitted', 'phone', 'otherPhones', 'phoneBox', 'checked', 'code']);
 // A step's own "url" is where the walk ended up. In these, it is an address the person approved.
 const APPROVED_URL = new Set(['action', 'expect', 'phoneFirst', 'cleanup']);
 const canonical = (v, within) => Array.isArray(v) ? v.map(x => canonical(x, within))
   : isObj(v) ? Object.fromEntries(Object.keys(v).filter(k => !CAPTURED.has(k) || (k === 'url' && APPROVED_URL.has(within))).sort().map(k => [k, canonical(v[k], k)])) : v;
+/** Only what the steps are, so new friction or a new proposal does not undo a person's word that they are accurate. */
+export const stepsHash = ({ title, goal, steps }) => workflowHash([{ title, goal, steps: steps.map(s => ({ ...s, friction: undefined })) }]);
 export const workflowHash = workflows => createHash('sha256').update(JSON.stringify(canonical(workflows))).digest('hex');

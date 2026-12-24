@@ -44,18 +44,15 @@ jobs:
           echo "full=$full" >> "$GITHUB_OUTPUT"
           [ "$full" = true ] && echo "Running every test." || echo "Only Markdown or docs changed, so running the quick tests."
 
-  linux:
-    name: Tests (ubuntu-latest, Node 22) # the oldest version UXMate supports
+  # Does the work for "Tests (ubuntu-latest, Node 22)" below. It has no always(), so a new push can cancel it.
+  linux-part:
+    name: Linux part
     needs: scope
-    if: always() # a skipped required check counts as passed, so this always runs and fails on its own
     runs-on: ubuntu-latest
     timeout-minutes: 20
     env:
       FULL: ${{ needs.scope.outputs.full == 'true' }}
     steps:
-      - name: Stop if choosing the tests failed
-        if: needs.scope.result != 'success'
-        run: exit 1
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -86,6 +83,18 @@ jobs:
         run: npx playwright install --with-deps chromium
       - if: env.FULL == 'true'
         run: npm test
+
+  # Always runs, because GitHub counts a skipped job as a pass.
+  linux:
+    name: Tests (ubuntu-latest, Node 22) # the oldest version UXMate supports
+    needs: linux-part
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - run: '[ "$RESULT" = success ]'
+        env:
+          RESULT: ${{ needs.linux-part.result }}
 
   # macOS runners are slow, so three of them share the tests.
   mac-part:

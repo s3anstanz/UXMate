@@ -14,7 +14,7 @@ const board = {
     const code = module.split(/(\/\* @include \S+ \*\/)/).map(part => {
       const name = part.match(/^\/\* @include (\S+) \*\/$/)?.[1];
       // The server adds a few helpers that it shares with the board. Declared here so the board's uses are checked.
-      const body = name === 'shared' ? 'const editSteps = () => {}, fixRequest = () => {}, isTested = () => {}, isVerified = () => {}, isSettled = () => {};'
+      const body = name === 'shared' ? 'const editSteps = () => {}, fixRequest = () => {}, foundStep = () => {}, isVerified = () => {}, isTested = () => {}, isSettled = () => {}, isAbout = () => {}, standing = () => {};'
         : name ? readFileSync(join(dirname(file), name), 'utf8') : part;
       body.split('\n').forEach((_, i) => from.push(name && name !== 'shared' ? [name, i + 1] : null));
       from.pop(); // the last line of each part continues on the next part's first line

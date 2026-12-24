@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { launchBrowser } from '../skills/uxmate/scripts/lib/drivers/web.mjs';
 import { assign, handoff } from '../skills/uxmate/scripts/lib/assign.mjs';
-import { submit } from '../skills/uxmate/scripts/lib/review.mjs';
+import { approveFirstRound, submit } from '../skills/uxmate/scripts/lib/review.mjs';
 import { finish } from '../skills/uxmate/scripts/lib/finish.mjs';
 import { report } from '../skills/uxmate/scripts/lib/report.mjs';
 import { readState, writeState } from '../skills/uxmate/scripts/lib/state.mjs';
@@ -346,9 +346,18 @@ test('the report always opens on the whole workflow board, with findings beside 
     return img.naturalWidth;
   });
   assert.equal(size, 1);
-  await board.getByRole('button', { name: 'Finish review' }).click();
-  assert.match(await board.locator('dialog').innerText(), /Copy for chat/);
-  assert.doesNotMatch(await board.locator('dialog').innerText(), /Send feedback|Finalize|Approve and run/);
+  // This copy cannot send anything, so it ends on a button that copies.
+  await board.getByRole('button', { name: 'Start with Flow a' }).click();
+  await board.getByRole('button', { name: 'Not quite' }).click();
+  await board.getByRole('button', { name: /The steps are wrong/ }).click();
+  await board.getByLabel('What the user wants').fill('Buy a plan');
+  await board.getByRole('button', { name: 'Done' }).click();
+  await board.getByRole('button', { name: 'Yes, next' }).click();
+  await p.evaluate(() => { document.querySelector('#board').contentWindow.navigator.clipboard.writeText = async text => { window.copied = text; }; });
+  await board.getByRole('button', { name: 'Copy for your agent' }).click();
+  await p.waitForFunction(() => window.copied);
+  assert.match(await p.evaluate(() => window.copied), /What the user wants — Buy a plan/);
+  assert.equal(await board.getByRole('button', { name: /^Send/ }).count(), 0);
   await p.click('[data-view=results]');
   assert.match(await p.innerText('main'), /Nothing has been tested yet/);
 
@@ -358,10 +367,46 @@ test('the report always opens on the whole workflow board, with findings beside 
   const later = await open(t, done, 'runs/1/report.html', 'light', null);
   await later.frameLocator('#board').locator('html[data-ready]').waitFor();
   assert.equal(await later.locator('main').isVisible(), false);
+  // Its review is over, so nothing asks to finish one. The board itself stays, and so does the way to copy it.
+  const old = later.frameLocator('#board');
+  for (const at of ['home', 'workflow', 'list']) {
+    if (at === 'workflow') await old.locator('#labels .place').getByText('Flow a').click();
+    if (at === 'list') await old.locator('body').press('l');
+    for (const name of [/^Yes/, /^Fix it/, 'Add a workflow', 'See what you are sending']) assert.equal(await old.getByRole('button', { name }).count(), 0, `${name}, ${at}`);
+    if (at !== 'list') await old.getByRole('button', { name: 'Copy review' }).waitFor();
+    if (at !== 'list') for (const key of ['a', 'Enter']) { await old.locator('body').press(key); assert.equal(await old.locator('dialog[open]').count(), 0, key); }
+  }
+  await later.keyboard.press('Escape');
   await later.click('[data-view=results]');
   assert.match(await later.innerText('#detail'), /Notes revert/);
   await later.click('[data-view=workflows]');
   assert.equal(await later.locator('#board').isVisible(), true);
+});
+
+test('a copy of the board can hand back a review that leaves every workflow out', async (t) => {
+  const dir = projectWith([flow('a')]);
+  report(dir);
+  const p = await open(t, dir, undefined, 'light', null), board = p.frameLocator('#board');
+  await board.getByRole('button', { name: 'Start with Flow a' }).click();
+  await board.getByRole('button', { name: 'Not quite' }).click();
+  await board.getByRole('button', { name: /People don’t do this/ }).click();
+  await board.getByRole('button', { name: 'See what to copy' }).click();
+  await board.getByText('You left these workflows out').waitFor();
+  await p.evaluate(() => { document.querySelector('#board').contentWindow.navigator.clipboard.writeText = async text => { window.copied = text; }; });
+  await board.getByRole('button', { name: 'Copy for your agent' }).click();
+  await p.waitForFunction(() => /Left out \(not_real\)/.test(window.copied));
+  await board.getByRole('button', { name: 'All workflows' }).click();
+  await board.getByRole('heading', { name: '1 workflow ready to copy' }).waitFor();
+  assert.equal(await board.getByRole('button', { name: 'Finish the review' }).count(), 0);
+});
+
+test('a first round that nobody reviewed still asks for a review', async (t) => {
+  const dir = projectWith([flow('a')]);
+  approveFirstRound(dir);
+  assign(dir);
+  report(dir);
+  const p = await open(t, dir, undefined, 'light', null);
+  await p.frameLocator('#board').getByRole('button', { name: 'Start with Flow a' }).waitFor();
 });
 
 test('evidence opens large, and a phone picture shows in a phone of the right shape', async (t) => {
@@ -420,9 +465,11 @@ test('a finding shows its phone picture on every phone the walk recorded, and so
   await p.click('[data-view=workflows]');
   const board = p.frameLocator('#board');
   await board.locator('html[data-ready]').waitFor();
-  await board.getByRole('button', { name: /^Phone/ }).click();
-  await board.locator('select.model').waitFor(); // the menu appears once the phone pictures have loaded
-  assert.deepEqual((await board.locator('select.model option').allTextContents()).map((n) => n.replace(/ [·⚠].*/, '')), names);
+  await board.getByRole('button', { name: 'Phone', exact: true }).click();
+  const phones = board.getByRole('group', { name: 'Phone size' }).getByRole('button');
+  assert.deepEqual(await phones.evaluateAll((all) => all.map((b) => b.querySelector('span').firstChild.data)), names);
+  await phones.last().click();
+  await board.getByRole('button', { name: 'Phone, iPhone SE' }).waitFor();
 });
 
 test('an iPhone audit names the simulator it used, and its requests say how to test a new build', async (t) => {
@@ -443,4 +490,20 @@ test('an iPhone audit names the simulator it used, and its requests say how to t
   }
   finish(dir);
   assert.match(handoff(dir, 'issue-1'), /Rebuild the simulator app.*uxmate walk a --approve-actions/);
+});
+
+test('a fix request carries where the code is, a verification request does not, and long lines wrap', async (t) => {
+  const dir = fixture(), long = `const total = ${'deal.value + '.repeat(20)}0;`, id = 'lost';
+  writeFileSync(join(dir, 'deals.js'), `${long}\n`);
+  writeState(dir, `findings/${id}`, { ...readState(dir, `findings/${id}`), code: { file: 'deals.js', snippet: long, why: 'It adds text', sure: true } });
+  report(dir);
+  const p = await open(t, dir), detail = p.locator('#detail'), title = readState(dir, `findings/${id}`).title;
+  await p.locator('#list').getByText(title).first().click();
+  await detail.getByText('Show code').click();
+  assert.ok(await detail.locator('.code pre').evaluate((el) => el.scrollWidth <= el.clientWidth + 1), 'nothing is cut off');
+  await detail.getByText('Copy fix request').click();
+  assert.match(await p.locator('dialog textarea').inputValue(), /"code": \{\s+"file": "deals\.js",\s+"line": 1,/);
+  await p.keyboard.press('Escape');
+  await detail.getByText('Prepare verification').click();
+  assert.doesNotMatch(await p.locator('dialog textarea').inputValue(), /deals\.js/);
 });

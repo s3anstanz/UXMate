@@ -55,38 +55,57 @@ export function sessionApi(request, id) {
   };
 }
 
-let stopping = false;
+let stopping = false, halt;
+const halted = new Promise((_, fail) => { halt = fail; });
+halted.catch(() => {});
+
+/** simctl for a run that can be canceled. A command that makes or removes a simulator always ends, so none is lost track of. */
+const cancelable = (...args) => {
+  const removing = ['shutdown', 'delete'].includes(args[0]);
+  if (stopping && !removing) return halted;
+  const running = simctl(...args);
+  return removing || ['create', 'clone'].includes(args[0]) ? running : Promise.race([running, halted]);
+};
+/** Once a run is canceled, whatever it was waiting for never comes back, so it cannot report a failure that only the cancel caused. */
+async function unlessStopped(work) {
+  try { return await work; } finally { if (stopping) await new Promise(() => {}); }
+}
 
 // Each path owns a simulator: a new one, or a copy of the one the person signed in on.
 export async function startSession(build, ios, recheck, signedIn) {
   const tools = toolsFolder(), executable = appium();
-  if (stopping) throw Error('The run was stopped');
+  await unlessStopped();
   if (!hasTools()) throw Error('Appium is not installed. Run "uxmate setup-ios" to see how to add it');
   const address = 'http://127.0.0.1:' + (await port());
   const request = transport(address);
-  let server, id, udid, preparing;
+  const ask = (...args) => unlessStopped(request(...args));
+  let server, id, udid, preparing, closing;
   // Someone who cancels a run must not be left with a simulator and Appium that nothing uses any more.
   const stop = async (signal) => {
-    stopping = true; // so the run does not go on with a new simulator meanwhile
+    if (stopping) return console.error('Still removing the temporary simulator. This ends by itself.');
+    stopping = true;
+    console.error('Stopping. The temporary simulator is removed first, which can take a moment.');
+    halt(Error('The run was stopped'));
     udid ??= await preparing?.catch(() => undefined);
-    await close().catch(() => {});
+    await close().catch(() => console.error(`The temporary simulator could not be removed. Run "xcrun simctl delete ${udid}".`));
     process.exit(signal === 'SIGINT' ? 130 : 143);
   };
   const signals = ['SIGINT', 'SIGTERM'];
-  async function close() {
+  const close = () => (closing ??= shutDown());
+  async function shutDown() {
     if (id) await request('/session/' + id, undefined, 'DELETE', 30000).catch(() => {});
     server?.kill();
     try {
       if (udid) await removePhone(udid);
-      udid = undefined;
     } finally {
-      for (const signal of signals) process.off(signal, stop);
+      // While a canceled run ends, another Ctrl+C must not end it sooner.
+      if (!stopping) for (const signal of signals) process.off(signal, stop);
     }
   }
   try {
-    for (const signal of signals) process.once(signal, stop);
-    preparing = preparePhone(build, ios, signedIn);
-    udid = await preparing;
+    for (const signal of signals) process.on(signal, stop);
+    preparing = preparePhone(build, ios, signedIn, cancelable);
+    udid = await unlessStopped(preparing);
     server = spawn(
       executable,
       ['--address', '127.0.0.1', '--port', new URL(address).port, '--log-level', 'error'],
@@ -99,7 +118,7 @@ export async function startSession(build, ios, recheck, signedIn) {
     for (let n = 0; ; n++) {
       if (failed || server.exitCode !== null || n >= 60)
         throw Error('Local Appium server failed to start');
-      if ((await request('/status', undefined, 'GET', 1500).catch(() => null))?.ready) break;
+      if ((await ask('/status', undefined, 'GET', 1500).catch(() => null))?.ready) break;
       await sleep(400);
     }
     recheck();
@@ -119,17 +138,18 @@ export async function startSession(build, ios, recheck, signedIn) {
       'appium:forceSimulatorSoftwareKeyboardPresence': true,
       'appium:wdaLaunchTimeout': 180000,
     };
-    id = (await request('/session', { capabilities: { alwaysMatch: caps } }, 'POST', 420000)).sessionId;
+    id = (await ask('/session', { capabilities: { alwaysMatch: caps } }, 'POST', 420000)).sessionId;
     return {
-      ...sessionApi(request, id),
+      ...sessionApi(ask, id),
       close,
       async reinstall() {
         recheck();
-        await simctl('uninstall', udid, build.bundleId);
-        await simctl('install', udid, build.app);
+        await unlessStopped(cancelable('uninstall', udid, build.bundleId));
+        await unlessStopped(cancelable('install', udid, build.app));
       },
     };
   } catch (error) {
+    await unlessStopped();
     await close();
     throw error;
   }

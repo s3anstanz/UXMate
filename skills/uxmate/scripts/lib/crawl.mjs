@@ -1,7 +1,8 @@
 import { mkdirSync, readdirSync, rmSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import { openWeb, phonesFor } from './drivers/web.mjs';
-import { hasState, readState, stateDir, writeState } from './state.mjs';
+import { currentMarks } from './audit.mjs';
+import { stateDir, writeState } from './state.mjs';
 import { isAllowed, isOffLimits, isRiskyLink } from './safety.mjs';
 import { reporter } from './underway.mjs';
 
@@ -130,7 +131,7 @@ async function exploreWeb(dir, config, { seeds = [] }, report) {
 
   if (pages.length) for (const [i, device] of phonesFor(config).entries()) await photographOnPhone(dir, config, pages, device, !i, shots, n => report.save({ pages: brief(pages), on: device.name, done: n }));
 
-  const marks = hasState(dir, 'exploration') ? readState(dir, 'exploration').marks : [];
+  const marks = currentMarks(dir);
   const result = { pages, skipped, limitHit, marks };
   writeState(dir, 'exploration', result);
   const all = join(stateDir(dir), 'shots', 'pages');

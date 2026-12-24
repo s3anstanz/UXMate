@@ -2,13 +2,17 @@ import { spawn } from 'node:child_process';
 import { chmodSync, existsSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { auditStart } from './audit.mjs';
 import { SIGN_IN_PHONE } from './drivers/simulator.mjs';
 import { openWeb } from './drivers/web.mjs';
 import { keepUnfinished } from './finish.mjs';
 import { loadMemory } from './memory.mjs';
 import { hasLoginSteps } from './safety.mjs';
 import { confirmSignIn, forgetSession, setSignInUrl, signInStatus, startSignIn } from './session.mjs';
+import { clearOldRecordings } from './recordings.mjs';
 import { boardData, serveBoard } from './review.mjs';
+import { loadLine } from './line.mjs';
+import { reviewData, reviewRoutes, roundOf, TAB } from './reviewing.mjs';
 import { hasState, readState, stateDir, workflowHash, writeState } from './state.mjs';
 import { foundSoFar, testing } from './testing.mjs';
 import { underway } from './underway.mjs';
@@ -35,20 +39,16 @@ export async function beginAudit(dir) {
   if (live.run === run && await serving(dir)) return 0;
   // What an earlier audit left may be damaged. That never stops a new one.
   let kept = 0; try { kept = keepUnfinished(dir); } catch {}
+  try { clearOldRecordings(dir); } catch {}
   rmSync(firstShot(dir), { force: true });
+  rmSync(join(stateDir(dir), 'line.json'), { force: true }); // nobody is working on what was sent then
   rmSync(join(stateDir(dir), 'looks.json'), { force: true }); // what an earlier audit looked at proves nothing about this one
   await forgetSession(dir); // a sign-in lasts for one audit
   saveLive(dir, { ...live, since: Date.now(), run: loadMemory(dir).run, skipSignIn: false });
   return kept;
 }
 
-/** When this audit began: at the last "uxmate init", or when the previous run was saved. */
-function auditStart(dir) {
-  const saved = join(stateDir(dir), 'runs', String(loadMemory(dir).run - 1));
-  return Math.max(hasState(dir, 'live') ? readState(dir, 'live').since : 0, changedAt(saved));
-}
-
-const DATA = ['inventory', 'exploration', 'looks', 'workflows', 'approval', 'assignments', 'memory', 'live'];
+const DATA = ['inventory', 'exploration', 'looks', 'workflows', 'approval', 'assignments', 'memory', 'live', 'line'];
 /** Changes whenever the board has something new to show. */
 const versionOf = (dir, stage, { crawl, walks }) => [stage, ...[crawl, ...walks].filter(Boolean).map(r => `${r.file}:${r.n}`), ...DATA.map(n => changedAt(join(stateDir(dir), `${n}.json`))),
   ...(stage === 5 ? ['results', 'findings'].flatMap(f => jsonIn(join(stateDir(dir), f)).map(n => `${n}:${changedAt(join(stateDir(dir), f, n))}`)) : [])].join();
@@ -90,6 +90,7 @@ export function progress(dir, startedRun = loadMemory(dir).run) {
   if (running.crawl && !running.crawl.stopped) return showing(1, exploring(running.crawl));
   if (fresh('workflows')) {
     const { workflows } = readState(dir, 'workflows'), approval = fresh('approval') ? readState(dir, 'approval') : null;
+    if (fresh('line') && loadLine(dir).finished && !walks.length) return showing(5, 'The review is finished', { over: true, note: 'Nothing was tested, so there is no report. Your agent tells you what changed.' });
     if (approval?.status === 'changes_requested') return showing(4, walks.length ? recording(walks) : 'Working on your feedback');
     if (approval?.hash === workflowHash(workflows)) return showing(5, 'Handing out the tests');
     const n = workflows.filter(w => w.steps.some(s => s.screenshot || s.missed) && !walks.some(r => r.workflow.id === w.id)).length;
@@ -224,13 +225,16 @@ export async function serveLive(dir, { idle = 30 * MINUTE, after = 10 * MINUTE }
     return { ...last, quiet: Math.max(0, Date.now() - last.changed), first: changedAt(firstShot(dir)), signIn };
   };
   let good = null;
+  /** Whether the person can answer now. Signing in comes first, because the agent cannot go on without it. */
+  const reviewing = () => { try { return loadLine(dir).open && !['needed', 'open'].includes(signIn?.state); } catch { return false; } };
   const server = await serveBoard(dir, {
     port: saved.port, token: saved.token,
-    data: () => { try { const live = now(); good = { ...boardData(dir, live, running), live, follow: true, testing: live.stage === 5 ? testing(dir) : null }; } catch (e) { if (!good) throw e; } return good; },
+    data: () => { try { if (reviewing()) return good = reviewData(dir); const live = now(); good = { ...boardData(dir, live, running), live, follow: true, testing: live.stage === 5 ? testing(dir) : null }; } catch (e) { if (!good) throw e; } return good; },
     routes: {
-      'GET /live': async () => { await lookAtSignIn(); const watching = Date.now() - asked < 5000; return { live: now(), watching }; },
-      'GET /pulse': async () => { asked = Date.now(); await lookAtSignIn(); return { live: now() }; },
-      'POST /handover': () => { handed = true; setImmediate(close); return { watching: Date.now() - asked < 90000 }; },
+      ...reviewRoutes(dir),
+      'GET /live': async () => { await lookAtSignIn(); const quiet = Date.now() - asked; return { live: now(), watching: quiet < 5000, open: quiet < TAB }; },
+      'GET /pulse': async () => { asked = Date.now(); await lookAtSignIn(); return reviewing() ? { live: null, round: roundOf(dir) } : { live: now() }; },
+      'POST /handover': () => { handed = true; setImmediate(close); return { watching: Date.now() - asked < TAB }; },
       'POST /signin': async (req, send) => {
         let raw = '';
         for await (const chunk of req) { raw += chunk; if (raw.length > 5000) return send(413, 'Too much data'); }

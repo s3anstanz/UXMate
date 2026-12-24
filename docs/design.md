@@ -18,7 +18,7 @@ then run on the workflows the person has settled.
 - Split approved work across UX and QA agents and report only reproduced bugs.
 - Work in Claude Code, Cursor, Codex, and any harness that can read files and run a shell.
 
-**Non-goals:** changing the app's code (UXMate proposes; it does not implement), load or security testing, Android, physical iOS devices.
+**Non-goals:** changing code the person did not send (the CLI never edits the app; the agent fixes what was sent), load or security testing, Android, physical iOS devices.
 
 **Anti-goals:** claiming complete coverage without proof; presenting guessed
 workflows or simulated users as real user research; a wall of text where a
@@ -56,26 +56,30 @@ is known. `uxmate auto` does not ask: it uses safe defaults and lists them in th
    per step, so the maps show what really happens. Researchers mark friction on
    the step where it occurs: what is wrong, why it matters, and how severe it is.
 4. **React and improve** - `uxmate review` opens the workflow board (below). For each
-   workflow the person picks one:
-   - **Seems right** - settled, and ready for testing.
-   - **Bad UX** - they say what bothers them. The agent proposes an improved flow,
-     shown beside the current one with steps saved and trade-offs. They accept it,
-     ask for another, or keep the current flow.
-   - **Not a real workflow** - removed.
+   workflow the person answers one question, "Is this how people do it?":
+   - **Yes** - checked, and ready for testing. Every problem on it is fixed unless they
+     chose to skip it. If the agent suggested a better flow, they use it, keep today's,
+     or ask for another.
+   - **Not quite** - they correct the steps, ask for an easier way, or say people don't
+     do this, which leaves the workflow out.
 
-   They can also edit steps or add a missing workflow. This repeats until every
-   workflow is settled. Accepted improvements go to `ux-backlog.md`, written so a
-   coding agent or a person can build them.
-5. **Test** - `uxmate assign` splits settled workflows across two squads. The **UX
+   They can also add a missing workflow. Each workflow is sent on its own, or saved and sent
+   together with others. Sending is the go-ahead to change the code for the problems and the
+   better way chosen on it, and nothing else. The rest stay untouched. Accepted improvements
+   go to `ux-backlog.md`, written so a coding agent or a person can build them.
+5. **Fix and test** - sent workflows wait in line (`line.json`). `uxmate review` hands the agent
+   the first one. It fixes, walks the workflow again, tests it, and gives it back with
+   `uxmate done`, while the person carries on with the others on the same page.
+   `uxmate assign <id>` splits the testing across two squads. The **UX
    squad** attempts each goal as a persona without seeing the expected steps, and
    records hesitation, wrong turns, and dead ends. The **QA squad** covers happy
    path, edge cases, accessibility, and device differences (screen sizes, and on iOS
    large text, dark mode, and rotation). A different agent reproduces each
-   QA bug. `uxmate report` ranks bugs and UX findings separately, and the agent saves
+   QA bug. `uxmate report` ranks bugs and ideas separately, and the agent saves
    reusable tests: Playwright for web, replayable `uxmate walk` steps for iOS.
 
-   A workflow with an accepted improvement is held from testing until the
-   improvement is built, unless the person ticks "test the current version anyway."
+   When a review comes back in chat instead, a workflow with an accepted improvement is held
+   from testing until the improvement is built.
 
 ## Web and iOS
 
@@ -107,20 +111,30 @@ and Apple's license are always left to the person, with the exact step to take.
 
 ## The workflow board
 
-- **All workflows** - the home view. Each workflow is a panel of small screens with its
-  rough spots marked.
+- **All workflows** - the home view. Each workflow is one picture, its name and one
+  line that says where it stands. Workflows to check come first and are large. Those that are
+  ready to send, with the agent or finished are small rows under them.
 - **One workflow** - real screenshots in order, each with its step and what is wrong.
   Side paths sit in their own panel, numbered 1a, 1b.
-- **Markers** - a button on the exact control or text concerned. It opens its comment
-  beside the screen, or under it in a narrow window. Color shows severity.
-- **Now and proposed** - after "Bad UX", the proposed flow appears and the two can be
-  played side by side. Proposed screens are labeled sketches, never disguised as real
-  screenshots.
+- **What to decide** - a list beside the screens, or under them in a narrow window. It holds
+  every problem, the better way if there is one, and a place for notes. Nothing to decide is
+  anywhere else.
+- **Results on the workflow** - when the agent hands a workflow back, its list says what was fixed and what was
+  not. Bugs a second tester repeated join its problems and start as Fix it. What could be better without being broken is an idea.
+  Ideas start as Skip and have a list of their own. **See the ideas** shows those of every workflow on one page. A problem the agent
+  could not fix starts as Skip, so nobody sends the same request again by accident.
+- **One question at a time** - the bar at the bottom asks it and has one main button. It also
+  says whose turn it is, so nobody waits for something that is waiting for them.
+- **Send one, or save and send all** - a sent workflow says what the agent is doing with it, and
+  comes back to the same place with what was fixed and what was not.
+- **Markers** - a dot on the exact control or text concerned. It opens that problem in the
+  list. Color shows severity.
+- **Today and a better way** - a proposed flow sits under today's. Its screens are labeled
+  sketches, never disguised as real screenshots.
 - **Desktop and Phone** - a switch for the whole board. The same workflows, recorded again in a
-  phone-size window. Problems that only one size has appear only there, and the switch says how
-  many are on the phone. Native iOS apps get workflows of their own, not this switch.
+  phone-size window. Problems that only one size has appear only there, and opening one switches the size. Native iOS apps get workflows of their own, not this switch.
 - **In the report** - `report.html` always opens on a copy of the board that needs no server, so a person who
-  was not there for the run still sees every journey. Findings are a second view beside it. Answers leave it by "Copy for chat".
+  was not there for the run still sees every workflow. Findings are a second view beside it. Answers leave it by "Copy for your agent".
 - **Why** - who it is for, the evidence, and where the researchers disagreed.
 - **All screens** - a map of every screen, left to right. Each column is one more link away from the
   first screen, and an arrow shows the first link that led to a screen, so shared menus do not fill
@@ -131,7 +145,7 @@ Nothing may cover, cross, or cut off anything else at any window size. A test en
 How it does that:
 - `layout.js` measures the real text, then picks the biggest screens that fit with it. If they
   would be too small, the view scrolls. Text and screens shrink together when zooming out.
-- Comments have space kept for them beside the screen, or under it. They never sit on a screen.
+- The list has space kept for it beside the screens, or under them. It never sits on a screen.
 - A gesture always ends on a tidy view: all workflows, one workflow, or one screen.
 - `test/collisions.mjs` finds overlaps and cut-off text. `test/board-layout.test.mjs` runs it.
 
@@ -147,6 +161,10 @@ How it does that:
   Screens that were already there keep their place, and an arrow draws itself to each new one.
 - The view follows the newest screen, then the workflow being recorded. It stops when the person scrolls away
   or opens something, and **Follow** starts it again.
+- The bar at the bottom is the same one as in the review. It says what the agent is doing, or that it is the
+  person's turn, such as when the app needs a sign-in.
+- Code stays out of sight until someone selects **Show code**. The agent quotes the lines, and the CLI looks them up in the
+  file, so a line number is never made up and code that has been fixed disappears. It says "Confirmed" or "Likely".
 - It never looks blank or falsely busy. The app's first screen shows while the code is read, light passes over
   the screens during stages with no pictures of their own, and after ten quiet minutes the motion
   stops and the page says the agent may have stopped.
@@ -155,8 +173,8 @@ How it does that:
   repeats it.
 - When the audit ends, the tab becomes the report, opened on the findings. Someone who is looking at something
   else gets a button instead.
-- `uxmate review` takes over the same address, so the open tab becomes the review. Nothing can be judged
-  before that.
+- `uxmate review` turns the open tab into the review. The same server serves it, so it stays open while
+  the agent works on what was sent, until the person finishes. Nothing can be judged before that.
 - It listens on this computer only and needs the token in its link, like the review. `live.json` holds that
   token, so only the current user can read it.
 - It does not open on a build server, in a remote session, or where there is no display. `uxmate auto` never
@@ -188,7 +206,8 @@ How it does that:
   `crawl` and `walk` on this computer, and ends with the audit. It is never written to a file, and cookies for sites the app does not
   contact are dropped. Unattended runs use a test account from environment variables.
 - The approval gate is enforced in code: `uxmate assign` refuses to run unless the
-  current `workflows.json` matches what was approved. Later edits void approval.
+  current `workflows.json` matches what was approved. Later edits void approval. For a workflow sent from
+  the board, `uxmate assign <id>` refuses when its steps are not the ones the person said yes to.
 - `uxmate auto` is the exception, for unattended runs. Each call says what the agent must do next, until the
   report is ready. It allows two checks on each of the top five workflows and records no verdicts.
 - The number of agents is shown before approval.

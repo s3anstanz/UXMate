@@ -1,6 +1,8 @@
+import { loadLine, markAssigned, sameSteps, setAside } from './line.mjs';
 import { hasState, listState, readState, workflowHash, writeState } from './state.mjs';
 import { loadMemory } from './memory.mjs';
-import { isTested, LENSES } from './review.mjs';
+import { LENSES } from './review.mjs';
+import { isTested } from './standing.mjs';
 
 const FIRST_ROUND = { workflows: 5, lenses: ['happy', 'edge'] };
 
@@ -21,8 +23,8 @@ export function assign(dir, target) {
     ...tested.flatMap(w => lenses.map(lens => ({ id: `${w.id}--${lens}`, workflowId: w.id, lens }))),
     ...memory.issues.filter(i => i.kind === 'bug' && i.status === 'open' && tested.some(w => w.id === i.workflowId))
       .map(i => ({ id: `${i.id}--recheck`, workflowId: i.workflowId, lens: 'recheck', issueId: i.id })),
-    // Nobody can have built an improvement in the run that accepted it.
-    ...memory.improvements.filter(i => i.acceptedRun < memory.run && workflows.some(w => w.id === i.workflowId && approval.decisions[w.id]?.verdict !== 'not_real')).map(i => ({ id: `${i.workflowId}--verify`, workflowId: i.workflowId, lens: 'verify' })),
+    // Nobody can have built an improvement in the run that accepted it. One on a workflow the person has not checked waits.
+    ...memory.improvements.filter(i => i.acceptedRun < memory.run && !approval.unchecked?.includes(i.workflowId) && workflows.some(w => w.id === i.workflowId && approval.decisions[w.id]?.verdict !== 'not_real')).map(i => ({ id: `${i.workflowId}--verify`, workflowId: i.workflowId, lens: 'verify' })),
   ];
   if (hasState(dir, 'assignments') && (target || readState(dir, 'assignments').target)) {
     throw new Error('Finish the active run before changing its scope.');
@@ -38,6 +40,29 @@ export function assign(dir, target) {
   }
   writeState(dir, 'assignments', { assignments });
   return assignments;
+}
+
+/** Hands out the checks of one workflow the person sent. What an earlier round of it found stays open until its check is done again. */
+export function assignSent(dir, id) {
+  const item = loadLine(dir).items.find(i => i.id === id && i.state === 'working'), w = readState(dir, 'workflows').workflows.find(w => w.id === id);
+  if (!item || !w) throw new Error(`"${id}" is not the workflow being worked on. Run "uxmate review" to take the next one.`);
+  if (!item.test) throw new Error(`"${id}" is not to be tested yet. Run "uxmate done ${id}", so the person can look at it first.`);
+  if (!sameSteps(item, w)) throw new Error(`The steps of "${id}" are not the ones the person said yes to. Run "uxmate done ${id}", so they can look at it again.`);
+  const memory = loadMemory(dir), all = hasState(dir, 'assignments') ? readState(dir, 'assignments') : { assignments: [] };
+  if (all.target) throw new Error('Finish the active run before changing its scope.');
+  const jobs = [
+    ...LENSES.map(lens => ({ id: `${id}--${lens}`, workflowId: id, lens })),
+    ...memory.issues.filter(i => i.kind === 'bug' && i.status === 'open' && i.workflowId === id).map(i => ({ id: `${i.id}--recheck`, workflowId: id, lens: 'recheck', issueId: i.id })),
+    // A better way they accepted in an earlier run, or one that was built in this one.
+    ...memory.improvements.filter(i => i.workflowId === id && (i.acceptedRun < memory.run || !w.proposal)).map(() => ({ id: `${id}--verify`, workflowId: id, lens: 'verify' })),
+  ];
+  if (!item.assigned) setAside(dir, item);
+  // A finding whose own check is not handed out again waits for the simulated user instead.
+  const had = new Set(all.assignments.filter(a => a.workflowId === id).map(a => a.id));
+  for (const f of listState(dir, 'pending')) if (had.has(f.assignmentId) && !jobs.some(j => j.id === f.assignmentId)) writeState(dir, `pending/${f.id}`, { ...f, assignmentId: `${id}--ux` });
+  writeState(dir, 'assignments', { assignments: [...all.assignments.filter(a => a.workflowId !== id), ...jobs] });
+  markAssigned(dir, w);
+  return jobs;
 }
 
 /** What must happen before a fix in an iPhone app can be tested. A web app needs none of this. */

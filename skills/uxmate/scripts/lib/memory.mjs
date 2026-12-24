@@ -1,4 +1,4 @@
-import { hasState, readState, workflowHash, writeState } from './state.mjs';
+import { hasState, readState, stepsHash, workflowHash, writeState } from './state.mjs';
 
 /** What the tool remembers between runs: verdicts, known issues, and accepted improvements. */
 export const loadMemory = dir => hasState(dir, 'memory') ? readState(dir, 'memory') : { run: 1, verdicts: {}, issues: [], improvements: [] };
@@ -9,18 +9,30 @@ export function carriedDecisions(dir) {
   return Object.fromEntries(readState(dir, 'workflows').workflows
     .filter(w => verdicts[w.id]?.hash === workflowHash([w]))
     .map(w => {
-      const { verdict, comment, testCurrent, proposal, accurate, on } = verdicts[w.id];
-      return [w.id, { verdict, comment, testCurrent, ...(accurate !== undefined ? { accurate } : {}), ...(on ? { on } : {}), ...(proposal ? { proposal } : {}) }];
+      const { verdict, comment, testCurrent, proposal, accurate, on, skipped } = verdicts[w.id];
+      return [w.id, { verdict, comment, testCurrent, ...(accurate !== undefined ? { accurate } : {}), ...(on ? { on } : {}), ...(proposal ? { proposal } : {}), ...(skipped ? { skipped } : {}) }];
     }));
 }
 
-export function remember(dir, workflows, decisions) {
+/** Workflows whose steps a person called accurate and that still have those steps. */
+export function markedAccurate(dir, workflows) {
+  const { accurate = {} } = loadMemory(dir);
+  return workflows.filter(w => accurate[w.id] === stepsHash(w)).map(w => w.id);
+}
+
+/** `accurate` says which workflows have accurate steps, for ones with no verdict yet too. */
+export function remember(dir, workflows, decisions, accurate = {}) {
   const memory = loadMemory(dir);
+  for (const w of workflows) {
+    const d = decisions[w.id], marked = accurate[w.id] ?? (d && d.accurate !== false && d.verdict !== 'not_real');
+    if (marked) memory.accurate = { ...memory.accurate, [w.id]: stepsHash(w) };
+    else if (marked === false && memory.accurate) delete memory.accurate[w.id];
+  }
   for (const w of workflows) {
     const d = decisions[w.id], hash = workflowHash([w]), past = memory.verdicts[w.id];
     if (!d) continue;
     const unchanged = past && past.hash === hash && past.verdict === d.verdict && past.proposal === d.proposal;
-    memory.verdicts[w.id] = { title: w.title, verdict: d.verdict, ...(d.accurate !== undefined ? { accurate: d.accurate } : {}), ...(d.on ? { on: d.on } : {}), comment: d.comment, testCurrent: d.testCurrent, ...(d.proposal ? { proposal: d.proposal } : {}), hash, run: unchanged ? past.run : memory.run };
+    memory.verdicts[w.id] = { title: w.title, verdict: d.verdict, ...(d.accurate !== undefined ? { accurate: d.accurate } : {}), ...(d.on ? { on: d.on } : {}), comment: d.comment, testCurrent: d.testCurrent, ...(d.proposal ? { proposal: d.proposal } : {}), ...(d.skipped ? { skipped: d.skipped } : {}), hash, run: unchanged ? past.run : memory.run };
     const at = memory.improvements.findIndex(i => i.workflowId === w.id);
     const same = at >= 0 && memory.improvements[at].hash === hash;
     if (d.proposal === 'accept') {

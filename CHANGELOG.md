@@ -4,6 +4,34 @@ What changed in each UXMate release. Install the latest release with `npx skills
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/). While UXMate is on 0.x, a change that breaks an existing setup or saved `.uxmate/` files raises the minor number.
 
+## 0.3.0 (2026-12-23)
+
+A simpler review: answer one question at a time, send work to your agent whenever you are ready, and see what testing found right where it belongs.
+
+### Added
+
+- Send a workflow to your agent as soon as you have checked it, or save several and send them together. The board stays open while the agent works.
+- What testing found comes back to its workflow, where you can choose what to fix. It stays open until a test shows it is gone. Ideas have a list and a page of their own.
+- Open **Show code** on a problem to see the file, the lines and why they cause it.
+
+### Changed
+
+- The review board asks one question at a time, lists every problem beside the screens, and can be sent after checking only some workflows.
+- The first page shows each workflow as one picture, its name and one line, with the ones that need you first.
+- The report lists what was fixed during the review and what is still open. The board, the report and the guide use the same words for problems and ideas.
+- A web audit at phone size shows every screen inside a real phone. Two pictures switch between desktop and phone, and the phone opens a menu of sizes.
+- The board describes what each step checked in plain words, without names from the code.
+- The README walks through a web and an iPhone audit, and explains how to authorize fixes.
+
+### Fixed
+
+- A workflow you checked stays checked after you send feedback, until its steps change.
+- A finished report no longer offers "Finish review" or "Add a workflow".
+- A new audit no longer counts screens that only an earlier audit marked or reached.
+- Canceling an iPhone run always removes its temporary simulator, even when Ctrl+C is pressed twice, and no longer ends with a misleading Appium error.
+- UXMate can replace the text of an iPhone field that holds only spaces, and says what a field holds when it does not take new text.
+- UXMate clears out old iPhone recordings, and keeps any that a finding or a saved run points to.
+
 ## 0.2.0 (2026-12-22)
 
 Audit native iPhone apps from start to finish, and update UXMate from inside your assistant.

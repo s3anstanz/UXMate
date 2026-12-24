@@ -4,7 +4,7 @@
 const SETTLE = 1200;
 const QUIET = 2 * 60000, STUCK = 10 * 60000;
 let following = true, fresh = null, lost = 0, taking = false, liveSig = '', lastInput = -1e9;
-const stuck = () => !!B.live && !B.live.report && (lost > 15 || B.live.quiet > STUCK);
+const stuck = () => !!B.live && !B.live.report && !B.live.over && (lost > 15 || B.live.quiet > STUCK);
 /** Whether light passes over the screens: only while the agent is busy with something this page cannot see. */
 const sweeping = () => !!B.live && !still.matches && !stuck() && (B.live.stage === 2 || B.live.stage === 3);
 const minutes = ms => plural(Math.floor(ms / 60000), 'minute');
@@ -38,14 +38,15 @@ async function turnToReport() {
 }
 
 // --- testing: what each workflow's checks have shown so far --------------------------
-const testsOn = id => B.live?.stage === 5 ? B.testing?.[id] : null;
+const testsOn = id => !B.live || B.live.stage === 5 ? B.testing?.[id] : null;
 const OUTCOME = { passed: 'Passed', issues: 'Found problems', blocked: 'Could not finish' };
-const PROOF = { confirmed: 'Confirmed bug', checking: 'Possible bug, waiting for a second tester', unconfirmed: 'Not confirmed', ux: 'UX finding' };
-const checksLine = ({ checks }) => h('span', { class: 'meta checks' }, h('span', { class: 'dots', 'aria-hidden': 'true' }, checks.map(c => h('i', { class: c.outcome }))), `${checks.filter(c => c.outcome).length} of ${plural(checks.length, 'check')} done`);
-function foundLine({ found }) {
+const PROOF = { confirmed: 'Confirmed bug', checking: 'Possible bug, waiting for a second tester', unconfirmed: 'Not confirmed', ux: 'Idea' };
+/** How far testing is on one workflow, and what it found. */
+function testLine({ checks, found }) {
   const n = state => found.filter(f => f.state === state).length, bugs = n('confirmed'), maybe = n('checking'), ux = n('ux');
-  const words = [bugs && plural(bugs, 'bug'), maybe && plural(maybe, 'possible bug'), ux && plural(ux, 'UX finding')].filter(Boolean).join(', ');
-  return words ? h('span', { class: `found${bugs ? ' sure' : ''}` }, words) : null;
+  const words = [bugs && plural(bugs, 'bug'), maybe && plural(maybe, 'possible bug'), ux && plural(ux, 'idea')].filter(Boolean).join(', ');
+  const over = checks.filter(c => c.outcome), stopped = over.filter(c => c.outcome === 'blocked').length;
+  return [over.length < checks.length && `${over.length} of ${plural(checks.length, 'check')} done`, words, stopped && `${stopped} could not finish`].filter(Boolean).join(', ') || (over.every(c => c.outcome === 'passed') ? 'All checks passed' : 'Nothing confirmed');
 }
 /** Everything testing has shown so far, for one workflow or for all of them. */
 function openFound(only) {
@@ -58,22 +59,25 @@ function openFound(only) {
 const canFollow = () => !B.live.report && !stuck() && !wantsSignIn() && !tracking();
 function followAgain() { following = true; WF.length ? goHome() : goMap(); }
 
-/** Puts new data on the board. Screens that were there keep their place and move from it. */
-async function take(data) {
+/** Puts new data on the board, if it is still the newest once its pictures are here. Screens that were there keep their place and move from it. */
+async function take(data, isCurrent) {
+  const open = byId.get(at.wf), stage = open && !B.live ? stageOf(open) : '';
   const before = B.testing, old = B.shots ?? {}, had = { flows: WF.length, live: !!B.live, pages: pages.length, mode: at.mode }, next = data.shots ?? {};
   // A new picture under an old name replaces it only once it has loaded.
   await Promise.all(Object.keys(next).filter(src => pics.has(src) && old[src] !== next[src]).map(async src => {
     const was = pics.get(src); pics.delete(src); const ready = loadPic(src), now = pics.get(src); pics.set(src, was); await ready; pics.set(src, now);
   }));
+  if (!isCurrent()) return;
   for (const k of Object.keys(B)) delete B[k];
   Object.assign(B, data);
-  past.length = 0; // answers already sent cannot be undone
   readSizes(); readMap(); recall(); refresh();
+  // An answer from another review, or on a version that is gone or was sent, cannot be undone here.
+  past = had.live || B.live ? [] : past.filter(p => byId.has(p.id) && !shut(byId.get(p.id)) && p.hash === versionOf(p.id));
   if (!hasPhone) device = 'desktop'; else if (phoneOnly()) device = 'phone'; if (!PHONES.some(p => p.id === model)) model = PHONES[0]?.id; root.dataset.device = device;
   await Promise.all(sources().map(loadPic)); findUsual(); findChanges();
   const place = new Map(cards), scenes = new Map(islands.map(is => [is.id, is]));
-  hush(); stop();
-  if (B.live || at.done) { at.done = null; at.problem = ''; }
+  if (B.live) closePage();
+  hush(true); stop(); at.problem = '';
   // Workflows take over from screens when they first appear, and a review always starts from the whole board.
   if (had.live !== !!B.live) following = true;
   if (WF.length && !had.flows && (following || !had.pages) || had.live !== !!B.live || at.wf && !byId.has(at.wf)) Object.assign(at, { mode: 'home', wf: null, key: null });
@@ -89,14 +93,14 @@ async function take(data) {
   // While testing, the workflow with the newest result lights up for a moment.
   if (before && B.testing) for (const is of islands) if (JSON.stringify(before[is.id]) !== JSON.stringify(B.testing[is.id])) { is.lit = 1; fresh = mainCards(is)[0]?.key ?? fresh; }
   if (B.live && had.pages && !still.matches) for (const c of island('map')?.web ?? []) if (!place.has(c.key)) c.tie = 0;
-  liveSig = ''; waitingRoom(); signInCard(); renderTop(); renderDock();
+  liveSig = ''; waitingRoom(); signInCard(); if (page) renderPage(); renderTop(); renderDock();
   // The first screens fade in where they belong. After that the view stays where the person left it.
-  const settled = enter({ ms: 700, keep: at.mode === had.mode });
+  const settled = enter({ ms: 700, keep: at.mode === had.mode && (!stage || stage === stageOf(byId.get(at.wf) ?? open)) });
   if (!had.flows && !had.pages) { stop(); Object.assign(cam, view()); }
   // Words only make way for screens that move, so a board where nothing moved does not flicker.
   for (const is of islands) if (scenes.has(is.id) && !is.cards.some(c => c.move)) { is.show = scenes.get(is.id).show; is.until = 0; }
   await settled; tell();
-  if (B.live && !B.live.report) running = true; else if (B.live && running) { running = false; turnToReport(); }
+  if (!B.live || !B.live.report) running = true; else if (running) { running = false; turnToReport(); }
 }
 
 async function pulse() {
@@ -104,16 +108,19 @@ async function pulse() {
   try {
     const r = await fetch(link('pulse')); if (!r.ok) throw 0;
     const { live, round } = await r.json(), changed = !live !== !B.live || (live ? live.version !== B.live.version : round !== B.round);
+    if (lost > 5 && !B.live) { at.problem = ''; renderDock(); }
     lost = 0;
-    if (changed && !race && !at.walking && !fingers.size && !dialog.open && performance.now() - lastInput > SETTLE) {
-      const d = await fetch(link('data')); if (d.ok) await take(await d.json());
+    // The agent is back, so a draft that could not be saved gets another try, and its warning goes.
+    if (at.draftProblem === GONE) keepDraft();
+    if (changed && !returning && !at.walking && !fingers.size && !dialog.open && performance.now() - lastInput > SETTLE) {
+      await refetch();
     } else if (live && B.live) { Object.assign(B.live, live, { version: B.live.version }); waitingRoom(); showLive(); }
-  } catch { lost++; showLive(); }
+  } catch { lost++; showLive(); if (lost === 6 && !B.live) { at.problem = GONE; renderDock(); } }
   taking = false;
 }
 function follow() {
   if (!B.follow) return;
-  running = !!B.live && !B.live.report;
+  running = !B.live?.report;
   setInterval(pulse, 1000);
   for (const type of ['wheel', 'pointerdown', 'keydown']) addEventListener(type, () => { lastInput = performance.now(); }, { capture: true, passive: true });
   document.addEventListener('visibilitychange', () => { if (!document.hidden) pulse(); });
@@ -138,7 +145,7 @@ const tellServer = async (path, body) => {
 };
 const KEY = 'M15.5 3a5.5 5.5 0 0 0-5.3 7L3 17.2V21h3.8v-2.4h2.4v-2.4h2.3l1.6-1.6A5.5 5.5 0 1 0 15.5 3Zm1.6 5.6a1.6 1.6 0 1 1 0-3.2 1.6 1.6 0 0 1 0 3.2Z';
 const TICK = 'M9.6 17.6 4.4 12.4l1.9-1.9 3.3 3.3 8.1-8.1 1.9 1.9z';
-let gate = null, wanted = false, welcome = false, was = '';
+let gate = null, askedIn = false, welcome = false, was = '';
 /**
  * Signing in, the one place it happens: the app behind frosted glass, in a browser window of its own. The button opens
  * Chrome at the address in the bar. Once the person is in, the glass clears and their app is there.
@@ -150,7 +157,7 @@ function buildGate() {
   el.behind = h('div', { class: 'behind' }); el.badge = h('div', { class: 'badge', 'aria-hidden': 'true' }, svg);
   el.title = h('h2', {}); el.text = h('p', { role: 'status' }); el.oops = h('p', { class: 'oops', role: 'alert' });
   el.go = h('button', { class: 'btn go big', type: 'submit' }); el.other = h('button', { class: 'quiet', type: 'button', onclick: () => el.instead() });
-  const open = async e => { e.preventDefault(); if (el.go.hidden) return; el.go.disabled = true; const s = B.live.signIn, said = await (s.phone && s.state === 'open' ? tellServer('signedin') : tellServer('signin', { url: el.field.value })); el.go.disabled = false; el.oops.textContent = said; if (!said) wanted = false; };
+  const open = async e => { e.preventDefault(); if (el.go.hidden) return; el.go.disabled = true; const s = B.live.signIn, said = await (s.phone && s.state === 'open' ? tellServer('signedin') : tellServer('signin', { url: el.field.value })); el.go.disabled = false; el.oops.textContent = said; if (!said) askedIn = false; };
   el.box = h('form', { class: 'gate', onsubmit: open }, h('div', { class: 'bar' }, h('i', { 'aria-hidden': 'true' }), h('i', { 'aria-hidden': 'true' }), h('i', { 'aria-hidden': 'true' }), B.live.signIn.phone ? h('span', { class: 'phone-name' }, B.live.signIn.phone) : h('label', { for: 'where' }, h('span', {}, 'Sign-in page'), el.field)),
     h('div', { class: 'view' }, el.behind, h('div', { class: 'ask-in' }, el.badge, el.title, el.text, el.oops, el.go, el.other, h('p', { class: 'small' }, B.live.signIn.phone ? 'UXMate never sees your password, and deletes this simulator when the audit ends.' : 'UXMate never sees your password, and forgets the sign-in when this audit ends.'))));
   $('#signin').append(el.box);
@@ -170,7 +177,7 @@ function signInCard() {
   const on = !!B.live && (wantsSignIn() || welcome); document.body.classList.toggle('signing', on); room.hidden = !on;
   if (!on) { if (gate) { gate.box.remove(); gate = null; } return; }
   const fresh = !gate; gate ??= buildGate(); putBehind(gate);
-  const mode = welcome ? 'in' : s.state === 'open' ? s.checking === 'starting' ? 'starting' : s.checking ? 'checking' : 'open' : 'ask', sig = [mode, s.problem, s.url, wanted].join();
+  const mode = welcome ? 'in' : s.state === 'open' ? s.checking === 'starting' ? 'starting' : s.checking ? 'checking' : 'open' : 'ask', sig = [mode, s.problem, s.url, askedIn].join();
   if (gate.sig === sig) return; gate.sig = sig;
   const { box, field, path, title, text, oops, go, other } = gate, busy = mode !== 'ask';
   box.dataset.mode = mode; path.setAttribute('d', mode === 'in' ? TICK : KEY);
@@ -181,30 +188,32 @@ function signInCard() {
   const inPhone = mode === 'open' && s.phone;
   go.textContent = inPhone ? 'I\u2019m signed in' : s.phone ? s.problem ? 'Try again' : 'Open the simulator' : s.problem ? 'Try again in Chrome' : 'Sign in with Chrome'; go.hidden = busy && !inPhone;
   other.hidden = ['in', 'checking', 'starting'].includes(mode) || !!inPhone;
-  other.textContent = busy ? 'I\u2019m in, but the window is still open' : wanted ? 'Not now' : 'Continue without signing in';
-  gate.instead = () => busy ? tellServer('signedin') : wanted ? (wanted = false, signInCard(), showLive()) : tellServer('skip');
+  other.textContent = busy ? 'I\u2019m in, but the window is still open' : askedIn ? 'Not now' : 'Continue without signing in';
+  gate.instead = () => busy ? tellServer('signedin') : askedIn ? (askedIn = false, signInCard(), showLive()) : tellServer('skip');
 }
-const wantsSignIn = () => lost <= 15 && !B.live.report && (['needed', 'open'].includes(B.live.signIn?.state) || wanted && !!B.live.signIn);
+const wantsSignIn = () => lost <= 15 && !B.live.report && (['needed', 'open'].includes(B.live.signIn?.state) || askedIn && !!B.live.signIn);
 /** For an app that opens on a public page, or after changing your mind. */
 const canSignIn = () => !wantsSignIn() && !stuck() && !B.live.report && B.live.stage < 4 && ['none', 'skipped', 'done'].includes(B.live.signIn?.state);
 
-/** The middle of the panel while the audit runs: what is happening now, and how far along it is. */
-function liveNow() {
-  const { stage, stages, doing, researchers, quiet, report } = B.live, s = stuck();
-  return h('div', { class: `doing${s && !wantsSignIn() ? ' stuck' : ''}` },
-    report ? h('button', { class: 'btn go big', onclick: () => { location.href = `${link('report')}#findings`; } }, 'Open the report')
-      : h('p', {}, h('i', { class: 'beat', 'aria-hidden': 'true' }), h('span', {}, lost > 15 ? 'The live page has stopped' : wantsSignIn() ? 'Waiting for you to sign in' : s ? `Nothing new for ${minutes(quiet)}` : doing)),
-    researchers && !s && !wantsSignIn() ? h('div', { class: 'marks' }, researchers.map(r => h('span', { class: r.done ? 'ok' : null }, h('u', { 'aria-hidden': 'true' }, '✓'), r.name, h('span', { class: 'sr' }, r.done ? ' done' : ' working')))) : null,
-    h('ol', { class: 'path', 'aria-label': 'Stages' }, stages.map((name, i) => h('li', { class: i < stage ? 'over' : i === stage ? 'here' : null, 'aria-current': i === stage ? 'step' : null }, name))));
-}
 const canSee = () => at.wf ? !!testsOn(at.wf) : B.live.stage === 5 && !!B.testing && WF.some(w => testsOn(w.id));
-const liveWhen = () => h('div', { class: 'side' }, h('p', { class: stuck() ? 'warn' : null }, lost > 15 ? 'The audit carries on. Ask your agent to run “uxmate live” to bring this page back.' : stuck() ? 'The agent may have stopped, so check on it. Everything so far is saved.' : B.live.report ? 'Everything is saved.' : B.live.quiet > QUIET ? `Last update ${minutes(B.live.quiet)} ago` : B.live.signIn?.state === 'done' ? 'You are signed in' : 'Updated just now'),
-  canSignIn() || canFollow() || canSee() ? h('div', {}, canSee() ? h('button', { class: 'btn', onclick: () => openFound(at.wf) }, 'Results') : null, canFollow() ? h('button', { class: 'btn', title: 'Keep the newest screens in view', onclick: followAgain }, 'Follow') : null, canSignIn() ? h('button', { class: 'btn', onclick: () => { wanted = true; showLive(); } }, B.live.signIn.state === 'done' ? 'Switch account' : 'Sign in') : null) : null);
+/** The bar while the audit runs: what the agent is doing, and whether the person has to do anything. */
+function liveBar() {
+  const { stage, stages, doing, researchers, quiet, report, note, signIn, over } = B.live, gone = lost > 15, s = stuck(), asks = wantsSignIn();
+  if (report) return turn(true, 'The audit is finished', 'The report has this board and everything that was found.', h('button', { class: 'btn go', 'data-k': 'go', onclick: () => { location.href = `${link('report')}#findings`; } }, 'Open the report'));
+  const title = gone ? 'The live page has stopped' : asks ? 'Waiting for you to sign in' : s ? `Nothing new for ${minutes(quiet)}` : doing;
+  const ready = researchers?.filter(r => r.done).length, sub = gone ? 'The audit carries on. Ask your agent to run “uxmate live” to bring this page back.' : asks ? 'The audit goes on once you are in.' : s ? 'The agent may have stopped, so check on it. Everything so far is saved.'
+    : [note ?? WHILE[stage], ready && `${ready} of ${researchers.length} ${ready === 1 ? 'is' : 'are'} done.`, quiet > QUIET && `Last update ${minutes(quiet)} ago.`].filter(Boolean).join(' ');
+  const bar = turn(gone || asks || s || over, title, sub, h('ol', { class: 'path', 'aria-label': 'Stages' }, stages.map((name, i) => h('li', { class: i < stage ? 'over' : i === stage ? 'here' : null, 'aria-current': i === stage ? 'step' : null, 'aria-label': name, title: name }))),
+    canSee() ? h('button', { class: 'btn', 'data-k': 'found', onclick: () => openFound(at.wf) }, 'Results') : null, canFollow() ? h('button', { class: 'btn', 'data-k': 'follow', title: 'Keep the newest screens in view', onclick: followAgain }, 'Follow') : null,
+    canSignIn() ? h('button', { class: 'btn quiet', 'data-k': 'signin', onclick: () => { askedIn = true; showLive(); } }, signIn.state === 'done' ? 'Switch account' : 'Sign in') : null);
+  if (!gone && !asks && !s && !over) { bar[0].classList.add('busy'); bar[0].prepend(h('i', { class: 'beat', 'aria-hidden': 'true' })); }
+  return bar;
+}
 /** Draws the panel again only when its words change, so it never takes the focus away. */
 function showLive() {
   signInCard();
   if (!B.live) return;
-  const sig = liveNow().textContent + liveWhen().textContent + B.live.note + JSON.stringify([B.live.researchers, B.live.stage]);
+  const sig = liveBar().map(k => k.textContent).join() + B.live.stage;
   if (sig === liveSig) return; const said = liveSig && B.live.doing; liveSig = sig;
   renderDock(); if (said) say(said); wake();
 }

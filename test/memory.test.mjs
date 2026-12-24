@@ -9,7 +9,8 @@ import { carriedDecisions, describeMemory, ignoreIssue } from '../skills/uxmate/
 import { finish } from '../skills/uxmate/scripts/lib/finish.mjs';
 import { beginAudit } from '../skills/uxmate/scripts/lib/live.mjs';
 import { report } from '../skills/uxmate/scripts/lib/report.mjs';
-import { boardData, startReview, submit } from '../skills/uxmate/scripts/lib/review.mjs';
+import { boardData, submit } from '../skills/uxmate/scripts/lib/review.mjs';
+import { startReview } from '../skills/uxmate/scripts/lib/reviewing.mjs';
 import { hasState, readState, writeState } from '../skills/uxmate/scripts/lib/state.mjs';
 import { flow, step, proposal, projectWith, PNG } from './helpers.mjs';
 
@@ -42,7 +43,7 @@ test('approving in chat cannot reuse a verdict on a workflow that changed', () =
   const dir = projectWith([flow('a')]);
   submit(dir, { action: 'feedback', decisions: { a: d('right') } });
   writeState(dir, 'workflows', { workflows: [flow('a', { goal: 'Changed' })] });
-  assert.throws(() => submit(dir, { action: 'approve', decisions: carriedDecisions(dir) }), /Flow a/);
+  assert.throws(() => submit(dir, { action: 'approve', decisions: carriedDecisions(dir) }), /Nobody has checked a workflow yet/);
 });
 
 test('finishing a run saves known issues, archives results, and locks testing again', () => {
@@ -260,19 +261,21 @@ test('the board shows before and after, visual changes, and what was settled bef
   const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, reducedMotion: 'reduce' });
   await page.goto(review.url);
   await page.locator('html[data-ready]').waitFor();
-  const visit = async name => { await page.locator('#top').getByRole('button', { name: 'All workflows' }).click(); await page.locator('#labels .place').and(page.getByRole('button', { name })).click(); };
+  const visit = async name => { await page.locator('#top').getByRole('button', { name: /^(All w|W)orkflows$/ }).click(); await page.locator('#labels .place').and(page.getByRole('button', { name })).click(); };
   await visit(/Flow a/);
-  await page.getByText(/Since the last run: 1 step added, 1 removed, 1 looks different/).waitFor();
+  await page.getByText(/Since the last run: 1 step added, 1 removed \(Step old\), 1 looks different/).waitFor();
   assert.equal(await page.locator('#labels .foot', { hasText: 'Step fresh' }).getByText('New step').count(), 1);
   assert.equal(await page.locator('#labels .foot', { hasText: 'Step two' }).getByText('Looks different').count(), 1);
   assert.equal(await page.locator('#labels .foot', { hasText: 'Step one' }).getByText('Looks different').count(), 0);
-  await page.getByRole('button', { name: 'Since last run', exact: true }).click();
-  const race = page.getByRole('region', { name: /race/i });
-  await race.getByText('Last run').first().waitFor();
-  await race.getByText(/Removed: Step old/).waitFor();
   await visit(/Flow calm/);
-  await page.getByText(/settled this before/).waitFor();
-  assert.equal(await page.getByRole('button', { name: 'Feels good', exact: true }).getAttribute('aria-pressed'), 'true');
+  await page.getByText('You checked this before, and nothing has changed.').waitFor();
+  await page.getByRole('heading', { name: 'Saved, not sent yet' }).waitFor();
+});
+
+test('an improvement on a workflow nobody checked this time is not tested', () => {
+  const dir = firstRun([flow('a', { proposal: checked }), flow('b')], { a: d('bad_ux', { proposal: 'accept' }), b: d('right') });
+  assert.deepEqual(submit(dir, { action: 'approve', decisions: { b: d('right') } }).unchecked, ['a']);
+  assert.ok(assign(dir).every(j => j.workflowId === 'b'));
 });
 
 test('the board says whether an accepted improvement was built', async t => {
@@ -358,4 +361,25 @@ test('excluding a rewritten workflow also excludes its previous improvement chec
   const dir = firstRun([flow('a', { proposal: checked })], { a: d('bad_ux', { proposal: 'accept' }) });
   writeState(dir, 'workflows', { workflows: [flow('a', { steps: [step('short')] })] });
   assert.deepEqual(nextRun(dir, { a: d('not_real') }), []);
+});
+
+test('old iPhone recordings are cleared, except the ones something still points to', async () => {
+  const dir = projectWith([]), root = join(dir, '.uxmate'), hours = n => `ios-${Date.now() - n * 3600000}`;
+  const add = at => { mkdirSync(join(root, 'shots', at), { recursive: true }); writeFileSync(join(root, 'shots', at, 'one.png'), PNG); return at; };
+  const there = at => existsSync(join(root, 'shots', at, 'one.png'));
+  const current = add(`a/${hours(5)}`), found = add(`a/${hours(6)}`), earlier = add(`a/${hours(7)}`), recent = add(`a/${hours(0.5)}`);
+  const unused = [add(`a/${hours(8)}`), add(`_looks/b/${hours(9)}`), add(`pages/${hours(10)}`)], web = add('x');
+  writeState(dir, 'workflows', { workflows: [flow('a', { steps: [step('one', [], { screenshot: `shots/${current}/one.png` })] })] });
+  mkdirSync(join(root, 'runs', '0', 'findings'), { recursive: true });
+  writeFileSync(join(root, 'runs', '0', 'findings', 'old.json'), JSON.stringify({ evidence: [`shots/${earlier}/one.png`] }));
+  submit(dir, { action: 'approve', decisions: { a: d('right') } });
+  assign(dir);
+  writeState(dir, 'findings/b1', bug('b1', { evidence: [`shots/${found}/one.png`] }));
+  finish(dir);
+  for (const at of [current, found, earlier, recent, web]) assert.ok(there(at), at);
+  for (const at of unused) assert.ok(!there(at), at);
+  assert.ok(!existsSync(join(root, 'baseline', 'shots', unused[0])), 'nor copied for the next run');
+  const late = add(`a/${hours(11)}`);
+  await beginAudit(dir);
+  assert.ok(!there(late) && there(found) && there(earlier));
 });

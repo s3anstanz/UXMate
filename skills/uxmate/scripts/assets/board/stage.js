@@ -5,7 +5,7 @@ const cam = { x: 0, y: 0, s: .1 };
 const stage = $('#stage'), layer = $('#labels'), gauge = $('#gauge'), cv = $('#canvas'), ctx = cv.getContext('2d');
 let W = 0, H = 0, TOP = 70, DOCK = 150, dpr = 1;
 let islands = [], cards = new Map(), labels = [], C = {}, CELL = { w: 1024, h: 700 };
-let home = { s: .1, k: 100, box: { x: 0, y: 0, w: 4000, h: 2600 } };
+let home = { s: .1, box: { x: 0, y: 0, w: 4000, h: 2600 }, titles: new Map() };
 
 const island = id => islands.find(i => i.id === id);
 const now = () => at.wf ? island(at.wf) : null;
@@ -14,11 +14,12 @@ const mainCards = is => is.cards.filter(c => c.kind === 'now');
 const narrow = () => W <= 760;
 /** The one screen being looked at closely, if any. */
 const focus = () => (at.mode === 'step' || at.mode === 'map') && cards.get(at.key) || null;
-const compares = is => !!is.w?.proposal && D[is.id]?.verdict === 'bad_ux';
 /** The part of the window that no bar covers. */
 function room() {
   const side = narrow() ? 16 : 32, gap = narrow() ? 14 : 20;
-  return { x: side + railWidth(), y: TOP + gap, w: W - side * 2 - railWidth(), h: Math.max(120, H - TOP - DOCK - gap * 2) };
+  // The list to decide sits beside the screens, or under them on a narrow window.
+  const wide = panelWide() ? panelWide() + 4 : 0, under = at.wf && sheetTall ? sheetTall + 10 : 0;
+  return { x: side, y: TOP + gap, w: W - side * 2 - wide, h: Math.max(110, H - TOP - DOCK - gap * 2 - under) };
 }
 
 // How tall a piece of text is at a given width. A hidden twin is measured, once per width.
@@ -59,6 +60,7 @@ function flowIsland(w) {
     if (e.main || lanes.some((l, i) => i && l.from === e.from && l.items[0]?.id === e.to)) continue;
     is.cards.find(c => c.step.id === e.from)?.ors.push(`Or ${e.label || 'goes'}, ${order.indexOf(e.to) <= order.indexOf(e.from) ? 'back' : 'on'} to step ${number.get(e.to)}`);
   }
+  const found = foundNow(w); if (found.length) is.groups.push({ kind: 'found', cards: found.map(s => add(s, 'found', '')) });
   if (w.proposal) { let n = 0; is.groups.push({ kind: 'prop', cards: Layout.lanesOf(w.proposal.steps).lanes.flatMap(l => l.items).map(s => add(s, 'prop', `${++n}`)) }); }
   is.main = lanes[0]?.items.length ?? 0; is.sides = lanes.length - 1; is.propMain = is.cards.filter(c => c.kind === 'prop').length;
   return is;
@@ -91,24 +93,52 @@ function build() {
 }
 
 // --- where things go ------------------------------------------------------------------
+/** The workflows in the order a person needs them. The first group has large pictures, and the rest are small rows. */
+const BUNCH = [['To check', 'check'], ['Ready to send', 'ready'], ['With your agent', 'working', 'waiting'], ['Finished', 'done', 'out']];
+function bunches() {
+  const flows = islands.filter(i => i.w);
+  if (B.live || B.over) return flows.length ? [{ title: '', list: flows }] : [];
+  return BUNCH.map(([title, ...stages]) => ({ title: COPY && title === 'Ready to send' ? 'Checked' : title, list: stages.flatMap(s => flows.filter(is => stageOf(is.w) === s)) })).filter(b => b.list.length).map((b, i) => ({ ...b, small: i > 0 }));
+}
+/** The one picture that stands for a workflow: the step being recorded now, or the worst problem, or else where it ends. */
+function coverOf(is) {
+  const main = mainCards(is), shot = main.filter(c => c.step.screenshot), bad = Math.max(0, ...shot.map(c => RANK4[c.worst] ?? 0));
+  return (bad && !recordingNow() ? shot.findLast(c => RANK4[c.worst] === bad) : shot.at(-1)) ?? main[0];
+}
+const RANK4 = { low: 1, medium: 2, high: 3, critical: 4 }, recordingNow = () => !!B.live && B.live.stage < 4;
+/** How a cover sits in its tile: a page fills the width, and a phone stands in the middle with room around it. */
+function coverSize(w) {
+  if (!handheld()) return { w, h: Math.min(w / (CELL.w / CELL.h), w * .62) };
+  const h = clamp(room().h * .34, 120, 210), k = Math.min(h * CELL.w / CELL.h, w - 24); return { w: k, h: k / (CELL.w / CELL.h), pad: 12 };
+}
 function layHome() {
-  const flows = islands.filter(i => i.w), slim = narrow(); if (!flows.length) return;
-  flows.forEach(is => is.fill());
-  const p = Layout.shelf(flows.map(is => ({ n: is.main, head: w => tall(is.head, w) })), room(), { aspect: CELL.w / CELL.h, gap: slim ? 12 : 16, pad: slim ? 14 : 18, between: (slim ? 8 : 10) + (B.ios ? 8 : 0), most: slim ? 170 : 220, least: 34, cozy: slim ? 62 : 72, narrowest: slim ? 130 : 180 });
+  const all = bunches(), slim = narrow(); if (!all.length) return;
+  islands.forEach(is => is.fill?.());
+  const gap = slim ? 12 : 18, p = Layout.wall(all.map(b => ({ small: b.small, head: b.title ? w => tall(titleOf(b), w) + 10 : null, items: b.list.map(is => w => tall(is.head, w)) })), room(),
+    { gap, apart: slim ? 22 : 30, most: slim ? 340 : 330, least: slim ? 130 : 170, cozy: slim ? 150 : 210, thumb: handheld() ? 44 : 64, low: 44, pic: w => { const c = coverSize(w); return c.h + (c.pad ?? 0) * 2; } });
   const s = p.k / CELL.w;
-  home = { s, k: p.k, fits: p.fits, box: { x: 0, y: 0, w: p.w / s, h: p.h / s } };
-  flows.forEach((is, i) => {
-    const t = p.trays[i]; is.tray = { x: t.x / s, y: t.y / s, w: t.w / s, h: t.h / s, px: t };
-    mainCards(is).forEach((c, j) => { c.hx = t.frames[j].x / s + (CELL.w - c.w) / 2; c.hy = t.frames[j].y / s + CELL.h - c.h; });
-  });
+  home = { s, fits: p.fits, box: { x: 0, y: 0, w: p.w / s, h: p.h / s }, titles: new Map(all.map((b, i) => [b.title, { x: 0, y: p.groups[i].y / s, w: p.w }])) };
+  all.forEach((b, gi) => b.list.forEach((is, i) => {
+    const t = p.groups[gi].tiles[i]; is.tray = { x: t.x / s, y: t.y / s, w: t.w / s, h: t.h / s, px: t }; is.small = b.small;
+    is.pic.style.cssText = `width:${t.pic.w}px;height:${t.pic.h}px`; is.place.classList.toggle('small', !!b.small);
+    // Closed, every screen waits behind the picture, and comes out from there.
+    const c0 = { x: (t.x + t.pic.w / 2) / s, y: (t.y + t.pic.h / 2) / s }; for (const c of mainCards(is)) { c.hx = c0.x - c.w / 2; c.hy = c0.y - c.h / 2; }
+  }));
+  // The Tab key and a screen reader follow the same order as the eye.
+  const order = all.flatMap(b => [...(b.title ? [titles.get(b.title)] : []), ...b.list.map(is => is.place)]), had = document.activeElement;
+  if (order.some((el, i) => i && !(order[i - 1].compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING))) { layer.prepend(...order); if (order.includes(had)) had.focus({ preventScroll: true }); }
+}
+const titles = new Map();
+/** The words above a group on the first page, with how many there are. */
+function titleOf({ title, list }) {
+  const el = titles.get(title), n = String(list.length); if (el.lastChild.textContent !== n) { el.lastChild.textContent = n; forget(el); } return el;
 }
 function arrange(is) {
   if (is.web) return arrangeMap(is);
-  const slim = narrow(), cell = is.cell ?? CELL, both = compares(is), cls = both ? 'foot brief' : 'foot';
-  const groups = is.groups.filter(g => !is.w || (both ? g.kind !== 'side' : g.kind !== 'prop')), titled = g => g.head && (both || !['now', 'prop'].includes(g.kind));
+  const slim = narrow(), cell = is.cell ?? CELL, both = !!is.w?.proposal, cls = 'foot', groups = is.groups;
   const p = Layout.story(groups.map(g => ({
     n: g.cards.length, join: g.kind === 'side', wide: g.kind !== 'side', flat: g.flat,
-    head: titled(g) ? w => tall(g.head, w) + (slim ? 8 : 12) : null, foot: (i, w) => tall(g.cards[i].foot, w, g.cards[i].step ? cls : g.cards[i].foot.className),
+    head: g.head ? w => tall(g.head, w) + (slim ? 8 : 12) : null, foot: (i, w) => tall(g.cards[i].foot, w, g.cards[i].step ? cls : g.cards[i].foot.className),
   })), room(), { aspect: cell.w / cell.h, gap: slim ? 24 : 40, row: slim ? 26 : 34, most: 460, least: slim ? 84 : 100, cozy: (slim ? 150 : 200) * (is.w && !both ? 1 : .7) });
   const s = p.k / cell.w, anchor = is.tray ?? home.box, x0 = anchor.x + anchor.w / 2 - p.w / 2 / s, y0 = anchor.y + anchor.h / 2 - p.h / 2 / s, out = slim ? 9 : 15;
   is.cards.forEach(c => { c.live = false; });
@@ -119,7 +149,7 @@ function arrange(is) {
       const f = fs[i]; c.live = true;
       if (g.flat) Object.assign(c, { w: cell.w, h: 0 });
       c.rx = x0 + f.x / s + (cell.w - c.w) / 2; c.ry = y0 + (f.y + f.h) / s - c.h;
-      if (is.w && i && fs[i - 1].row === f.row) is.at.arrows.push([g.cards[i - 1], c]);
+      if (is.w && i && g.kind !== 'found' && fs[i - 1].row === f.row) is.at.arrows.push([g.cards[i - 1], c]);
     });
     if (g.kind !== 'side') return;
     const top = p.heads.find(hd => hd.g === gi), l = Math.min(...fs.map(f => f.x)), r = Math.max(...fs.map(f => f.x)) + p.k, b = Math.max(...fs.map(f => f.y + f.h + f.foot));
@@ -161,19 +191,15 @@ function rest({ s, box: b }, from) {
   const [x0, x1] = axis(b.x, b.w, r.x, r.w, W), [y0, y1] = axis(b.y, b.h, r.y, r.h, H);
   return { s, x: from ? clamp(from.x, x0, x1) : x0, y: from ? clamp(from.y, y0, y1) : y0 };
 }
-const NOTES = 312, ASIDE = 30;
-/** One screen, as large as it can be with its caption below and its comments beside it, or under it on a narrow window.
+/** Room for the line above a screen that says which step it is. */
+const TRAIL = 46;
+/** One screen, as large as it can be with its caption below and the way to the next step above.
  *  On a narrow window the caption gets the full width, because a phone screen is too thin to wrap words under. */
 function stepView(c) {
-  const r = room(), slim = narrow(), nw = slim ? r.w : NOTES, full = c.notes ? c.notesTall(nw) : 0, side = full && !slim ? NOTES + ASIDE : 0;
-  let s = 1, text = 44, most = r.h, nh = Math.min(full, most), under = 0;
-  for (let i = 0; i < 4; i++) {
-    // Under the screen, long comments scroll, so the screen itself stays worth looking at.
-    if (full && slim) { most = Math.max(80, r.h - text - 14 - Math.min(c.h * r.w / c.w, r.h * .42)); nh = Math.min(full, most); under = nh + 14; }
-    s = Math.min((r.w - side) / c.w, Math.max(48, r.h - text - under) / c.h, 1 / (c.big ?? 1)); text = tall(c.foot, slim ? r.w : c.w * s, c.step ? 'foot big' : c.foot.className);
-  }
-  const left = r.x + (r.w - c.w * s - side) / 2, top = r.y + Math.max(0, r.h - Math.max(c.h * s + text + under, slim ? 0 : nh)) / 2;
-  return { s, x: c.rx + (W / 2 - left) / s, y: c.ry + (H / 2 - top) / s, text, most, nw };
+  const r = room(), slim = narrow(), head = c.step ? TRAIL : 0, body = c.h + rim(c) * 2; let s = 1, text = 44;
+  for (let i = 0; i < 4; i++) { s = Math.min(r.w / c.w, Math.max(48, r.h - head - text) / body, 1 / (c.big ?? 1)); text = tall(c.foot, slim ? r.w : c.w * s, c.step ? 'foot big' : c.foot.className); }
+  const left = r.x + (r.w - c.w * s) / 2, top = r.y + head + Math.max(0, r.h - head - body * s - text) / 2 + rim(c) * s;
+  return { s, x: c.rx + (W / 2 - left) / s, y: c.ry + (H / 2 - top) / s, text };
 }
 function view(from = tracking() ? aim() : null) {
   const c = focus(); if (c) return stepView(c);
@@ -225,6 +251,11 @@ const traced = c => !at.lit || !c.node || (B.paths[at.lit] ?? []).includes(c.nod
 function makeLabels() {
   labels = []; layer.replaceChildren(); gauge.replaceChildren(); wake();
   const add = (el, spot) => { layer.append(el); labels.push({ el, spot, on: null }); return el; };
+  titles.clear();
+  for (const [title] of [...BUNCH, ['Checked']]) {
+    const el = h('div', { class: 'rule bunch' }, h('h2', {}, title), h('small', {}, '')); titles.set(title, el);
+    add(el, () => { const t = home.titles.get(title), o = trayLight(); return !t || o < .02 ? null : { x: sx(t.x), y: sy(t.y), k: cam.s / home.s, w: t.w, o }; });
+  }
   for (const is of islands) {
     if (is.w) addTray(is, add);
     for (const g of is.groups) addHead(is, g, add);
@@ -233,24 +264,26 @@ function makeLabels() {
 }
 function addTray(is, add) {
   const w = is.w; is.head = h('div', { class: 'head' });
-  const el = h('button', { class: 'place', onclick: () => visit(is.id) }, is.head);
-  const phones = phoneSteps(w).length;
-  const size = [plural(is.main, 'step'), is.sides && plural(is.sides, 'side path'), troubles(w) && plural(troubles(w), 'rough spot')].filter(Boolean).join(', ');
+  is.pic = h('span', { class: 'pic', 'aria-hidden': 'true' }); const el = is.place = h('button', { class: 'place', onclick: () => visit(is.id) }, is.pic, is.head);
   is.fill = () => {
-    const d = D[is.id], v = d?.verdict, i = improvement(is.id);
-    const said = v === 'bad_ux' && d.proposal ? { accept: 'Bad UX, replace it', retry: 'Bad UX, rethink it', keep_current: 'Bad UX, keep for now' }[d.proposal] : w.added ? 'Added by you' : `${SAID[v]}${B.settledBefore?.includes(is.id) ? ', last time' : ''}`;
-    const tests = testsOn(w.id), sig = JSON.stringify([v, d?.proposal]); if (is.sig === sig) return; is.sig = sig;
-    is.head.replaceChildren(h('b', {}, w.title), ...(phones ? [h('span', { class: 'phone-alert' }, plural(phones, 'phone issue'))] : []), ...(tests ? [checksLine(tests), foundLine(tests)].filter(Boolean) : [v ? h('span', { class: `said ${v}` }, icon(v), said) : h('span', { class: 'meta' }, size)]), ...(i ? [h('span', { class: `tag ${i.status}` }, BUILT[i.status])] : changes.has(is.id) ? [h('span', { class: 'tag' }, 'Changed since last run')] : []));
-    el.setAttribute('aria-label', `${w.title}. ${tests ? `${checksLine(tests).textContent}. ${foundLine(tests)?.textContent ?? 'Nothing found so far'}` : v ? said : 'Needs your call'}. ${size}. ${phones ? plural(phones, 'phone issue') : ''}`); forget(is.head);
+    const i = improvement(is.id), n = troubles(w), stage = B.live ? 'check' : stageOf(w), out = stage === 'out', done = stage === 'ready' || stage === 'done', fixes = stage === 'ready' && !B.over ? chosen(w).length : 0;
+    const said = stage === 'working' ? doingNow(w) : stage === 'waiting' ? 'In line' : out ? 'Left out' : stage === 'done' ? ideasIn(w) ? `Done, ${plural(ideasIn(w), 'idea')}` : 'Done' : w.added ? `Added by you, ready to ${COPY ? 'copy' : 'send'}` : reworded(w) ? `You changed the steps, ready to ${COPY ? 'copy' : 'send'}` : done ? B.settledBefore?.includes(is.id) && !X.ok[is.id] ? 'Checked last time' : `${B.over ? 'Checked' : COPY ? 'Ready to copy' : 'Ready to send'}${fixes ? `, ${plural(fixes, 'fix', 'fixes')}` : ''}` : lineOf(w)?.back ? n ? `Back from your agent, ${plural(n, 'problem')} left` : restepped(w) ? 'Back from your agent with new steps' : 'Back from your agent' : n ? plural(n, 'problem') : 'No problems found';
+    const tests = B.live ? testsOn(w.id) : null, to = w.all.filter(s => s.screenshot || s.missed || s.phone || s.captureOmitted).length;
+    const built = i && i.status !== 'accepted' ? `, ${BUILT[i.status].toLowerCase()}` : '', line = tests ? testLine(tests) : B.live && !to ? 'Not recorded yet' : B.live?.stage === 3 && to < w.all.length ? `${to} of ${plural(w.all.length, 'step')} recorded` : recordingNow() && !n ? 'Recorded' : `${said}${built}`;
+    const sev = stage === 'check' && !tests && n ? Layout.worst({ friction: [...w.all, ...w.found.filter(s => s.found === 'bug')].flatMap(s => s.friction) }) : tests?.found.some(f => f.state === 'confirmed') ? 'high' : null;
+    const sig = `${line}${done}${sev}`; if (is.sig === sig) return; is.sig = sig;
+    is.head.replaceChildren(h('b', {}, w.title), h('span', { class: done && !out ? 'said ok' : 'meta' }, done && !out ? icon('right') : sev ? h('i', { class: `sev ${sev}`, 'aria-hidden': 'true' }) : null, h('span', {}, line)));
+    el.setAttribute('aria-label', `${w.title}. ${line}.`); forget(is.head);
   };
   is.fill();
   add(el, () => { const o = trayLight() * (1 - is.on); if (o < .02 || !is.tray) return null; el.tabIndex = at.mode === 'home' ? 0 : -1; return { x: sx(is.seen.x), y: sy(is.seen.y), k: is.seen.w * cam.s / is.tray.px.w, w: is.tray.px.w, h: is.seen.h * is.tray.px.w / is.seen.w, o }; });
 }
 function addHead(is, g, add) {
-  const p = is.w?.proposal, fewer = is.main - is.propMain;
+  const p = is.w?.proposal, title = (text, ...more) => h('div', { class: 'rule' }, h('h2', {}, text), more);
   const el = g.kind === 'side' ? h('div', { class: 'branch', 'aria-hidden': 'true' }, g.title) : g.kind === 'gap' || g.kind === 'loose' ? h('div', { class: 'rule' }, g.title)
-    : g.kind === 'now' && p ? h('div', { class: 'rule' }, 'Now', h('small', {}, plural(is.main, 'step')))
-    : g.kind === 'prop' ? h('div', { class: 'lead' }, h('div', { class: 'rule prop' }, 'Proposed', h('small', {}, plural(is.propMain, 'step')), fewer > 0 ? h('em', {}, `${fewer} fewer`) : null), h('p', {}, p.rationale), p.tradeoffs.length ? h('p', { class: 't' }, `Trade-offs: ${dot(p.tradeoffs.join('. '))}`) : null) : null;
+    : g.kind === 'now' && is.main ? title('What people do today', h('small', {}, plural(is.main, 'step')), is.main > 1 ? h('button', { class: 'text', onclick: () => play(is.id) }, icon('play'), 'Play') : null)
+    : g.kind === 'found' ? title('What testing found', h('small', {}, `${g.cards.length}`))
+    : g.kind === 'prop' ? h('div', { class: 'lead' }, title('A better way your agent suggests', h('small', {}, `${plural(is.propMain, 'step')} instead of ${is.main}`)), h('p', {}, p.rationale), p.tradeoffs.length ? h('p', { class: 't' }, `Trade-offs: ${dot(p.tradeoffs.join('. '))}`) : null) : null;
   if (!el) return;
   g.head = add(el, () => { const hd = is.at?.heads.get(g), o = is.on * is.show * (1 - is.near); return !hd || o < .02 ? null : { x: sx(hd.x), y: sy(hd.y), k: Math.min(1, cam.s / is.at.s), w: hd.w, o }; });
 }
@@ -260,14 +293,12 @@ function addCard(is, c, add) {
     const press = () => c.node ? at.key === c.key ? goMap() : goPage(c.key) : at.walking || at.key !== c.key ? goStep(c.key) : goRoute(c.wf);
     const hit = h('button', { class: 'hit', tabindex: -1, 'data-step': c.step && c.kind !== 'prop' ? c.step.id : null, 'data-board': c.kind === 'prop' ? 'proposed' : null, 'aria-label': c.node ? `Screen: ${dot(c.name)} ${c.told}` : describe(c), onclick: press, onfocus: () => { if (tabbed && c.step && at.key !== c.key) goStep(c.key); } });
     add(hit, () => {
-      const small = c.kind === 'now' && trayLight() * (1 - is.on) > .5; hit.inert = small;
-      if (small) return { x: sx(c.x), y: sy(c.y), w: c.w * cam.s, h: c.h * cam.s };
       if (alive() < .5) { hit.tabIndex = -1; return is.on > .5 && c.a > .5 && c.live ? { x: 0, y: 0, w: 1, h: 1, o: 0, gone: true } : null; } hit.tabIndex = 0; return { x: sx(c.x), y: sy(c.y), w: c.w * cam.s, h: c.h * cam.s }; });
   }
   const then = c.kind === 'prop' ? c.step.next[0]?.label : c.then;
-  c.foot = c.step ? h('div', { class: 'foot', 'aria-hidden': 'true' }, h('div', { class: 'cap' }, h('span', { class: 'num' }, c.n), h('span', { class: 't' }, c.step.label)), then ? h('div', { class: 'then' }, `Then ${then}`) : null, differs(c) ? h('div', { class: 'diff' }, differs(c)) : null,
-    phoneFacts(c.step).map(t => h('div', { class: 'or wide' }, t)), checkFacts(c.step).map(([t, unmet]) => h('div', { class: unmet ? 'or wide' : 'or' }, t)),
-    c.step.friction.map((f, i) => h('div', { class: `snag ${f.severity}`, onclick: () => openNote(c, i) }, c.step.friction.length > 1 ? h('b', {}, badge(c, i)) : h('i', {}), h('span', {}, f.problem))), c.ors.map(t => h('div', { class: 'or' }, t)))
+  c.foot = c.step ? h('div', { class: 'foot', 'aria-hidden': 'true' }, h('div', { class: 'cap' }, c.n ? h('span', { class: 'num' }, c.n) : null, h('span', { class: 't' }, c.step.label)), then ? h('div', { class: 'then' }, `Then ${then}`) : null, differs(c) ? h('div', { class: 'diff' }, differs(c)) : null,
+    phoneFacts(c.step).map(t => h('div', { class: 'or wide' }, t)), checkFacts(c.step).map(([t, unmet]) => h('div', { class: unmet ? 'or wide fact' : 'or fact' }, t)),
+    c.ors.map(t => h('div', { class: 'or' }, t)))
     : h('div', { class: `foot ${c.kind}`, 'aria-hidden': c.kind === 'page' ? 'true' : null }, h('b', {}, c.name), c.sub ? h('small', {}, c.sub) : null);
   add(c.foot, () => {
     const o = alive() * is.show * traced(c); if (o < .02 || !is.at) return null;
@@ -279,41 +310,34 @@ function addCard(is, c, add) {
     const why = c.step.missed ?? 'No screenshot yet', brief = why.split('. ')[0], el = h('div', { class: 'blank', 'aria-hidden': 'true' }, brief);
     add(el, () => { const o = alive() * is.show, full = near() ? why : brief; if (o < .02) return null; if (el.textContent !== full) el.textContent = full; return { x: sx(c.x), y: sy(c.y), w: c.w * cam.s, h: c.h * cam.s, o }; });
   }
-  if (c.step?.friction.length) addNotes(is, c, add, alive, near);
+  if (c.step?.friction.length) addPins(is, c, add, alive, near);
 }
-/** An expected outcome in plain words. Matches expectation() in walk.mjs. */
-const expectation = ({ role, name, url, absent, on, value, accessibilityIdentifier: id }) => url !== undefined ? `the address ${absent ? 'no longer starts' : 'starts'} with ${url}` : `${role && role !== 'text' ? `the ${role} "${name ?? id}"` : `"${name ?? id}"`} ${value !== undefined ? `holds "${value}"` : absent ? 'is gone' : on === undefined ? 'shows' : on ? 'is on' : 'is off'}`;
+const ROLE = { textbox: 'text field', searchbox: 'search field', combobox: 'dropdown', listbox: 'list', menuitem: 'menu item', tabpanel: 'tab', gridcell: 'cell', columnheader: 'column heading', img: 'picture', image: 'picture', alertdialog: 'dialog', text: '', generic: '' };
+/** The words in a name made for code: "task.saveButton" is "task save button". */
+const wordsIn = id => id.replace(/([a-z0-9])([A-Z])/g, '$1 $2').split(/[^\p{L}\p{N}]+/u).filter(Boolean).join(' ').toLowerCase();
+/** What a check looked for, as a person would say it: its words on the screen, or else what its name in the code says. */
+function thing({ role, name, accessibilityIdentifier: id }, shown) {
+  const kind = ROLE[role] ?? role ?? '', label = (name ?? shown)?.replaceAll('{unique}', '…').replace(/\*$/, '…');
+  if (label) return `${kind ? `the ${kind} ` : ''}"${label}"`;
+  const words = wordsIn(id ?? '');
+  return `the ${[words, words.endsWith(kind) ? '' : kind].filter(Boolean).join(' ')}`;
+}
+/** An expected outcome in plain words. expectation() in walk.mjs says the same to an agent, with the names in the code. */
+const expectation = ({ url, absent, on, value, ...what }, shown) => url !== undefined ? `the address ${absent ? 'no longer starts' : 'starts'} with ${url}` : `${thing(what, shown)} ${value !== undefined ? `holds "${value.replaceAll('{unique}', '…')}"` : absent ? 'is gone' : on === undefined ? 'shows' : on ? 'is on' : 'is off'}`;
 /** What the walk checked after this step, with any outcome it did not see first. */
-const checkFacts = s => s.wireframe || !s.checked ? [] : [].concat(s.expect ?? []).map((e, i) => [s.checked[i]?.passed ? `Checked: ${expectation(e)}` : `Check failed: ${expectation(e)}.${s.checked[i]?.saw ? ` ${s.checked[i].saw}` : ''}`, !s.checked[i]?.passed]).sort((a, b) => b[1] - a[1]);
+const checkFacts = s => s.wireframe || !s.checked ? [] : [].concat(s.expect ?? []).map((e, i) => [s.checked[i]?.passed ? `Checked: ${expectation(e, s.checked[i].name)}` : `Check failed: ${expectation(e, s.checked[i]?.name)}.${s.checked[i]?.saw ? ` ${s.checked[i].saw}` : ''}`, !s.checked[i]?.passed]).sort((a, b) => b[1] - a[1]);
 /** What the phone showed that the picture alone may not make plain. */
 const phoneFacts = s => device !== 'phone' || s.wireframe ? [] : [s.wide && `The page is ${s.wide} px wide, and this ${PHONES.length > 1 ? phoneNow().name : 'phone'} screen is ${phoneNow().width} px`, s.phoneFirst?.length && `Extra on a phone: ${s.phoneFirst.map(a => a.name || a.value || a.type).join(', then ')}`].filter(Boolean);
-const badge = (c, i) => c.step.friction.length > 1 ? LETTERS[i % 26].toUpperCase() : '!';
-/** Every problem has a pin on the screen that opens its own comment. Comments sit in space kept for them, never on a screen. */
-function addNotes(is, c, add, alive, near) {
-  const all = c.step.friction;
-  all.forEach((f, i) => {
-    const pin = h('button', { class: `pin ${f.severity}${at.mode === 'home' ? ' dot' : ''}`, 'data-pin': c.step.id, tabindex: -1, 'aria-label': `Comment ${badge(c, i)}: ${f.problem}`, title: f.problem, onclick: () => openNote(c, i) }, badge(c, i));
+/** Every problem has a dot on the screen, which opens it in the list. */
+function addPins(is, c, add, alive, near) {
+  c.step.friction.forEach((f, i) => {
+    const pin = h('button', { class: `pin ${f.severity}`, 'data-pin': c.step.id, tabindex: -1, 'aria-label': `Problem: ${f.problem}`, title: f.problem, onclick: () => openNote(c, i) });
     add(pin, () => {
-      const inTray = trayLight() * (c.kind === 'now' ? 1 : 0) * (1 - is.on) * (is.ghost > .5 ? 0 : 1), o = Math.max(inTray, alive());
+      const o = alive();
       if (o < .02 || c.x === undefined || near() && at.walking && at.ring < .5) return null;
-      const size = inTray > .5 ? 10 : near() ? 28 : 22, open = near() && at.note === i;
-      pin.classList.toggle('dot', size === 10); pin.classList.toggle('open', open); pin.setAttribute('aria-expanded', String(open)); pin.tabIndex = size === 10 ? -1 : 0;
-      return { ...pinSpots(c, size)[i], o };
+      const open = near() && at.note === i; pin.classList.toggle('open', open); pin.setAttribute('aria-expanded', String(open)); pin.tabIndex = 0;
+      return { ...pinSpots(c, 22)[i], o };
     });
-  });
-  const items = all.map((f, i) => h('section', { class: 'remark' }, h('button', { class: 'ask-note', onclick: () => openNote(c, i) }, h('span', { class: `mark ${f.severity}` }, badge(c, i)), h('span', {}, f.problem)),
-    h('div', { class: 'body' }, h('p', {}, dot(f.why)), h('p', { class: 'src' }, `${f.severity[0].toUpperCase()}${f.severity.slice(1)} severity${isVerified(f, c.step) ? '' : ', not verified'}.${f.evidence ? ` ${dot(f.evidence)}` : ''}`, f.box ? '' : ' Applies to the whole screen.'), c.kind === 'prop' || B.live ? null : fixActions(c.wf, c.step.id, f))));
-  c.notes = h('div', { class: 'notes', role: 'group', 'aria-label': 'Comments on this screen' }, items);
-  c.mark = (n, root = c.notes) => [...root.children].forEach((el, i) => { el.classList.toggle('open', i === n); el.firstChild.setAttribute('aria-expanded', String(i === n)); if (i === n && root.isConnected && root.scrollHeight > root.clientHeight) root.scrollTop = el.offsetTop - 6; });
-  c.mark(0);
-  // Enough room for the longest comment, so nothing moves when another one is opened.
-  const twin = c.notes.cloneNode(true), seen = new Map(); gauge.append(twin);
-  c.notesTall = w => { if (!seen.has(w)) { twin.style.width = `${w}px`; seen.set(w, Math.max(...all.map((_, i) => { c.mark(i, twin); return Math.ceil(twin.getBoundingClientRect().height); }))); } return seen.get(w); };
-  add(c.notes, () => {
-    if (!near() || at.walking && (at.hurt !== c.key || at.ring < .3)) return null;
-    const v = stepView(c), o = alive() * is.show * clamp((at.walking ? at.ring - .3 : 1) * 2, 0, 1) * (cam.s > v.s * 1.12 ? 0 : 1); if (o < .02) return null;
-    c.notes.style.maxHeight = `${v.most}px`;
-    return narrow() ? { x: room().x, y: sy(c.y + c.h) + v.text + 14, w: v.nw, o } : { x: sx(c.x + c.w) + ASIDE, y: Math.max(room().y, sy(c.y)), w: v.nw, o };
   });
 }
 /** Pins sit on the control they are about. Ones that would touch move apart. */
@@ -363,7 +387,7 @@ function placeLabels() {
 }
 
 // --- drawing --------------------------------------------------------------------------
-const INK = ['tray', 'pane', 'edge', 'wire', 'accent', 'sketch', 'sketch-ink', 'sketch-line', 'sketch-fill', 'new', 'empty', 'shade', 'low', 'medium', 'high', 'critical', 'flag'];
+const INK = ['card', 'pane', 'edge', 'wire', 'accent', 'sketch', 'sketch-ink', 'sketch-line', 'sketch-fill', 'new', 'empty', 'shade', 'low', 'medium', 'high', 'critical', 'flag'];
 function palette() { const s = getComputedStyle(root); for (const k of INK) C[k] = s.getPropertyValue(`--${k}`).trim(); sprites.clear(); wake(); }
 const inView = (r, m = 700) => sx(r.x + r.w + m) > 0 && sx(r.x - m) < W && sy(r.y + r.h + m) > 0 && sy(r.y - m) < H;
 const path = (r, rad) => { ctx.beginPath(); ctx.roundRect(r.x, r.y, r.w, r.h, rad); };
@@ -371,7 +395,7 @@ const path = (r, rad) => { ctx.beginPath(); ctx.roundRect(r.x, r.y, r.w, r.h, ra
 const sprites = new Map();
 function soft(c, blur, color, grow = 0, dy = 0) {
   grow += rim(c);
-  const key = `${c.w | 0},${c.h | 0},${blur},${color},${grow}`, r = B.ios ? roundOf(c.w, c.h) : 30, q = 8, m = blur * 2 + grow;
+  const key = `${c.w | 0},${c.h | 0},${blur},${color},${grow}`, r = handheld() ? roundOf(c.w, c.h) : 30, q = 8, m = blur * 2 + grow;
   if (!sprites.has(key)) {
     const s = document.createElement('canvas'), g = s.getContext('2d'); s.width = Math.ceil((c.w + m * 2) / q); s.height = Math.ceil((c.h + m * 2) / q);
     g.shadowColor = color; g.shadowBlur = blur * 2 / q; g.shadowOffsetX = 4000; g.fillStyle = '#000'; g.beginPath(); g.roundRect((m - grow) / q - 4000, (m - grow) / q, (c.w + grow * 2) / q, (c.h + grow * 2) / q, (r + grow) / q); g.fill();
@@ -380,11 +404,11 @@ function soft(c, blur, color, grow = 0, dy = 0) {
   ctx.drawImage(sprites.get(key), c.x - m, c.y - m + dy, c.w + m * 2, c.h + m * 2);
 }
 function picture(src, c) {
-  const p = pics.get(src); if (!p?.mips.length) { path(c, B.ios ? roundOf(c.w, c.h) : 24); ctx.fillStyle = C.empty; ctx.fill(); return; }
+  const p = pics.get(src); if (!p?.mips.length) { path(c, handheld() ? roundOf(c.w, c.h) : 24); ctx.fillStyle = C.empty; ctx.fill(); return; }
   const need = c.w * cam.s * dpr; let m = p.mips[0]; for (const q of p.mips) if (q.width >= need) m = q;
   ctx.drawImage(m, c.x, c.y, c.w, c.h);
 }
-/** The phone around a screen of an iPhone app, and the Dynamic Island, which simulator pictures leave out. */
+/** The phone around a screen, and the Dynamic Island, which simulator pictures leave out. */
 function phoneAround(c, src) {
   const b = rim(c), r = roundOf(c.w, c.h), out = { x: c.x - b, y: c.y - b, w: c.w + b * 2, h: c.h + b * 2 }, u = c.w / 402;
   ctx.fillStyle = '#1c1c1e'; path(out, r + b); ctx.roundRect(c.x, c.y, c.w, c.h, r); ctx.fill('evenodd');
@@ -393,7 +417,7 @@ function phoneAround(c, src) {
 }
 function sketch(c) {
   const f = c.step.wireframe, pad = c.w * .07, u = c.w / 1024;
-  path(c, B.ios ? roundOf(c.w, c.h) : 24); ctx.fillStyle = C.sketch; ctx.fill(); ctx.strokeStyle = C['sketch-line']; ctx.lineWidth = Math.max(3, 1 / cam.s); ctx.stroke();
+  path(c, handheld() ? roundOf(c.w, c.h) : 24); ctx.fillStyle = C.sketch; ctx.fill(); ctx.strokeStyle = C['sketch-line']; ctx.lineWidth = Math.max(3, 1 / cam.s); ctx.stroke();
   ctx.textBaseline = 'middle'; const font = (n, w) => `${w} ${n * Math.max(u, .6)}px -apple-system, "SF Pro Display", "Segoe UI", system-ui, sans-serif`;
   ctx.fillStyle = C['sketch-ink']; ctx.font = font(52, 650); ctx.fillText(f?.title ?? c.step.label, c.x + pad, c.y + 92 * Math.max(u, .6), c.w - pad * 2 - 160 * u);
   ctx.font = font(34, 500); ctx.textAlign = 'right'; ctx.fillText('Sketch', c.x + c.w - pad, c.y + 92 * Math.max(u, .6), 130 * Math.max(u, .6)); ctx.textAlign = 'left';
@@ -422,10 +446,10 @@ function drawIsland(is, base) {
   for (const [c, a] of list) { const g = c.kind !== 'prop' && GLOW[c.worst]; if (g) { ctx.globalAlpha = a * g[2] * clamp(1.15 - cam.s * .9, .4, 1); soft(c, g[0], C[c.worst], g[1]); } }
   for (const [c, a] of list) {
     ctx.globalAlpha = a; soft(c, 22, C.shade, 0, 14);
-    if (c.kind === 'prop') { sketch(c); if (B.ios) phoneAround(c); continue; }
+    if (c.kind === 'prop') { sketch(c); if (handheld()) phoneAround(c); continue; }
     const src = c.node ? pageShot(c.node) : c.step.screenshot; picture(src, c); path(c, roundOf(c.w, c.h));
     if (sweeping() && (c.node || !pics.get(c.step.screenshot)?.mips.length)) sweep(c);
-    if (B.ios) phoneAround(c, src);
+    if (handheld()) phoneAround(c, src);
     const hot = c.key === newest(); ctx.strokeStyle = hot ? C.accent : c.worst ? C[c.worst] : C.edge; ctx.lineWidth = (hot ? 3 : c.worst ? 2 : 1) / cam.s; ctx.stroke();
   }
   ctx.globalAlpha = 1;
@@ -454,9 +478,29 @@ function sweep(c) {
 }
 function drawTray(is, a) {
   if (a < .01 || !is.seen || !inView(is.seen)) return;
-  path(is.seen, 24 / home.s); ctx.globalAlpha = a * (1 - is.ghost); ctx.fillStyle = C.tray; ctx.fill();
-  ctx.globalAlpha = a; ctx.strokeStyle = is.ghost > .5 ? C.wire : C.edge; ctx.lineWidth = 1 / cam.s; if (is.ghost > .5) ctx.setLineDash([5 / cam.s, 5 / cam.s]); ctx.stroke(); ctx.setLineDash([]);
-  if (is.lit > 0) { ctx.globalAlpha = a * Math.min(1, is.lit * 2); ctx.strokeStyle = C.accent; ctx.lineWidth = 3 / cam.s; ctx.stroke(); } ctx.globalAlpha = 1;
+  const { tray, seen, small } = is, u = seen.w / tray.w / home.s, r = (small ? 14 : 20) * u, pw = tray.px.pic.w * u, ph = tray.px.pic.h * u;
+  path(seen, r); ctx.globalAlpha = a; ctx.fillStyle = C.card; ctx.fill();
+  drawCover(is, a, { x: seen.x, y: seen.y, w: pw, h: small ? seen.h : ph }, r, u); path(seen, r);
+  ctx.globalAlpha = a; ctx.strokeStyle = C.edge; ctx.lineWidth = 1 / cam.s; ctx.stroke();
+  const lit = cards.get(newest())?.is === is ? 1 : is.lit;
+  if (lit > 0) { ctx.globalAlpha = a * Math.min(1, lit * 2); ctx.strokeStyle = C.accent; ctx.lineWidth = 3 / cam.s; ctx.stroke(); } ctx.globalAlpha = 1;
+}
+/** The picture on a tile, cut to the tile's own corners. A page shows its top. */
+function drawCover(is, a, box, r, u) {
+  const c = coverOf(is); if (!c) return;
+  const src = c.step.screenshot, ratio = c.w / c.h, has = !!pics.get(src)?.mips.length;
+  ctx.save(); path(is.seen, r); ctx.clip(); ctx.beginPath(); ctx.rect(box.x, box.y, box.w, box.h); ctx.clip();
+  ctx.globalAlpha = a * (1 - is.ghost * .5);
+  if (!handheld()) {
+    ctx.fillStyle = C.empty; ctx.fillRect(box.x, box.y, box.w, box.h);
+    const k = Math.max(box.w / c.w, box.h / c.h), at = { x: box.x, y: box.y, w: c.w * k, h: c.w * k / ratio };
+    if (has) picture(src, at); if (sweeping() && !has) { ctx.beginPath(); ctx.rect(box.x, box.y, box.w, box.h); sweep(at); }
+  } else {
+    // Beside the words there is only room for the top of a phone's page.
+    const { w } = is.small ? { w: 0 } : coverSize(is.tray.px.w), k = is.small ? box.w : w * u * (c.w / CELL.w), h = k / ratio, at = { x: box.x + (box.w - k) / 2, y: is.small ? box.y : box.y + (box.h - h) / 2, w: k, h };
+    ctx.save(); if (!is.small) { path(at, roundOf(at.w, at.h)); ctx.clip(); } picture(src, at); ctx.restore(); if (!is.small) phoneAround(at, src);
+  }
+  ctx.restore();
 }
 // The rest of the screen dims, and a clean outline draws itself around the control the open comment is about.
 function spotlight(c, u) {
@@ -466,29 +510,13 @@ function spotlight(c, u) {
   if (size) { ctx.beginPath(); ctx.rect(c.x, c.y, c.w, c.h); ctx.roundRect(m.x, m.y, m.w, m.h, r); ctx.fillStyle = `rgba(0,0,0,${.2 * u})`; ctx.fill('evenodd'); }
   const len = 2 * (m.w + m.h) - 8 * r + 2 * Math.PI * r; path(m, r); ctx.lineCap = 'round'; if (u < 1) ctx.setLineDash([len * u, len]); ctx.strokeStyle = C.flag; ctx.lineWidth = 3 / cam.s; ctx.stroke(); ctx.setLineDash([]); ctx.restore();
 }
-// Simulated users on their way through the approved workflows.
-let crowd = null;
-function walkers(t) {
-  crowd ??= WF.filter(w => tested(D[w.id])).flatMap(w => {
-    const pts = mainCards(island(w.id)).map(c => [c.hx + c.w / 2, c.hy + c.h / 2]), len = [0];
-    for (let i = 1; i < pts.length; i++) len.push(len[i - 1] + Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]));
-    return pts.length < 2 ? [] : Array.from({ length: B.runsPerWorkflow }, (_, i) => ({ pts, len, wait: i * 620 + WF.indexOf(w) * 240, v: 1.05 + (i * 37 % 10) / 22, off: (i % 3 - 1) * 110 }));
-  });
-  for (const [i, p] of crowd.entries()) {
-    const T = p.len.at(-1), go = t - 1500 - p.wait; if (go < 0) continue;
-    const d = still.matches ? T * ((i % 5) + .5) / 5 : (go * p.v) % (T + 900); if (d > T) continue;
-    const k = Math.max(1, p.len.findIndex(l => l >= d)), f = (d - p.len[k - 1]) / (p.len[k] - p.len[k - 1] || 1), x = lerp(p.pts[k - 1][0], p.pts[k][0], f), y = lerp(p.pts[k - 1][1], p.pts[k][1], f) + p.off;
-    ctx.beginPath(); ctx.arc(x, y, 5 / cam.s, 0, 7); ctx.fillStyle = C.accent; ctx.fill(); ctx.lineWidth = 2 / cam.s; ctx.strokeStyle = '#fff'; ctx.stroke();
-  }
-}
-function draw(t) {
+function draw() {
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.globalAlpha = 1; ctx.clearRect(0, 0, W, H); // the page's own background shows through
   ctx.setTransform(dpr * cam.s, 0, 0, dpr * cam.s, dpr * (W / 2 - cam.x * cam.s), dpr * (H / 2 - cam.y * cam.s)); ctx.imageSmoothingQuality = 'high';
   const light = trayLight();
   for (const is of islands) if (is.w) drawTray(is, light * (1 - is.on));
-  for (const is of [...islands].sort((a, b) => a.on - b.on)) drawIsland(is, is.w ? Math.max(is.on, light) : is.on);
+  for (const is of [...islands].sort((a, b) => a.on - b.on)) drawIsland(is, is.w ? 1 : is.on);
   const c = focus(); if (c?.step?.friction.length && c.kind !== 'prop' && at.ring > 0 && c.dim < .5) spotlight(c, at.ring);
-  if (at.done === 'approve') walkers(t - at.since); else crowd = null;
 }
 const smooth = u => u < .5 ? 4 * u * u * u : 1 - Math.pow(-2 * u + 2, 3) / 2;
 let prev = 0;
@@ -501,21 +529,20 @@ function tick(t) {
   const open = scene(), close = focus();
   for (const is of islands) {
     const here = is === open;
-    near(is, 'on', here ? 1 : 0); near(is, 'ghost', D[is.id]?.verdict === 'not_real' ? 1 : 0); near(is, 'near', here && close ? 1 : 0);
+    near(is, 'on', here ? 1 : 0); near(is, 'ghost', is.w && stageOf(is.w) === 'out' ? 1 : 0); near(is, 'near', here && close ? 1 : 0);
     if (t >= is.until - 140 || calm()) near(is, 'show', here ? 1 : 0);
     if (is.lit > 0) { is.lit = calm() ? 0 : Math.max(0, is.lit - dt / 3000); dirty = true; }
     if (is.slide) { const { from, t0, ms } = is.slide, u = clamp((t - t0) / ms, 0, 1), e = smooth(u); is.seen = Object.fromEntries(['x', 'y', 'w', 'h'].map(k => [k, lerp(from[k], is.tray[k], e)])); if (u >= 1) is.slide = null; dirty = true; }
     for (const c of is.cards) {
       if (c.move) { const u = clamp((t - c.move.t0) / c.move.ms, 0, 1), e = smooth(u); c.x = lerp(c.move.from[0], c.move.to[0], e); c.y = lerp(c.move.from[1], c.move.to[1], e); if (u >= 1) c.move = null; dirty = true; }
       if (c.tie < 1 && here && !c.move) { c.tie = calm() ? 1 : Math.min(1, c.tie + dt / 600); dirty = true; }
-      near(c, 'a', (here ? c.live : c.kind === 'now') ? 1 : 0); near(c, 'dim', here && close && close !== c ? 1 : 0);
+      near(c, 'a', here && c.live ? 1 : 0); near(c, 'dim', here && close && close !== c ? 1 : 0);
     }
   }
   if (!at.walking && at.ring < 1) near(at, 'ring', 1);
   if (sweeping()) dirty = true;
-  if (at.done === 'approve' && !still.matches) dirty = true;
-  if (!dirty || race) return; dirty = false;
-  placeLabels(); draw(t);
+  if (!dirty) return; dirty = false;
+  placeLabels(); draw();
 }
 
 // --- hands ----------------------------------------------------------------------------
@@ -530,7 +557,7 @@ function zoomAt(px, py, k) {
 function grab() { if (at.walking) { hush(); at.mode = 'step'; renderDock(); } stop(); glide = null; clearTimeout(quiet); }
 function landed() {
   clearTimeout(quiet); quiet = setTimeout(() => {
-    if (at.done || race || fingers.size) return;
+    if (page || fingers.size) return;
     const r = room(), cx = cam.x + (r.x + r.w / 2 - W / 2) / cam.s, cy = cam.y + (r.y + r.h / 2 - H / 2) / cam.s, away = b => Math.hypot(Math.max(b.x - cx, 0, cx - b.x - b.w), Math.max(b.y - cy, 0, cy - b.y - b.h));
     const nearest = (list, of) => list.reduce((a, b) => !a || away(of(b)) < away(of(a)) ? b : a, null), c = focus(), zoom = cam.s / here().s;
     if (at.mode === 'home') { const is = zoom > 1.25 && nearest(islands.filter(i => i.tray), i => i.tray); if (is) return goRoute(is.id); strayed(rest(home, cam)); return fly(rest(home, cam), 260); }
@@ -540,8 +567,7 @@ function landed() {
     strayed(rest(here(), cam)); fly(rest(here(), cam), 260);
   }, 140);
 }
-const overText = e => e.target.closest?.('.notes') && e.target.closest('.notes').scrollHeight > e.target.closest('.notes').clientHeight + 1;
-stage.addEventListener('pointerdown', e => { if (e.button > 1 || e.target.closest('#float,#race') || overText(e)) return; tabbed = false; fingers.set(e.pointerId, { x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY }); if (fingers.size === 1) moved = false; vel = { x: 0, y: 0 }; glide = null; lastT = e.timeStamp; });
+stage.addEventListener('pointerdown', e => { if (e.button > 1 || false) return; tabbed = false; fingers.set(e.pointerId, { x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY }); if (fingers.size === 1) moved = false; vel = { x: 0, y: 0 }; glide = null; lastT = e.timeStamp; });
 addEventListener('pointermove', e => {
   const f = fingers.get(e.pointerId); if (!f) return;
   if (!moved && Math.hypot(e.clientX - f.x0, e.clientY - f.y0) < 6) return;
@@ -557,9 +583,9 @@ const lift = e => {
   if (!calm() && e.timeStamp - lastT < 60 && flick > .1) glide = vel; else landed();
 };
 addEventListener('pointerup', lift); addEventListener('pointercancel', lift);
-stage.addEventListener('click', e => { if (moved) { e.stopPropagation(); e.preventDefault(); moved = false; return; } if ([stage, cv, layer].includes(e.target) && !race && !skipWalk() && !at.done) up(); }, true);
+stage.addEventListener('click', e => { if (moved) { e.stopPropagation(); e.preventDefault(); moved = false; return; } if ([stage, cv, layer].includes(e.target) && !skipWalk() && !at.done) up(); }, true);
 stage.addEventListener('wheel', e => {
-  if (race || overText(e)) return; e.preventDefault(); grab();
+  e.preventDefault(); grab();
   const k = e.deltaMode === 1 ? 33 : 1;
   if (e.ctrlKey || e.metaKey) zoomAt(e.clientX, e.clientY, Math.exp(-clamp(e.deltaY * k, -60, 60) * .011)); else { cam.x += e.deltaX * k / cam.s; cam.y += e.deltaY * k / cam.s; leash(); wake(); }
   landed();
@@ -568,14 +594,13 @@ let pinch0 = 1;
 stage.addEventListener('gesturestart', e => { e.preventDefault(); pinch0 = 1; grab(); }); stage.addEventListener('gesturechange', e => { e.preventDefault(); zoomAt(e.clientX, e.clientY, e.scale / pinch0); pinch0 = e.scale; landed(); });
 
 // --- the window ------------------------------------------------------------------------
-function measure() { W = innerWidth; H = innerHeight; dpr = Math.min(2, devicePixelRatio || 1); cv.width = W * dpr; cv.height = H * dpr; TOP = $('#top').offsetHeight || 64; root.style.setProperty('--top', `${TOP}px`); wake(); }
+function measure() { W = innerWidth; H = innerHeight; dpr = Math.min(2, devicePixelRatio || 1); cv.width = W * dpr; cv.height = H * dpr; wake(); }
 let sizing = 0;
 // Laid out again for every new size, so dragging the window gives the same result as opening it that way.
 addEventListener('resize', () => { sizing ||= requestAnimationFrame(() => {
   sizing = 0; const was = narrow(); measure(); stop(); glide = null;
   if (at.walking) { hush(); at.mode = 'route'; at.key = null; renderDock(); }
   // Drawing the panel again would steal the cursor from someone who is typing.
-  if (was !== narrow() && !document.activeElement?.matches('#dock input')) { renderTop(); renderDock(); } else { renderTop(); sizeDock(); }
-  if (race) return race.fit();
+  renderTop(); if (document.activeElement?.matches('#panel textarea')) { sizeDock(); sizePanel(); } else { renderDock(); if (was !== narrow()) renderDock(); }
   layHome(); const open = scene(); if (open) arrange(open); islands.forEach(is => moveCards(is, 0)); Object.assign(cam, view());
 }); });

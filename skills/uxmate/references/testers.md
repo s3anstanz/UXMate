@@ -6,6 +6,8 @@ Start every assignment from a clean session. Use your own browser tool, or write
 
 Read `offLimits` and `setup` in `config.json` first, and keep to them. `uxmate` refuses off-limits pages by itself, but your own browser tool does not. If the limits stop an assignment, use `blocked` and say so.
 
+**Never type over an answer that is already there.** `fill` replaces everything a field holds, and many apps save as you type, so the old answer is lost. Look at what the field holds first. Test on a record you made, or on an empty field. If the only field you can reach holds someone's answer, leave it alone, use `blocked`, and say so.
+
 ## Lenses
 
 **`ux`: simulated user.** Tell this tester only the persona and the goal. Do not share the steps, code, or routes. They see only the screen. Before each action they note what they expect to happen, what else they considered, and their confusion: none, some, or lost. They may give up, and should after about twice the usual number of steps. Report wrong turns, dead ends, and moments of confusion as `ux` findings. Failure is a lead. Success only proves that the path is possible, because AI testers are more patient and capable than people.

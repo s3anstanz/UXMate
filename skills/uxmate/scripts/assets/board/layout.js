@@ -88,34 +88,36 @@ const Layout = (() => {
     return { ...pick, fits: pick.h <= room.h };
   }
 
-  /** Equal trays in rows, each with a heading and its screens. An item: n screens and head(width). */
-  function shelf(items, room, o) {
-    const longest = Math.max(1, ...items.map(i => i.n)), most = Math.max(o.least, Math.min(o.most, room.h * .45 * o.aspect)), cozy = Math.min(o.cozy, Math.floor(most));
-    const lay = (C, c, k) => {
-      const w = Math.max(across(c, k, o.between), Math.min(o.narrowest, room.w - 2 * o.pad)) + 2 * o.pad, trays = [], H = k / o.aspect;
+  /**
+   * Groups of tiles, one group under the other. A tile has one picture with its words below it. In a `small` group the
+   * picture sits beside the words. A group: head(width) for its title, or none, and items with the height of their words.
+   * `pic(width)` gives the height of a picture in a tile that wide. The widest tiles that fit win; if they would be too
+   * narrow to read, comfortable ones that scroll.
+   */
+  function wall(groups, room, o) {
+    const longest = Math.max(1, ...groups.map(g => g.items.length));
+    const lay = C => {
+      const w = Math.floor(Math.min(o.most, (room.w - (C - 1) * o.gap) / C)), H = o.pic(w), out = [], wide = across(C, w, o.gap);
       let y = 0;
-      for (let i = 0; i < items.length; i += C) {
-        const line = items.slice(i, i + C).map((it, j) => {
-          const head = it.head(w), x = j * (w + o.gap), rows = Math.ceil(it.n / c);
-          return { x, y, w, h: head + across(rows, H, o.between) + o.pad, frames: Array.from({ length: it.n }, (_, f) => ({ x: x + o.pad + f % c * (k + o.between), y: y + head + Math.floor(f / c) * (H + o.between) })) };
-        });
-        const h = Math.max(...line.map(t => t.h)); line.forEach(t => { t.h = h; trays.push(t); }); y += h + o.gap;
+      for (const g of groups) {
+        const title = g.head ? g.head(wide) : 0, tiles = [], top = y;
+        y += title;
+        for (let i = 0; i < g.items.length; i += C) {
+          const line = g.items.slice(i, i + C), words = Math.max(...line.map(head => head(g.small ? w - o.thumb : w))), h = g.small ? Math.max(o.low, words) : H + words;
+          line.forEach((_, j) => tiles.push({ x: j * (w + o.gap), y, w, h, pic: g.small ? { w: o.thumb, h } : { w, h: H } }));
+          y += h + o.gap;
+        }
+        out.push({ x: 0, y: top, w: wide, tiles }); y += o.apart - o.gap;
       }
-      return { C, c, k, trays, w: across(Math.min(C, items.length), w, o.gap), h: y - o.gap };
+      return { C, k: w, groups: out, w: wide, h: y - o.apart };
     };
     let best = null, roomy = null;
-    for (let C = 1; C <= Math.min(Math.max(1, items.length), 8); C++) {
-      const inner = (room.w - (C - 1) * o.gap) / C - 2 * o.pad;
-      if (C > 1 && inner < o.narrowest) break;
-      for (let c = 1; c <= longest; c++) {
-        const k = Math.floor(Math.min(most, (inner - (c - 1) * o.between) / c));
-        if (k < o.least) break;
-        const p = lay(C, c, k), area = p.w * p.h;
-        if (p.h <= room.h && (!best || k > best.k || k === best.k && area < best.w * best.h)) best = p;
-        if (k >= cozy && (!roomy || p.h < roomy.h)) roomy = p;
-      }
+    for (let C = 1; C <= Math.min(longest, 8); C++) {
+      const p = lay(C); if (C > 1 && p.k < o.least) break;
+      if (p.h <= room.h && (!best || p.k > best.k)) best = p;
+      if (C === 1 || p.k >= Math.min(o.cozy, o.most)) roomy = p;
     }
-    const pick = best && (best.k >= cozy || !roomy) ? best : roomy ?? lay(1, 1, Math.max(1, Math.floor(Math.min(o.most, room.w - 2 * o.pad))));
+    const pick = best && best.k >= o.cozy ? best : roomy;
     return { ...pick, fits: pick.h <= room.h };
   }
 
@@ -163,5 +165,5 @@ const Layout = (() => {
     return { ...p, fits: p.h <= room.h && p.w <= room.w };
   }
 
-  return { lanesOf, worst, place, story, shelf, web };
+  return { lanesOf, worst, place, story, wall, web };
 })();

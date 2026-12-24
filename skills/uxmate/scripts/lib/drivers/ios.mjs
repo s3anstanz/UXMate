@@ -137,6 +137,8 @@ export function iosDriver(api, config, { approveActions = false, patience = 1500
     if (same.length !== 1) return 'It was not on the screen';
     return sensitive ? 'It said something else' : `It said ${quote(same[0].name)}`;
   }
+  /** The words a control shows, for a check that only gave its name in the code. */
+  const onScreen = (found, { name }) => (name === undefined && !sensitive && found.length === 1 && found[0].name ? { name: found[0].name } : {});
   /**
    * Waits for an expected outcome, on a screen that has stopped changing. A screen that cannot be read
    * throws, so "it did not happen" is never confused with "it could not be checked". A loading screen is
@@ -157,13 +159,13 @@ export function iosDriver(api, config, { approveActions = false, patience = 1500
       const found = findAll(current.tree, locator);
       if (absent ? !found.length : found.length === 1 && (on === undefined || found[0].on === on) && (value === undefined || found[0].value === value)) {
         if (current.waiting) waitedFor = current.signature;
-        return { passed: true };
+        return { passed: true, ...onScreen(found, locator) };
       }
     } while (Date.now() < until);
     if (!still) throw Error('iOS screen did not settle');
     if (current.waiting) waitedFor = current.signature;
     if (!current.tree.length) throw Error('The iOS screen was empty, so it could not be checked');
-    return { passed: false, saw: said(current.tree, locator, absent, value) };
+    return { passed: false, saw: said(current.tree, locator, absent, value), ...onScreen(findAll(current.tree, locator), locator) };
   }
   async function launch(initial) {
     if (!initial) await mobile('terminateApp', { bundleId });
@@ -279,13 +281,16 @@ export function iosDriver(api, config, { approveActions = false, patience = 1500
         await call(hit.path + '/click', {});
         if (fill) {
           await foreground();
+          const readable = hit.control.type !== 'SecureTextField';
+          const holds = async () => (await call(hit.path + '/attribute/value')) ?? '';
           await call(hit.path + '/clear', {});
+          // WebDriverAgent takes a field that holds only spaces for an empty one, so those are deleted one by one.
+          const left = readable ? await holds() : '';
+          if (left && !left.trim()) await call(hit.path + '/value', { text: '\b'.repeat(left.length) });
           await call(hit.path + '/value', { text });
-          if (
-            hit.control.type !== 'SecureTextField' &&
-            (await call(hit.path + '/attribute/value')) !== text
-          )
-            throw Error('Text field did not accept the requested input');
+          const now = readable ? await holds() : text;
+          if (now !== text)
+            throw Error('Text field did not accept the requested input.' + (sensitive ? '' : ` It holds ${quote(now)}`));
         }
         break;
       }
