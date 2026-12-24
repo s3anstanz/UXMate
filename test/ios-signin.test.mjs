@@ -48,8 +48,8 @@ function mac() {
   return { sim, phones, ran, names: () => [...phones.values()].map(p => p.name) };
 }
 /** Runs the sign-in process inside this one, on the pretend Mac. */
-async function signingIn(t, dir, m, more = {}) {
-  const ended = serveSignIn(dir, { phone: { sim: m.sim, show: async () => { m.shown = true; }, verify: () => build, pause: 1 }, ...more });
+async function signingIn(t, dir, m, { patience, ...more } = {}) {
+  const ended = serveSignIn(dir, { phone: { sim: m.sim, show: async () => { m.shown = true; }, verify: () => build, pause: 1, ...(patience ? { patience } : {}) }, ...more });
   t.after(async () => { await forgetSession(dir); await ended; });
   await until(async () => m.shown && !(await signInStatus(dir)).checking);
   return { ended };
@@ -65,8 +65,8 @@ test('the person signs in once by hand, and the simulator is kept for this audit
   await until(async () => (await signInStatus(dir)).state === 'done');
   const [phone] = m.phones.values();
   assert.equal(await signedInPhone(dir), phone.udid);
-  const after = m.ran.slice(m.ran.findLastIndex(r => r.startsWith('install')) + 2).filter(r => !r.startsWith('list')).map(r => r.split(' ')[0]);
-  assert.deepEqual([after[0], after[1], new Set(after.slice(2, -2)), ...after.slice(-2)], ['terminate', 'launch', new Set(['io']), 'terminate', 'shutdown'], 'the app opens again before its picture, so nothing iOS asked is in it');
+  const after = m.ran.slice(m.ran.findLastIndex(r => r.startsWith('install')) + 2).filter(r => !/^(list|io)/.test(r)).map(r => r.split(' ')[0]);
+  assert.deepEqual(after, ['terminate', 'shutdown', 'bootstatus', 'launch', 'terminate', 'shutdown'], 'a restart before the picture clears what iOS was asking');
   assert.equal(phone.state, 'Shutdown', 'only a simulator that is off can be copied');
   assert.ok(m.ran.some(r => r.startsWith('install') && r.endsWith(build.app)));
   await forgetSession(dir);
@@ -90,12 +90,17 @@ test('a simulator that is closed or never signed in to is removed, and says why'
   assert.equal(n.phones.size, 0);
 });
 
-test('closing the simulator right after signing in does not lose the sign-in', async t => {
-  const dir = project(), m = mac(), { sim } = m;
-  m.sim = async (cmd, ...a) => { if (cmd === 'io') { [...m.phones.values()][0].state = 'Shutdown'; throw Error('No device is booted'); } return sim(cmd, ...a); };
-  await signingIn(t, dir, m); await confirmSignIn(dir);
-  await until(async () => (await signInStatus(dir)).state !== 'open');
-  assert.deepEqual([(await signInStatus(dir)).state, m.phones.size], ['done', 1]);
+test('closing the simulator right after signing in does not lose the sign-in, or hold it up', async t => {
+  for (const good of [1, 0]) {
+    const dir = project(), m = mac(), { sim } = m, shot = join(dir, '.uxmate', 'live-first.png'); let n = 0;
+    writeFileSync(shot, 'another account');
+    // A real simulator that is off never answers when it is asked for a picture.
+    m.sim = async (cmd, ...a) => { if (cmd === 'io' && n++ >= good) { [...m.phones.values()][0].state = 'Shutdown'; return new Promise(() => {}); } return sim(cmd, ...a); };
+    await signingIn(t, dir, m, { patience: 50 }); await confirmSignIn(dir);
+    await until(async () => (await signInStatus(dir)).state !== 'open');
+    assert.deepEqual([(await signInStatus(dir)).state, m.phones.size], ['done', 1]);
+    if (good) assert.deepEqual(readFileSync(shot), PNG, 'the last picture before it closed'); else assert.ok(!existsSync(shot), 'no picture of another account');
+  }
 });
 
 test('a simulator left by a sign-in process that was stopped is removed', async () => {

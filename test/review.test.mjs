@@ -1099,6 +1099,8 @@ test('a problem that is being fixed stays in the list until the workflow is back
   await page.reload(); await visit(page, /Flow a/);
   await list.getByRole('heading', { name: '2 problems' }).waitFor(); await list.getByText('Your agent has this now.').waitFor();
   assert.equal(await list.getByText(/No problems left|found no problems/).count(), 0); await page.locator('#say').getByText('Flow a. 1 step, 2 problems.').waitFor({ state: 'attached' });
+  await page.locator('#top').getByRole('button', { name: 'More' }).click(); await page.getByRole('button', { name: /text|list/i }).first().click();
+  await page.locator('dialog [data-wf=a]').getByRole('heading', { name: '2 problems' }).waitFor(); assert.equal(await page.locator('dialog [data-wf=a]').getByText('sent to your agent to fix').count(), 2); await page.keyboard.press('Escape');
   for (const { id } of readState(dir, 'assignments').assignments.filter(a => a.workflowId === 'a')) writeState(dir, `results/${id}`, { assignmentId: id, by: 'qa-1', outcome: 'passed', notes: 'ok' });
   finishItem(dir, 'a'); await page.reload(); await visit(page, /Flow a/);
   await list.getByRole('heading', { name: 'No problems left' }).waitFor(); await list.getByText('Nothing is left to fix in this workflow.').waitFor(); await list.getByRole('heading', { name: 'Your agent fixed' }).waitFor();
@@ -1110,8 +1112,10 @@ test('a problem on a screen that several workflows use counts once on the board,
   const web = [flow('a', { steps: on('http://x.test/deals/1') }), flow('b', { steps: [...on('http://x.test/deals/2'), step('two', [], { ...shot('two'), url: 'http://x.test/deals/3', friction })] }), flow('c', { steps: on('http://x.test/settings') }), flow('d', { steps: on() })];
   const { page } = await board(t, web);
   await page.locator('#dock').getByRole('heading', { name: 'Check 4 workflows. Your agent found 4 problems' }).waitFor();
+  const small = await board(t, ['a', 'b'].map(id => flow(id, { steps: [step('one', [], { phone: { ...shot('one'), url: 'http://x.test/deals' }, friction })] })));
+  await small.page.locator('#dock').getByRole('heading', { name: 'Check 2 workflows. Your agent found 1 problem' }).waitFor();
   const ios = await board(t, ['a/1', 'a/2', 'b/1'].map((at, i) => flow(`f${i}`, { steps: on(`screen://${at}`) })));
-  await ios.page.locator('#dock').getByRole('heading', { name: 'Check 3 workflows. Your agent found 2 problems' }).waitFor();
+  await ios.page.locator('#dock').getByRole('heading', { name: 'Check 3 workflows. Your agent found 1 problem' }).waitFor();
 });
 
 test('a better way with as many steps as today does not say how many it saves', async t => {

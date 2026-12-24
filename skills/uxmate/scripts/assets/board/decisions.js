@@ -197,7 +197,7 @@ function renderPanel() {
   swap(el, h('h2', {}, title), h('p', { class: 'lead-in' }, lead),
     back ? becameOf(w, back) : null,
     ideas.length && other ? h('div', { class: 'tabs' }, seg('What to show', 'tab', [[broken ? `Problems ${broken}` : 'Better way', !onIdeas, show('problems')], [`Ideas ${ideas.length}`, onIdeas, show('ideas')]])) : null,
-    (onIdeas ? ideas : list).map(p => problemRow(p, p.spot === open)), onIdeas ? null : held.map(f => h('section', { class: `problem ${f.finding?.severity ?? ''}` }, h('div', { class: 'what' }, h('i', { 'aria-hidden': 'true' }), h('span', {}, h('b', {}, f.problem), h('small', {}, 'sent to your agent to fix'))))), onIdeas ? null : better,
+    (onIdeas ? ideas : list).map(p => problemRow(p, p.spot === open)), onIdeas ? null : held.map(f => h('section', { class: `problem ${f.finding?.severity ?? ''}` }, h('div', { class: 'what' }, h('i', { 'aria-hidden': 'true' }), h('span', {}, h('b', {}, f.problem), h('small', {}, TO_FIX))))), onIdeas ? null : better,
     wide.length ? h('section', { class: 'problem fact' }, h('p', {}, `${plural(wide.length, 'screen')} too wide for a phone. `, h('button', { class: 'text', 'data-k': 'wide', onclick: () => seePhone(w) }, 'See it on a phone'))) : null,
     failed.length ? h('section', { class: 'problem fact' }, failed.map(({ s, text }) => h('p', {}, `${dot(text)} `, h('small', {}, stepName(w, s))))) : null,
     shutNow || w.added || out || open ? null : h('section', { class: 'own all' }, step ? noteBox(spotOf(w.id, step.id), `Anything else about ${stepName(w, step)}?`, stepName(w, step), 'Save') : noteBox(w.id, `Anything else about “${w.title}”?`, `“${w.title}”`, 'Save')));
@@ -207,6 +207,7 @@ function renderPanel() {
 }
 /** What the agent was sent to fix that the list no longer has: the fix is being tested, or the agent already took it off. */
 const inWork = w => (sentOf(w)?.fixes ?? []).filter(f => !problemsOf(w).some(p => isAbout(f, asProblem(p), { steps: p.w.all })));
+const TO_FIX = 'sent to your agent to fix';
 /** How many of those are broken, and not an idea. */
 const brokenIn = held => held.filter(f => f.finding?.state !== 'ux').length;
 /** The name of the list, and what to know about it. */

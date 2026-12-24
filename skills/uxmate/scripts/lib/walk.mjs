@@ -247,7 +247,7 @@ async function record(dir, workflowId, { screens = ['desktop', 'phone'], from = 
     if (!options.approveActions && actions.some(a => a.type !== 'launch')) throw Error('Review the iOS workflow and login steps, then pass --approve-actions');
     options.skipLogin = workflow.skipLogin;
     out.platform = 'ios';
-  } else if (actions.some(a => a.type === 'back' || a.accessibilityIdentifier || a.container) || workflow.steps.some(s => expected(s).some(e => e.on !== undefined || e.value !== undefined) || s.friction.some(f => f.at?.accessibilityIdentifier || f.at?.container))) {
+  } else if (actions.some(a => a.type === 'back' || a.accessibilityIdentifier || a.container) || workflow.steps.some(s => expected(s).some(e => e.on !== undefined || e.value !== undefined) || s.friction.some(f => f.at && f.at.name === undefined))) {
     throw Error('Native locators (accessibilityIdentifier and container), back, and checks of a switch or of what a text field holds require an iOS project');
   }
   /** Puts each result in place as it comes, and tells the live page which step is next. */

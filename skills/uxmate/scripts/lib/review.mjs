@@ -358,8 +358,8 @@ export function boardData(dir, live, { crawl, walks = [] } = {}) {
     accurate: judged ? markedAccurate(dir, workflows).filter(id => !decisions[id]) : [], isFirstRun: !last.size,
     settledBefore: Object.keys(decisions).filter(id => memory.verdicts[id].run < memory.run), improvements: checkable, issues: memory.issues.filter(i => i.status === 'open'), base: workflowHash(workflows), runsPerWorkflow: LENSES.length, phone: phones[0] ?? PHONE, phones, ios,
     map: exploration ? buildMap(exploration, workflows) : null, limitHit: exploration?.limitHit ?? false,
-    // Which screen each step shows, so that a problem on a screen that several workflows use counts once. On an iPhone, what is in a list does not make it another screen.
-    screens: Object.fromEntries(workflows.map(w => [w.id, Object.fromEntries(w.steps.map(s => [s.id, s.url && shape(s.url)?.replace(/^(screen:\/\/[^/]+).*/, '$1')]))])),
+    // Which screen each step shows, so that a problem on a screen that several workflows use counts once. An iPhone screen has no address, and other data can make it look like another one, so there only the words count.
+    screens: Object.fromEntries(workflows.map(w => [w.id, Object.fromEntries(w.steps.map(s => [s, [s, s.phone, ...Object.values(s.otherPhones ?? {})].find(x => x?.url)?.url]).map(([s, url]) => [s.id, url && shape(url)?.replace(/^screen:.*/, 'screen')]))])),
     paths: Object.fromEntries(workflows.map(w => [w.id, [...new Set(w.steps.map(s => s.url && shape(s.url)).filter(Boolean))]])),
     coverage: exploration && !crawl && hasState(dir, 'inventory') ? coverage(readState(dir, 'inventory'), exploration, walkedUrls(dir, workflows)) : null,
   };

@@ -333,6 +333,7 @@ test('a screen without a heading is named after its largest text near the top, w
   const inBar = (name, more) => c('heading', name, '', { type: 'StaticText', containers: ['NavigationBar'], ...more });
   const back = c('button', 'Settings', 'BackButton', { containers: ['NavigationBar'] });
   assert.equal(screenOf([native, back, inBar('Tasks'), at('Today', 160, 41)]).title, 'Tasks', 'SwiftUI shows the title as text in the bar');
+  assert.equal(screenOf([native, inBar('3 left'), inBar('Tasks')]).title, 'Tasks', 'not other text in the bar');
   assert.equal(screenOf([c('heading', '', 'Submission', { type: 'NavigationBar' }), back, inBar('Sent form'), at('Today', 160, 41)]).title, 'Sent form');
   assert.equal(screenOf([native, back, at('Today', 160, 41), c('tab', 'Tasks')]).title, 'Tasks', 'the identifier holds the title once it scrolled away');
   assert.equal(screenOf([bar, back, ...work]).title, 'Work', 'a button in the bar is not the title');

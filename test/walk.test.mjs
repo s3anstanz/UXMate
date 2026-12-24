@@ -391,4 +391,6 @@ test('a problem in a web app cannot be placed by an iPhone identifier', async ()
   const dir = tempProject();
   writeState(dir, 'workflows', { workflows: [flow('w', [{ ...step('home', 'Open', { type: 'goto', url: '/' }), friction: [{ problem: 'p', why: 'w', severity: 'low', at: { accessibilityIdentifier: 'tasks.add' } }] }])] });
   await assert.rejects(walk(dir, 'w'), /accessibilityIdentifier.*require an iOS project/);
+  const state = readState(dir, 'workflows'); state.workflows[0].steps[0].friction[0].at = { name: 'Save', container: 'Dialog' }; writeState(dir, 'workflows', state);
+  await walk(dir, 'w').catch(e => assert.doesNotMatch(e.message, /iOS project/));
 });
