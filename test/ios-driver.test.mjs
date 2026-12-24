@@ -149,7 +149,7 @@ test('native walk launches once before login, clips off web passes and stops on 
 });
 
 test('different native screens stay distinct on the board and cannot match the web root', async () => {
-  const { shapeOf } = await import('../skills/uxmate/scripts/lib/crawl.mjs');
+  const { shapeOf } = await import('../skills/uxmate/scripts/lib/shape.mjs');
   const { coverage } = await import('../skills/uxmate/scripts/lib/coverage.mjs');
   assert.notEqual(shapeOf('screen://tasks'), shapeOf('screen://edit'));
   const result = coverage(

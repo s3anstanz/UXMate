@@ -3,26 +3,10 @@ import { basename, join } from 'node:path';
 import { openWeb, phonesFor } from './drivers/web.mjs';
 import { currentMarks } from './audit.mjs';
 import { stateDir, writeState } from './state.mjs';
+import { normalise, shapeOf } from './shape.mjs';
+import { readStyles, saveStyles } from './styles.mjs';
 import { isAllowed, isOffLimits, isRiskyLink } from './safety.mjs';
 import { reporter } from './underway.mjs';
-
-const ID_PART = /^(\d+|[0-9a-f]{8}-[0-9a-f-]{27}|[0-9a-f]{16,}|\d{4}-\d{2}-\d{2})$/i;
-
-/** Pages that differ only by an id or a query value share a shape. */
-export function shapeOf(url) {
-  const u = new URL(url);
-  if (u.protocol === 'screen:') return u.href;
-  const path = u.pathname.split('/').map(p => ID_PART.test(p) ? ':id' : p).join('/');
-  return [path, [...new Set(u.searchParams.keys())].sort().join('&'), u.hash].join('?');
-}
-
-/** Same page, same key. Plain anchors are dropped; "#/route" addresses are kept. */
-export function normalise(url, base) {
-  const u = new URL(url, base);
-  if (!/^#!?\//.test(u.hash)) u.hash = '';
-  if (u.pathname.length > 1) u.pathname = u.pathname.replace(/\/+$/, '') || '/';
-  return u.href;
-}
 
 /** An address on another site can hold a key anywhere in it, such as a payment link, so only the site is kept. */
 const shareable = (url, config) => {
@@ -37,7 +21,7 @@ const shareable = (url, config) => {
 export const brief = pages => pages.map(p => ({ ...p, controls: [] }));
 
 /** Opens the same pages again at a phone's size. The main phone fills "phone"; others fill "otherPhones". */
-async function photographOnPhone(dir, config, pages, device, main, shots, onPage) {
+async function photographOnPhone(dir, config, pages, device, main, shots, onPage, styles) {
   const driver = await openWeb(dir, config, { phone: true, viewport: { width: device.width, height: device.height } });
   const at = main ? `${shots}/phone` : `${shots}/phones/${device.id}`, folder = join(stateDir(dir), at);
   const keep = (p, shot) => { if (main) p.phone = shot; else (p.otherPhones ??= {})[device.id] = shot; };
@@ -55,6 +39,7 @@ async function photographOnPhone(dir, config, pages, device, main, shots, onPage
         continue;
       }
       await driver.screenshot(join(folder, file));
+      if (main) styles.push(await readStyles(driver, p.url, 'phone'));
       const wide = await driver.wide();
       keep(p, { device: device.id, screenshot: `${at}/${file}`, ...(wide ? { wide } : {}) });
     }
@@ -77,7 +62,7 @@ async function exploreWeb(dir, config, { seeds = [] }, report) {
   const driver = await openWeb(dir, config);
   // Each crawl has a folder of its own, so one that stops leaves the last one and its pictures as they were.
   const shots = `shots/pages/${Date.now()}`;
-  const pages = [], skipped = [], seen = new Set(), perShape = new Map();
+  const styles = [], pages = [], skipped = [], seen = new Set(), perShape = new Map();
   let limitHit = false;
   const skip = (url, reason) => skipped.push({ url: shareable(url, config), reason });
   const queue = [];
@@ -121,6 +106,7 @@ async function exploreWeb(dir, config, { seeds = [] }, report) {
       }
       const screenshot = `${shots}/${String(pages.length + 1).padStart(3, '0')}.png`;
       await driver.screenshot(join(stateDir(dir), screenshot));
+      styles.push(await readStyles(driver, landed, 'desktop'));
       const tree = await driver.tree();
       const links = tree.filter(c => c.href).map(c => ({ url: normalise(c.href, config.baseUrl), text: c.name }));
       pages.push({ url: landed, title: await driver.title(), screenshot, controls: tree.map(({ role, name }) => ({ role, name })), links: links.map(l => ({ ...l, url: shareable(l.url, config) })), ...driver.logs() });
@@ -129,11 +115,12 @@ async function exploreWeb(dir, config, { seeds = [] }, report) {
     }
   } finally { await driver.close(); }
 
-  if (pages.length) for (const [i, device] of phonesFor(config).entries()) await photographOnPhone(dir, config, pages, device, !i, shots, n => report.save({ pages: brief(pages), on: device.name, done: n }));
+  if (pages.length) for (const [i, device] of phonesFor(config).entries()) await photographOnPhone(dir, config, pages, device, !i, shots, n => report.save({ pages: brief(pages), on: device.name, done: n }), styles);
 
   const marks = currentMarks(dir);
   const result = { pages, skipped, limitHit, marks };
   writeState(dir, 'exploration', result);
+  saveStyles(dir, 'crawl', styles);
   const all = join(stateDir(dir), 'shots', 'pages');
   for (const old of readdirSync(all)) if (old !== basename(shots)) rmSync(join(all, old), { recursive: true, force: true });
   return result;

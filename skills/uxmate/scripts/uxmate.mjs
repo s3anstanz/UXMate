@@ -23,6 +23,7 @@ import { SIGN_IN_PHONE } from './lib/drivers/simulator.mjs';
 import { verifiedBuild } from './lib/drivers/ios-build.mjs';
 import { checkIos, choosePhone, fixNext, runProgram } from './lib/setup-ios.mjs';
 import { serveSignIn } from './lib/signin.mjs';
+import { describeStyles, inventory } from './lib/styles.mjs';
 import { hasState, initProject, listState, readState, writeState } from './lib/state.mjs';
 import { update } from './lib/update.mjs';
 import { VERSION } from './lib/version.mjs';
@@ -41,6 +42,7 @@ const HELP = `UXMate ${VERSION}
   uxmate login [--url <address>]         Ask the person to sign in, and wait for them
        [--done]                          They say they are in, on the simulator of an iPhone app
   uxmate crawl [--seed <path>]           Explore the app (repeat --seed for pages nothing links to)
+  uxmate design                          List the colors, text styles, spacing and components seen on screen
   uxmate mark <item> <status> [--reason] Record an item as reached, blocked, or unreached
   uxmate coverage                        Compare the code with what was reached
   uxmate validate <name>                 Check a state file, such as workflows
@@ -193,6 +195,12 @@ const commands = {
     for (const { error, urls } of problems.values()) {
       say(`  problem on ${[...urls].join(', ')}: ${error}`);
     }
+  },
+  design() {
+    if (readState(dir, 'config').platform === 'ios') throw new Error('Styles can only be read from web apps.');
+    const found = inventory(dir);
+    if (!found.screens) throw new Error(found.unread ? 'No screen could be read. Run "uxmate crawl" again.' : 'No styles have been read yet. Run "uxmate crawl" first.');
+    say(describeStyles(found));
   },
   mark() {
     const itemId = need(args[0], 'item id'), status = need(args[1], 'status');

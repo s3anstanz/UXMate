@@ -50,6 +50,10 @@ is known. `uxmate auto` does not ask: it uses safe defaults and lists them in th
    links, console errors, and failed requests. The agent explores what a crawler
    cannot (multi-step flows, dialogs, roles). `uxmate coverage` compares code with
    browser: each item is reached, blocked, or unreached, with a reason.
+   In web apps, crawls and walks also read how each screen looks: colors, text, corners, spacing and components, but none
+   of its words. `uxmate design` lists them. Only colors with the same job that nobody could tell apart are
+   called close, because pale status colors look alike and mean different things.
+   Each crawl starts this list over, so crawl and walk again after changing how the app looks.
 3. **Define** - three researchers, each with different evidence (the code; the live app;
    the docs and tests), independently propose workflows. A judge merges them into `workflows.json`, keeping dissent.
    `uxmate walk` then performs each workflow in the browser and captures a screenshot

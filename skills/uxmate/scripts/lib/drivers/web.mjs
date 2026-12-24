@@ -3,6 +3,7 @@ import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { asksToSignIn, isAllowed, isOffLimits, isRiskyName, isSignInAddress, resolveValue } from '../safety.mjs';
+import { PAGE_STYLES } from './page-styles.mjs';
 import { expireSession, readSession, renewSession } from '../session.mjs';
 
 const SCRIPTS = fileURLToPath(new URL('../..', import.meta.url)).replace(/[\\/]$/, '');
@@ -460,6 +461,7 @@ export async function openWeb(dir, config, { phone = false, signedOut = false, v
       return passed ? { passed } : { passed, saw: `The page was ${page.url()}` };
     },
     tree: () => page.evaluate(PAGE_CONTROLS),
+    styles: () => page.evaluate(PAGE_STYLES),
     /** Where a heading, message, or piece of text is, as [x, y, width, height]. Controls are in tree(). */
     async where({ role, name }) {
       if (!name && (!role || role === 'text')) return undefined;
