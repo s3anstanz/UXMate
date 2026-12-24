@@ -34,8 +34,18 @@ export async function removePhone(udid, sim = simctl) {
   await sim('delete', udid);
 }
 
-export const isBooted = async (udid, sim = simctl) =>
-  Object.values(JSON.parse(await sim('list', '-j', 'devices')).devices).flat().some(d => d.udid === udid && d.state === 'Booted');
+const stateNow = async (udid, sim) => Object.values(JSON.parse(await sim('list', '-j', 'devices')).devices).flat().find(d => d.udid === udid)?.state;
+export const isBooted = async (udid, sim = simctl) => await stateNow(udid, sim) === 'Booted';
+
+/** Turns a simulator off, and waits until it really is. The person may be closing it by hand, which is just as good. */
+export async function turnOff(udid, sim = simctl, wait = 30000) {
+  const problem = await sim('shutdown', udid).then(() => null, e => e);
+  for (const end = Date.now() + wait; ; await new Promise(r => setTimeout(r, 250))) {
+    const state = await stateNow(udid, sim);
+    if (state === 'Shutdown') return;
+    if (state !== 'Shutting Down' || Date.now() > end) throw problem ?? Error('The simulator did not turn off');
+  }
+}
 
 /** Creates and starts a simulator. Never select one by its display name, because it could be the person's own. */
 async function startPhone(ios, sim, make) {

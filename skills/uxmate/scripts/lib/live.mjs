@@ -193,11 +193,11 @@ async function photographFirst(dir) {
 export async function awaitSignIn(dir, say, ms = 90000) {
   let said = false;
   for (const end = Date.now() + ms; ; await sleep(500)) {
-    const page = await serving(dir), live = page?.live, now = await signInStatus(dir), state = now?.state === 'open' ? 'open' : live?.signIn?.state;
+    const page = await serving(dir), live = page?.live, state = (await signInStatus(dir))?.state === 'open' ? 'open' : live?.signIn?.state;
     if (!['checking', 'needed', 'open'].includes(state)) return;
     if (state !== 'checking' && !said) { said = true; say('Waiting for the person to sign in...'); }
     const phone = readState(dir, 'config').platform === 'ios';
-    if (Date.now() > end) throw new Error(state === 'open' && now?.checking === true ? 'The person is in, and the sign-in is being saved. Run "uxmate login --done" again in a moment.' : state === 'open' ? `The person has not signed in yet. Remind them of the ${phone ? `"${SIGN_IN_PHONE}" simulator` : 'Chrome window'} that is open for it. ${phone ? 'Once they say they are in, run "uxmate login --done".' : 'Do other work meanwhile, then run this again.'}` : `The person has not signed in yet. Ask them to press "${phone ? 'Open the simulator' : 'Sign in with Chrome'}" on the live page: ${address(page)}. Do other work meanwhile, then run this again.`);
+    if (Date.now() > end) throw new Error(state === 'open' ? `The person has not signed in yet. Remind them of the ${phone ? `"${SIGN_IN_PHONE}" simulator` : 'Chrome window'} that is open for it. ${phone ? 'Once they say they are in, run "uxmate login --done".' : 'Do other work meanwhile, then run this again.'}` : `The person has not signed in yet. Ask them to press "${phone ? 'Open the simulator' : 'Sign in with Chrome'}" on the live page: ${address(page)}. Do other work meanwhile, then run this again.`);
   }
 }
 

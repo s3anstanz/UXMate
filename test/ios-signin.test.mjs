@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { iosDriver } from '../skills/uxmate/scripts/lib/drivers/ios.mjs';
@@ -48,8 +48,8 @@ function mac() {
   return { sim, phones, ran, names: () => [...phones.values()].map(p => p.name) };
 }
 /** Runs the sign-in process inside this one, on the pretend Mac. */
-async function signingIn(t, dir, m, { patience, ...more } = {}) {
-  const ended = serveSignIn(dir, { phone: { sim: m.sim, show: async () => { m.shown = true; }, verify: () => build, pause: 1, ...(patience ? { patience } : {}) }, ...more });
+async function signingIn(t, dir, m, more = {}) {
+  const ended = serveSignIn(dir, { phone: { sim: m.sim, show: async () => { m.shown = true; }, verify: () => build }, ...more });
   t.after(async () => { await forgetSession(dir); await ended; });
   await until(async () => m.shown && !(await signInStatus(dir)).checking);
   return { ended };
@@ -65,8 +65,7 @@ test('the person signs in once by hand, and the simulator is kept for this audit
   await until(async () => (await signInStatus(dir)).state === 'done');
   const [phone] = m.phones.values();
   assert.equal(await signedInPhone(dir), phone.udid);
-  const after = m.ran.slice(m.ran.findLastIndex(r => r.startsWith('install')) + 2).filter(r => !/^(list|io)/.test(r)).map(r => r.split(' ')[0]);
-  assert.deepEqual(after, ['terminate', 'shutdown', 'bootstatus', 'launch', 'terminate', 'shutdown'], 'a restart before the picture clears what iOS was asking');
+  assert.ok(!m.ran.some(r => r.startsWith('io ')), 'no picture, because iOS may be asking something over the app');
   assert.equal(phone.state, 'Shutdown', 'only a simulator that is off can be copied');
   assert.ok(m.ran.some(r => r.startsWith('install') && r.endsWith(build.app)));
   await forgetSession(dir);
@@ -90,17 +89,24 @@ test('a simulator that is closed or never signed in to is removed, and says why'
   assert.equal(n.phones.size, 0);
 });
 
-test('closing the simulator right after signing in does not lose the sign-in, or hold it up', async t => {
-  for (const good of [1, 0]) {
-    const dir = project(), m = mac(), { sim } = m, shot = join(dir, '.uxmate', 'live-first.png'); let n = 0;
-    writeFileSync(shot, 'another account');
-    // A real simulator that is off never answers when it is asked for a picture.
-    m.sim = async (cmd, ...a) => { if (cmd === 'io' && n++ >= good) { [...m.phones.values()][0].state = 'Shutdown'; return new Promise(() => {}); } return sim(cmd, ...a); };
-    await signingIn(t, dir, m, { patience: 50 }); await confirmSignIn(dir);
-    await until(async () => (await signInStatus(dir)).state !== 'open');
-    assert.deepEqual([(await signInStatus(dir)).state, m.phones.size], ['done', 1]);
-    if (good) assert.deepEqual(readFileSync(shot), PNG, 'the last picture before it closed'); else assert.ok(!existsSync(shot), 'no picture of another account');
-  }
+test('closing the simulator right after signing in keeps the sign-in, once it is really off', async t => {
+  const dir = project(), m = mac(), { sim } = m;
+  m.sim = async (cmd, ...a) => {
+    if (cmd !== 'shutdown') return sim(cmd, ...a);
+    const phone = m.phones.get(a[0]); phone.state = 'Shutting Down'; setTimeout(() => { phone.state = 'Shutdown'; }, 300);
+    throw Error('Unable to shutdown device in current state: Shutting Down');
+  };
+  await signingIn(t, dir, m); await confirmSignIn(dir);
+  await until(async () => (await signInStatus(dir)).state !== 'open');
+  assert.deepEqual([(await signInStatus(dir)).state, [...m.phones.values()].map(p => p.state)], ['done', ['Shutdown']]);
+});
+
+test('a simulator that does not turn off says so, and is not kept', async t => {
+  const dir = project(), m = mac(), { sim } = m;
+  m.sim = async (cmd, ...a) => { if (cmd === 'shutdown') throw Error('It will not turn off'); return sim(cmd, ...a); };
+  await signingIn(t, dir, m); await confirmSignIn(dir);
+  assert.match((await until(async () => { const s = await signInStatus(dir); return s.state === 'idle' && s; })).problem, /will not turn off/);
+  assert.equal(m.phones.size, 0);
 });
 
 test('a simulator left by a sign-in process that was stopped is removed', async () => {
@@ -185,9 +191,9 @@ test('the live page opens the simulator and asks the person to say when they are
   await assert.rejects(awaitSignIn(dir, () => {}, 600), /--done/);
   await done.click();
   await page.getByText('You’re in').waitFor(); await page.getByText('The simulator closed on purpose.').first().waitFor();
-  await page.locator('#wait .caption').getByText('You’re signed in. The simulator closed on purpose, and this is only a picture of your app.').waitFor({ timeout: 10000 });
+  await page.locator('#wait .caption').getByText('You’re signed in, and the simulator closed on purpose.').waitFor({ timeout: 10000 });
   assert.equal((await signInStatus(dir)).state, 'done');
-  assert.deepEqual(readFileSync(join(dir, '.uxmate', 'live-first.png')), PNG);
+  assert.ok(!existsSync(join(dir, '.uxmate', 'live-first.png')));
 });
 
 test('the live page shows an iPhone screen in full inside a phone, and a web page as before', async t => {

@@ -1,10 +1,10 @@
 import { randomBytes } from 'node:crypto';
-import { chmodSync, existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, rmSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { join } from 'node:path';
 import { launchBrowser } from './drivers/web.mjs';
 import { verifiedBuild } from './drivers/ios-build.mjs';
-import { isBooted, newPhone, removePhone, showPhone, SIGN_IN_PHONE, simctl } from './drivers/simulator.mjs';
+import { isBooted, newPhone, removePhone, showPhone, SIGN_IN_PHONE, simctl, turnOff } from './drivers/simulator.mjs';
 import { firstShot, serving } from './live.mjs';
 import { asksToSignIn, isAllowed, isSignInAddress } from './safety.mjs';
 import { hasState, readState, stateDir, writeState } from './state.mjs';
@@ -120,38 +120,12 @@ async function signInWindow(dir, config, { launch, wait, confirmed, stopped, tel
   } finally { await browser.close().catch(() => {}); }
 }
 
-/** Gives up on something that may never answer, such as a picture of a simulator that the person just closed. */
-const within = (ms, work) => { let timer; return Promise.race([work, new Promise((_, fail) => { timer = setTimeout(() => fail(Error('It took too long')), ms); })]).finally(() => clearTimeout(timer)); };
-
-/**
- * Starts the simulator once more and pictures the app for the live page. A restart is the only thing that also clears what iOS
- * was asking over the app, so this shows what every walk starts from. An app that just opened shows its launch screen first,
- * which is still too, so this gives it some seconds, and more when it keeps moving. The sign-in never depends on it: without a
- * new picture the one from before goes, because it can show another account.
- */
-async function pictureAfresh(phone, sim, bundleId, path, { stopped, pause, patience }) {
-  const next = `${path}.new.png`;
-  let last;
-  try {
-    await within(patience * 6, sim('bootstatus', phone, '-b'));
-    await within(patience * 2, sim('launch', phone, bundleId));
-    for (let n = 1, same = 0; n <= 15 && !(n > 6 && same > 1) && !stopped(); n++) {
-      await sleep(pause);
-      await within(patience, sim('io', phone, 'screenshot', next));
-      const now = readFileSync(next);
-      same = last?.equals(now) ? same + 1 : 0; last = now;
-    }
-  } catch { /* closed by hand, or too slow: the last picture has to do */ }
-  rmSync(next, { force: true });
-  if (stopped()) return;
-  if (last) writeFileSync(path, last); else rmSync(path, { force: true });
-}
-
 /**
  * Opens the app on a simulator of its own, where the person signs in by hand. Nothing here can tell that they are in, so
- * they say so. The simulator is then turned off and kept, and every walk works on a copy of it.
+ * they say so. The simulator is then turned off and kept, and every walk works on a copy of it. No picture is taken, because
+ * iOS may still be asking something over the app, and on the live page that looks like a phone that no longer answers.
  */
-async function signInPhone(dir, { ios }, { sim = simctl, show = showPhone, verify = verifiedBuild, wait, pause = 1000, patience = 10000, confirmed, stopped, check, keep }) {
+async function signInPhone(dir, { ios }, { sim = simctl, show = showPhone, verify = verifiedBuild, wait, confirmed, stopped, check, keep }) {
   check('starting');
   const build = verify(dir, ios), phone = await newPhone(SIGN_IN_PHONE, ios, sim);
   let session = null;
@@ -168,15 +142,8 @@ async function signInPhone(dir, { ios }, { sim = simctl, show = showPhone, verif
       if (!await isBooted(phone, sim)) throw new Error('The simulator was closed before you were signed in.');
     }
     check(true);
-    // Only a simulator that is off can be copied. The person may have closed it by hand, which is just as good.
-    const turnOff = async () => {
-      await sim('terminate', phone, build.bundleId).catch(() => {});
-      await sim('shutdown', phone).catch(async e => { if (await isBooted(phone, sim)) throw e; });
-    };
-    await turnOff();
-    await pictureAfresh(phone, sim, build.bundleId, firstShot(dir), { stopped, pause, patience });
-    if (stopped()) return null;
-    await turnOff();
+    await sim('terminate', phone, build.bundleId).catch(() => {}); // it may have been closed by hand
+    await turnOff(phone, sim); // only a simulator that is off can be copied
     session = { id: randomBytes(8).toString('hex'), uses: 0, phone };
     return session;
   } finally {
