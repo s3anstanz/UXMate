@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 390 96" width="390" height="96" role="img" aria-label="UXMate">
+  <defs><linearGradient id="ink" x2=".85" y2="1"><stop stop-color="#8462ff"/><stop offset="1" stop-color="#4921c9"/></linearGradient></defs>
+  <rect x="4" y="4" width="88" height="88" rx="26" fill="url(#ink)"/>
+  <path d="M26 32v15a22 22 0 0 0 44 0" fill="none" stroke="white" stroke-width="9" stroke-linecap="round"/>
+  <circle cx="70" cy="30" r="8" fill="#ffad70"/>
+  <g fill="none" stroke="#19162e" stroke-width="10" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M118 24v32a18 18 0 0 0 36 0V24 M172 24l34 49m0-49-34 49 M224 73V24l21 33 21-33v49"/>
+    <path stroke-width="9" d="M311 39v34m0-17a15 17 0 1 1-30 0 15 17 0 1 1 30 0 M330 28v35q0 11 11 9m-19-33h19 M354 55h26q-1-16-14-16-15 0-15 17 0 17 16 17 7 0 12-4" transform="translate(0 0)"/>
+  </g>
+</svg>

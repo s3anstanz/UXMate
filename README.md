@@ -1,26 +1,40 @@
-# UXMate
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/brand/uxmate-dark.svg">
+    <img src="docs/brand/uxmate.svg" width="264" alt="UXMate">
+  </picture>
+</p>
 
-**Find out how people actually get things done in your app, and where it lets them down.**
+<p align="center"><strong>See where people get stuck in your app.</strong></p>
 
-Every app has a handful of journeys that matter. Someone signs up, adds their first record, then comes back later to find it. A lot can go wrong between those screens.
+<p align="center">
+  UXMate is an open-source UX testing skill for Claude Code, Codex and Cursor.<br>
+  It maps your web or iPhone app screen by screen and flags problems along the way.<br>
+  Choose what your agent should fix and see the test results on the same board.
+</p>
 
-UXMate walks through your web app or your iPhone app in the simulator. It captures each step as a screenshot and puts the workflows side by side on one board. You can see where people might get stuck, correct the steps and choose what to test.
+<p align="center">
+  <a href="https://github.com/s3anstanz/UXMate/actions/workflows/test.yml"><img alt="Tests" src="https://github.com/s3anstanz/UXMate/actions/workflows/test.yml/badge.svg?branch=main"></a>
+  <a href="LICENSE"><img alt="MIT license" src="https://img.shields.io/badge/license-MIT-6246ce"></a>
+  <a href="#get-started"><img alt="Node.js 22.20 or newer" src="https://img.shields.io/badge/node-22.20%2B-6246ce"></a>
+  <a href="https://agentskills.io"><img alt="Agent Skills" src="https://img.shields.io/badge/Agent_Skills-compatible-6246ce"></a>
+</p>
+
+<p align="center">
+  <a href="#get-started">Get started</a> ·
+  <a href="#how-it-works">How it works</a> ·
+  <a href="#audit-an-iphone-app">iPhone demo</a> ·
+  <a href="docs/guide.md">Guide</a>
+</p>
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/board-dark.webp">
   <img alt="The UXMate board for a sample sales app: eight workflows to check, each with one picture and how many problems it has, and one button to start" src="docs/images/board-light.webp">
 </picture>
 
-## Why it matters
-
-- **Follow a task from start to finish.** A form can show a success message even when it saved the wrong amount. Open the next screen and compare what you entered with what came back.
-- **Spot inconsistencies across workflows.** If one form saves automatically and another expects a click, you can see where someone might lose work.
-- **Check the same task on a phone.** Switch between **Desktop** and **Phone** to see which fields or actions disappear on a smaller screen.
-- **Separate accuracy from usability.** You can confirm that a workflow matches your app and still flag a step that feels awkward.
-
 ## Get started
 
-UXMate is an open [Agent Skill](https://agentskills.io). It runs inside the coding assistant you already use, so there is no separate account or API key. You need Node 22.20 or newer and Chrome.
+UXMate runs inside your coding assistant. You don’t need a separate account or API key. For web apps, use Node.js 22.20 or newer and Chrome. For native iPhone apps, start with [simulator setup](docs/iphone.md).
 
 Install it from your app's project folder:
 
@@ -37,65 +51,68 @@ Then open the project in your assistant and ask:
 | Codex | `$uxmate audit this app` |
 | Anything else | "Use UXMate to audit this app." |
 
-Your assistant asks about the app address, sign-in, devices, scope and anything off limits in one message. It fills in what it can infer from the project. You can also give it the details up front.
+You can also describe exactly what you want checked.
 
 > Use UXMate to audit the reports pages on localhost:3000, desktop only. Skip billing.
 
 If the app requires a login, choose **Sign in with Chrome** on the live page. Sign in as usual and the audit resumes. Use a test account because walks can create records. The [setup guide](docs/guide.md) covers other install options and unattended sign-in.
 
-### Run a web audit without stopping for approval
-
-Use `/uxmate auto` in Cursor or Claude Code, or `$uxmate auto` in Codex. This authorizes testing up front. UXMate runs two checks on each of the five highest-priority workflows and returns one offline report. The report lists the assumptions it made and leaves the workflow ratings to you. [See how auto selects checks](docs/auto.md).
+For an unattended web audit, use `/uxmate auto` or `$uxmate auto` in Codex. This [authorizes testing up front](docs/auto.md) and leaves your code unchanged.
 
 ## How it works
 
-During an interactive audit, screens and workflows appear in a browser tab as UXMate reaches them. The same tab becomes your review board, shows tests as they run and turns into the report. Closing the tab leaves the audit running. Ask your assistant to run `uxmate live` to reopen it.
+### Watch your app take shape
+
+UXMate reads the code, explores the running app and compares what it finds with your docs and tests. Screens appear in your browser as it goes. The board groups them into journeys and shows what UXMate couldn’t reach. Reopen it with `uxmate live`.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/live-dark.gif">
   <img alt="The page during an audit, sped up: screens appear one by one and are joined by arrows, then eight workflows fill in with their steps" src="docs/images/live-light.gif">
 </picture>
 
-1. **Map.** Your assistant reads the code to identify screens, forms, roles and states.
-2. **Explore.** UXMate opens the running app, captures what it can reach and lists anything it missed and why.
-3. **Define workflows.** Reviewers compare evidence from the code, the live app, and the docs and tests. The board shows disagreements. If one agent handled all three reviews, its agreement counts once.
-4. **Review.** For each workflow, say whether this is how people do it, and choose which problems to fix. Where a better way is suggested, compare it with today's steps. Send each workflow as you go, or save several and send them together.
-5. **Fix and test.** Your assistant takes one workflow at a time, fixes what you chose, tests it and brings it back to the same page. A bug stays unconfirmed until a second tester reproduces it.
+### Where did the other $12,488 go?
 
-In the sample sales app below, the tester entered **$12,500** and the app saved **$12**. Checking that the Save button worked would have missed the bug.
+A tester entered **$12,500** in this sample sales app. The deal appeared in the list for **$12**. Open the problem to compare the screens. When your agent can trace the cause, **Show code** points to the file and lines involved and tells you how certain the diagnosis is.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/finding-dark.webp">
   <img alt="A workflow open on the board: a deal entered as $12,500 was saved as $12, and the list beside the screen explains why, with Fix it chosen" src="docs/images/finding-light.webp">
 </picture>
 
-## Review workflows and send feedback
+### Choose what your agent fixes
 
-Start in **Workflows** or **All screens**. Open a workflow and the bar at the bottom asks one question: is this how people do it?
+1. **Check the steps.** If the journey looks wrong, choose **Not quite** to correct it or suggest a different path.
+2. **Review the problems.** Each starts on **Fix it**. Choose **Skip** for anything you want left alone. Preview the request under **What your agent gets**.
+3. **Send one workflow or several.** **Send now** authorizes your agent to edit your app for the fixes you selected and run checks. **Save, send later** lets you keep reviewing first.
 
-- **Fix it** or **Skip** sits on every problem in the list beside the screens, including the ones that only happen on a phone. Problems start as **Fix it**. Select one to see it on its screen, and **What your agent gets** to preview the request.
-- **Send now** says the steps are right and hands the workflow to your assistant. **Save, send later** keeps it until you send several together. **Not quite** lets you correct the steps, leave the workflow out or ask for an easier way.
-- **Tell your agent** takes a note on a problem, a step or the whole workflow. A green check shows it is saved. Everything saves by itself, so you can resume with `uxmate review` on the same run and workflow version.
+Keep the board open while your agent works. Results come back to the workflow they belong to. A bug stays open until its check passes. Ideas for improvements have their own list.
 
-You never have to check every workflow first. Carry on with the others while your assistant works. It takes one at a time, and each comes back to the board with what was fixed, what was not and why. You can take a workflow back until your assistant starts on it.
+### Check the same workflow on a smaller screen
 
-Sending a workflow is the go-ahead to change your app's code for what you chose on it, and nothing else. Requests go to `.uxmate/fixes.md` and accepted proposals to `.uxmate/ux-backlog.md`. Use **Copy instead** on the last page to take the review to another conversation. When you are done, choose **Finish the review** and your assistant writes the report.
+Switch to **Phone** to inspect the same workflow at different widths. Here the contact list extends past the right edge, hiding email addresses and phone numbers.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/phone-dark.webp">
+  <img alt="The same board at phone size: on an iPhone 18 Pro, a contact list runs off the right of the screen, hiding email and phone number" src="docs/images/phone-light.webp">
+</picture>
+
+### Audit an iPhone app
+
+In [Tidy](sample-ios/README.md), the sample native iPhone app, a tester changed “Pick up coffee” to “Buy tea.” The new title appeared after saving. When the tester reopened the task, the old title was back.
+
+<p align="center">
+  <img src="docs/images/sheet.png" width="26%" alt="Editing the title to Buy tea in the iPhone simulator">
+  <img src="docs/images/saved-1.png" width="26%" alt="After saving, the task shows Buy tea">
+  <img src="docs/images/reopened-1.png" width="26%" alt="After reopening, the task says Pick up coffee again">
+</p>
+
+Ask “Use UXMate to set up iOS testing for this app.” The assistant runs `uxmate setup-ios` to check Xcode and the simulator runtime. Use a test build isolated from production data. You review read-only controls before exploration and approve recorded actions. UXMate deletes its temporary simulators when the audit ends. [See the iPhone setup and sign-in steps](docs/iphone.md).
 
 ## Read your results
 
-After the audit finishes, open `.uxmate/runs/<run>/report.html` in the numbered folder for that run. The report works offline. If you run `uxmate report` manually, the file stays at `.uxmate/report.html` until `uxmate finish` moves it into the archive.
+Open the offline report in `.uxmate/runs/<run>/report.html` to see what was fixed and what’s still open. Check screenshots and source snippets for sensitive information before sharing.
 
-**Workflows** shows the board you reviewed. Switch to **Findings** and start with incomplete checks, then filter by device or issue type. Open a finding to compare the expected outcome with what happened, step by step. Click any screenshot to enlarge it.
-
-A walk records actions, browser errors and the outcomes it checked. For example, if a test verified that a deal appeared in the list, whether it survived a reload may still be unchecked.
-
-The HTML file includes the screenshots. Check them for sensitive data before sharing the report. A Markdown report is also available.
-
-### Follow up on one bug
-
-Use **Copy fix request** or ask your assistant “Give me a fix request for issue-1.” Use the saved ID from the numbered report under `.uxmate/runs/`. The request includes the steps, expected result and observations.
-
-Once the fix is in place, ask “Recheck issue-1.” After approval, UXMate repeats just that check and marks the run as partial. Your last full audit stays available for comparison.
+Ask your assistant to “Recheck issue-1” using the saved ID. UXMate can repeat just that check while keeping the last full audit for comparison. [Read the review and reporting guide](docs/guide.md).
 
 ### Compare releases
 
@@ -111,18 +128,7 @@ UXMate keeps decisions and known issues in `.uxmate/memory.json`. Setup excludes
 | Assistants | Cursor, Codex and Claude Code. Others should work if they read the open `SKILL.md` format and can run terminal commands. |
 | Safari, Firefox, screen readers | The board has not been tested with these yet. |
 
-Switch to **Phone** to inspect the same workflow at different widths. Here the contact list extends past the right edge, hiding email addresses and phone numbers.
-
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/images/phone-dark.webp">
-  <img alt="The same board at phone size: on an iPhone 18 Pro, a contact list runs off the right of the screen, hiding email and phone number" src="docs/images/phone-light.webp">
-</picture>
-
 Your own assistant does the thinking, so the quality and cost depend on the model you use.
-
-### Audit an iPhone app
-
-Ask “Use UXMate to set up iOS testing for this app.” The assistant runs `uxmate setup-ios` to check Xcode and the simulator runtime. Use a test build isolated from production data. You review read-only controls before exploration and approve recorded actions. UXMate deletes its temporary simulators when the audit ends. [See the iPhone setup and sign-in steps](docs/iphone.md).
 
 ## Safety
 
