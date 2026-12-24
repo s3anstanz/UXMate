@@ -361,14 +361,18 @@ async function refused(r) {
   await refetch(); at.problem = why; renderDock(); return true;
 }
 async function sendAll() { if (await deliver(inStage('ready'))) { goHome(); say('Sent to your agent'); } }
+/** While a workflow comes back, the board takes in nothing else, or that workflow would be gone before its answers are here again. */
+let returning = false;
 async function takeItBack(id = at.wf) {
-  const r = await fetch(link('back'), { method: 'POST', body: JSON.stringify({ run: B.run, id }) }).catch(() => null);
-  if (r?.ok) {
-    const { marks, decision, edit, added, hash, before } = await r.json(); B.line = B.line.flatMap(i => i.id !== id ? [i] : before ? [before] : []);
+  if (returning) return; returning = true; fetched++;
+  const r = await fetch(link('back'), { method: 'POST', body: JSON.stringify({ run: B.run, id }) }).catch(() => null), came = r?.ok && await r.json().catch(() => null);
+  if (came) {
+    const { marks, decision, edit, added, hash, before } = came; B.line = B.line.flatMap(i => i.id !== id ? [i] : before ? [before] : []);
     Object.assign(X.picks, marks?.picks); Object.assign(X.comments, marks?.comments); if (decision) { X.ok[id] = true; decide(id, decision); }
     // What they changed or added is theirs again, on the version from before that.
     if (edit) X.edits[id] = edit; if (added) { X.added.push(added); if (at.wf === id) at.wf = added.id; } else B.hashes[id] = hash; save();
   }
+  returning = false;
   if (!await refused(r)) await refetch();
 }
 /** Nothing more to send: the agent writes the report. */

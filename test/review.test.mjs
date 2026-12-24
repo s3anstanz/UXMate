@@ -877,6 +877,15 @@ test('a background save from before a workflow was taken back does not count as 
   await pressButton(dock, 'Take it back'); await dock.getByRole('heading', { name: 'You changed the steps' }).waitFor({ timeout: 5000 });
 });
 
+test('a workflow added here stays open when it is taken back, also when the board hears of it before the answer comes', async t => {
+  const { page } = await board(t, [flow('a')]), dock = page.locator('#dock');
+  await visit(page, /Flow a/); await sendNow(page); await dock.getByRole('heading', { name: /^Sent/ }).waitFor();
+  await page.keyboard.press('a'); const dialog = page.getByRole('dialog'); await dialog.getByRole('textbox').first().fill('My flow'); await dialog.getByRole('textbox').last().fill('Open it'); await dialog.getByRole('button', { name: 'Add' }).last().click();
+  await sendNow(page); await visit(page, /My flow/); await dock.getByRole('heading', { name: 'Sent. It is in line' }).waitFor();
+  await page.route('**/back*', async route => { const response = await route.fetch(); await page.waitForTimeout(3000); await route.fulfill({ response }); });
+  await pressButton(dock, 'Take it back'); await dock.getByRole('heading', { name: 'You added this one' }).waitFor({ timeout: 8000 });
+});
+
 test('leaving out a finished workflow, and putting back one left out before, both last when the agent changes something', async t => {
   const out = { verdict: 'not_real', comment: '', testCurrent: false, accurate: false };
   const { page, dir, errors } = await board(t, ['a', 'b', 'c'].map(id => flow(id)), { setup: dir => { submit(dir, { action: 'feedback', decisions: { b: out } }); writeState(dir, 'line', finished); } }), dock = page.locator('#dock');

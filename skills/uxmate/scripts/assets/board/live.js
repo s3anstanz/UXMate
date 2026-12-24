@@ -112,7 +112,7 @@ async function pulse() {
     lost = 0;
     // The agent is back, so a draft that could not be saved gets another try, and its warning goes.
     if (at.draftProblem === GONE) keepDraft();
-    if (changed && !at.walking && !fingers.size && !dialog.open && performance.now() - lastInput > SETTLE) {
+    if (changed && !returning && !at.walking && !fingers.size && !dialog.open && performance.now() - lastInput > SETTLE) {
       await refetch();
     } else if (live && B.live) { Object.assign(B.live, live, { version: B.live.version }); waitingRoom(); showLive(); }
   } catch { lost++; showLive(); if (lost === 6 && !B.live) { at.problem = GONE; renderDock(); } }
