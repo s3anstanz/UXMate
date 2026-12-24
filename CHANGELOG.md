@@ -21,7 +21,6 @@ A simpler review: answer one question at a time, send work to your agent wheneve
 - The report lists what was fixed during the review and what is still open. The board, the report and the guide use the same words for problems and ideas.
 - A web audit at phone size shows every screen inside a real phone. Two pictures switch between desktop and phone, and the phone opens a menu of sizes.
 - The board describes what each step checked in plain words, without names from the code.
-- The README walks through a web and an iPhone audit, and explains how to authorize fixes.
 
 ### Fixed
 
