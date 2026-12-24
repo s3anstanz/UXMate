@@ -38,7 +38,7 @@ function largestText(tree) {
 function nameOf(tree) {
   const heading = headed(tree), id = heading?.accessibilityIdentifier;
   if (heading?.name) return heading.name;
-  const title = tree.find((c) => c.role === 'heading' && c.name.trim() && c.containers.includes('NavigationBar'));
+  const title = tree.find((c) => c.role === 'heading' && c.name.trim() && c.containers.includes('NavigationBar') && !c.containers.includes('Button'));
   if (title) return title.name.trim();
   if (id && tree.some((c) => c !== heading && c.name === id)) return id;
   return (id && largestText(tree)) || headingOf(tree) || largestText(tree);

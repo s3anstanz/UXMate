@@ -207,9 +207,11 @@ function renderPanel() {
 }
 /** What the agent was sent to fix that the list no longer has: the fix is being tested, or the agent already took it off. */
 const inWork = w => (sentOf(w)?.fixes ?? []).filter(f => !problemsOf(w).some(p => isAbout(f, asProblem(p), { steps: p.w.all })));
+/** How many of those are broken, and not an idea. */
+const brokenIn = held => held.filter(f => f.finding?.state !== 'ux').length;
 /** The name of the list, and what to know about it. */
 function heading(w, { list, ideas, better, onIdeas, held }) {
-  const item = lineOf(w), n = list.length + ideas.length + (better ? 1 : 0), bugs = list.length + held.filter(f => f.finding?.state !== 'ux').length;
+  const item = lineOf(w), n = list.length + ideas.length + (better ? 1 : 0), bugs = list.length + brokenIn(held);
   if (w.added) return ['You added this', 'Your agent takes the screenshots, then tests it.'];
   const title = held.length ? bugs ? plural(bugs, 'problem') : plural(held.length + ideas.length, 'idea')
     : !n || stageOf(w) === 'done' && !list.length && !ideas.length ? shut(w) || item ? 'No problems left' : 'Nothing to decide here'

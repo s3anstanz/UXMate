@@ -1,5 +1,5 @@
 import { randomBytes } from 'node:crypto';
-import { chmodSync, existsSync, readFileSync, rmSync } from 'node:fs';
+import { chmodSync, existsSync, readFileSync, renameSync, rmSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { join } from 'node:path';
 import { launchBrowser } from './drivers/web.mjs';
@@ -120,16 +120,21 @@ async function signInWindow(dir, config, { launch, wait, confirmed, stopped, tel
   } finally { await browser.close().catch(() => {}); }
 }
 
-/** Pictures the app until it stops changing, because an app that just opened shows its launch screen first. */
+/**
+ * Pictures the app once it stopped changing. An app that just opened shows its launch screen first, which is still too, so
+ * this gives it some seconds, and more when it keeps moving. Only the last picture is put in place.
+ */
 async function pictureOnceStill(phone, sim, path, { stopped, pause }) {
-  let last;
-  for (let n = 1; n <= 10 && !stopped(); n++) {
-    await sleep(pause);
-    await sim('io', phone, 'screenshot', path);
-    const now = readFileSync(path);
-    if (n > 3 && last?.equals(now)) return;
-    last = now;
-  }
+  const next = `${path}.new.png`;
+  try {
+    for (let n = 1, last, same = 0; n <= 15 && !(n > 6 && same > 1) && !stopped(); n++) {
+      await sleep(pause);
+      await sim('io', phone, 'screenshot', next);
+      const now = readFileSync(next);
+      same = last?.equals(now) ? same + 1 : 0; last = now;
+    }
+    if (!stopped()) renameSync(next, path);
+  } finally { rmSync(next, { force: true }); }
 }
 
 /**
@@ -160,7 +165,8 @@ async function signInPhone(dir, { ios }, { sim = simctl, show = showPhone, verif
     await sim('launch', phone, build.bundleId).then(() => pictureOnceStill(phone, sim, firstShot(dir), { stopped, pause })).catch(() => {});
     if (stopped()) return null;
     await close();
-    await sim('shutdown', phone); // only a simulator that is off can be copied
+    // Only a simulator that is off can be copied. The person may have closed it meanwhile, which is just as good.
+    await sim('shutdown', phone).catch(async e => { if (await isBooted(phone, sim)) throw e; });
     session = { id: randomBytes(8).toString('hex'), uses: 0, phone };
     return session;
   } finally {

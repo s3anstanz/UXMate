@@ -336,6 +336,8 @@ test('a screen without a heading is named after its largest text near the top, w
   assert.equal(screenOf([c('heading', '', 'Submission', { type: 'NavigationBar' }), back, inBar('Sent form'), at('Today', 160, 41)]).title, 'Sent form');
   assert.equal(screenOf([native, back, at('Today', 160, 41), c('tab', 'Tasks')]).title, 'Tasks', 'the identifier holds the title once it scrolled away');
   assert.equal(screenOf([bar, back, ...work]).title, 'Work', 'a button in the bar is not the title');
+  const inside = c('heading', 'Settings', '', { type: 'StaticText', containers: ['NavigationBar', 'Button', 'BackButton'] });
+  assert.equal(screenOf([bar, back, inside, ...work]).title, 'Work', 'nor are the words inside that button');
   const long = c('text', 'This form has been submitted and can no longer be edited.', '', { frame: [41, 215, 320, 40] });
   assert.equal(screenOf([bar, c('text', 'All Fields', '', { frame: [24, 134, 354, 28] }), long, at('Low', 900, 20)]).title, 'All Fields', 'a note on two lines is not larger than a title on one');
   assert.equal(screenOf([native, at('Today', 160, 40), at('Tasks', 100, 34)]).url, screenOf([native, at('Tomorrow', 160, 40), at('Tasks', 100, 34)]).url);

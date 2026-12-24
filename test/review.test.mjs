@@ -1098,17 +1098,20 @@ test('a problem that is being fixed stays in the list until the workflow is back
   writeState(dir, 'workflows', { workflows: [flow('a', { steps: [step('one', [], shot('one'))] }), flow('b')] });
   await page.reload(); await visit(page, /Flow a/);
   await list.getByRole('heading', { name: '2 problems' }).waitFor(); await list.getByText('Your agent has this now.').waitFor();
-  assert.equal(await list.getByText(/No problems left|found no problems/).count(), 0);
+  assert.equal(await list.getByText(/No problems left|found no problems/).count(), 0); await page.locator('#say').getByText('Flow a. 1 step, 2 problems.').waitFor({ state: 'attached' });
   for (const { id } of readState(dir, 'assignments').assignments.filter(a => a.workflowId === 'a')) writeState(dir, `results/${id}`, { assignmentId: id, by: 'qa-1', outcome: 'passed', notes: 'ok' });
   finishItem(dir, 'a'); await page.reload(); await visit(page, /Flow a/);
   await list.getByRole('heading', { name: 'No problems left' }).waitFor(); await list.getByText('Nothing is left to fix in this workflow.').waitFor(); await list.getByRole('heading', { name: 'Your agent fixed' }).waitFor();
   assert.equal(await list.getByText(/found no problems/).count(), 0);
 });
 
-test('a problem that several workflows share counts once on the board, and twice when one workflow has it twice', async t => {
-  const one = [step('one', [], { ...shot('one'), friction })], twice = [step('one', [['two', 'Next']], { ...shot('one'), friction }), step('two', [], { ...shot('two'), friction })];
-  const { page } = await board(t, [flow('a', { steps: one }), flow('b', { steps: twice }), flow('c', { steps: one })]);
-  await page.locator('#dock').getByRole('heading', { name: 'Check 3 workflows. Your agent found 2 problems' }).waitFor();
+test('a problem on a screen that several workflows use counts once on the board, and the same words on another screen count again', async t => {
+  const on = url => [step('one', [], { ...shot('one'), url, friction })];
+  const web = [flow('a', { steps: on('http://x.test/deals/1') }), flow('b', { steps: [...on('http://x.test/deals/2'), step('two', [], { ...shot('two'), url: 'http://x.test/deals/3', friction })] }), flow('c', { steps: on('http://x.test/settings') }), flow('d', { steps: on() })];
+  const { page } = await board(t, web);
+  await page.locator('#dock').getByRole('heading', { name: 'Check 4 workflows. Your agent found 4 problems' }).waitFor();
+  const ios = await board(t, ['a/1', 'a/2', 'b/1'].map((at, i) => flow(`f${i}`, { steps: on(`screen://${at}`) })));
+  await ios.page.locator('#dock').getByRole('heading', { name: 'Check 3 workflows. Your agent found 2 problems' }).waitFor();
 });
 
 test('a better way with as many steps as today does not say how many it saves', async t => {

@@ -145,13 +145,14 @@ const stageOf = w => standOf(w).stage;
 const reviewed = w => stageOf(w) !== 'check';
 const inStage = (...names) => WF.filter(w => names.includes(stageOf(w)));
 const todo = from => { const i = WF.findIndex(w => w.id === from); return WF.slice(i + 1).concat(WF.slice(0, i + 1)).find(w => w.id !== from && stageOf(w) === 'check') ?? null; };
-/** How many different problems these workflows have. Workflows that share a screen list the same one, so the same words count once across them. */
+/** How many different problems these workflows have. Workflows that use the same screen list the same one, and it counts once. */
 const troublesIn = list => {
   const most = new Map();
   for (const w of list) {
-    const mine = new Map(), bugs = w.found.filter(s => s.found === 'bug');
-    for (const { problem } of [...w.all, ...bugs].flatMap(s => s.friction)) mine.set(problem, (mine.get(problem) ?? 0) + 1);
-    for (const [problem, n] of mine) most.set(problem, Math.max(n, most.get(problem) ?? 0));
+    const mine = new Map();
+    // Without a screen, only the workflow itself says where a problem is.
+    for (const s of [...w.all, ...w.found.filter(s => s.found === 'bug')]) for (const { problem } of s.friction) { const k = JSON.stringify([B.screens?.[w.id]?.[s.id] ?? `${w.id}/${s.id}`, problem]); mine.set(k, (mine.get(k) ?? 0) + 1); }
+    for (const [k, n] of mine) most.set(k, Math.max(n, most.get(k) ?? 0));
   }
   return [...most.values()].reduce((a, n) => a + n, 0);
 };

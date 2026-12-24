@@ -37,6 +37,7 @@ function mac() {
       const udid = id(); phones.set(udid, { ...phone, udid, name: a[1] }); return udid;
     }
     if (cmd === 'bootstatus') phone.state = 'Booted';
+    if (cmd === 'shutdown' && phone.state === 'Shutdown') throw Error('Unable to shutdown device in current state: Shutdown');
     if (cmd === 'shutdown') phone.state = 'Shutdown';
     if (cmd === 'delete') phones.delete(a[0]);
     if (cmd === 'install') phone.files = phone.udid;
@@ -87,6 +88,14 @@ test('a simulator that is closed or never signed in to is removed, and says why'
   const late = await until(async () => { const s = await signInStatus(other); return s.state === 'idle' && s; });
   assert.match(late.problem, /Nobody finished signing in/);
   assert.equal(n.phones.size, 0);
+});
+
+test('closing the simulator right after signing in does not lose the sign-in', async t => {
+  const dir = project(), m = mac(), { sim } = m;
+  m.sim = async (cmd, ...a) => { if (cmd === 'io') { [...m.phones.values()][0].state = 'Shutdown'; throw Error('No device is booted'); } return sim(cmd, ...a); };
+  await signingIn(t, dir, m); await confirmSignIn(dir);
+  await until(async () => (await signInStatus(dir)).state !== 'open');
+  assert.deepEqual([(await signInStatus(dir)).state, m.phones.size], ['done', 1]);
 });
 
 test('a simulator left by a sign-in process that was stopped is removed', async () => {

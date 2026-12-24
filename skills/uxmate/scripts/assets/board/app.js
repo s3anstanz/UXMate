@@ -93,7 +93,7 @@ const nextPhone = () => { if (PHONES.length < 2) return setDevice('phone'); setD
 const say = t => { $('#say').textContent = t; };
 function tell() {
   const is = now(), c = cards.get(at.key);
-  say(page ? '' : at.mode === 'home' ? `All workflows. ${plural(WF.length, 'workflow')}.` : at.mode === 'map' ? 'All screens.' : at.mode === 'step' && c ? describe(c) : `${is.w.title}. ${plural(is.main, 'step')}, ${plural(troubles(is.w), 'problem')}.`);
+  say(page ? '' : at.mode === 'home' ? `All workflows. ${plural(WF.length, 'workflow')}.` : at.mode === 'map' ? 'All screens.' : at.mode === 'step' && c ? describe(c) : `${is.w.title}. ${plural(is.main, 'step')}, ${plural(troubles(is.w) + brokenIn(inWork(is.w)), 'problem')}.`);
 }
 const describe = c => c.kind === 'found' ? `Found by testing: ${dot(c.step.label)} ${dot(c.step.friction[0].why)}` : `${c.kind === 'prop' ? 'Proposed step' : c.kind === 'side' ? 'Side path, step' : 'Step'} ${c.n}: ${c.step.label}.${c.step.friction.map(f => ` Problem: ${dot(f.problem)} ${dot(f.why)}`).join('')}${c.step.missed ? ` ${c.step.missed}` : ''}${(c.step.checked ?? []).some(x => !x.passed) ? ' An expected outcome was not seen.' : ''}${c.step.wireframe ? ` Sketch titled ${c.step.wireframe.title}, showing ${c.step.wireframe.elements.map(e => e.label).join(', ')}.` : ''}`;
 /** A small menu beside the button that opens it. */
