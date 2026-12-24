@@ -4,6 +4,20 @@ What changed in each UXMate release. Install the latest release with `npx skills
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/). While UXMate is on 0.x, a change that breaks an existing setup or saved `.uxmate/` files raises the minor number.
 
+## 0.3.1 (2026-12-23)
+
+Clearer iPhone audits, and a board that keeps a problem in sight until it is fixed.
+
+### Fixed
+
+- Signing in on an iPhone simulator ends clearly. The page says that the simulator closed on purpose, and no longer shows a frozen picture of your app.
+- SwiftUI screens are named after their own title, not a section heading.
+- The board keeps a problem in its list while your agent fixes it, instead of saying that no problems are left.
+- A problem that several workflows share counts once in the number at the start of a review.
+- What your agent does next for an iPhone app includes rebuilding it, and a simulator that is too slow gives a clear message.
+- A problem in an iPhone app can be placed by its accessibility identifier alone.
+- A better way with as many steps as today no longer says "3 steps instead of 3".
+
 ## 0.3.0 (2026-12-23)
 
 A simpler review: answer one question at a time, send work to your agent whenever you are ready, and see what testing found right where it belongs.
