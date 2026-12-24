@@ -139,13 +139,13 @@ const commands = {
       // A window that is open at another address starts again at this one.
       if (opt.url || now !== 'open') await startSignIn(dir);
       const { signInUrl, baseUrl } = readState(dir, 'config');
-      if (ios) say(`A simulator named "${SIGN_IN_PHONE}" is starting with the app. Tell the person now, in chat: "Please sign in on the simulator named ${SIGN_IN_PHONE}, then tell me you are in." Then run "uxmate login --done".`);
+      if (ios) say(`A simulator named "${SIGN_IN_PHONE}" is starting with the app. Tell the person now, in chat: "Please sign in on the simulator named ${SIGN_IN_PHONE}, answer anything iOS asks, such as Save Password, then tell me you are in." Then run "uxmate login --done".`);
       else say(`Chrome is opening ${signInUrl ?? baseUrl}. Tell the person now, in chat: "I've opened Chrome. Please sign in there, and the window will close by itself."`);
     }
     await awaitSignIn(dir, say);
     const { state, problem } = await signInStatus(dir) ?? {};
     if (state !== 'done') throw new Error(problem || 'Nobody signed in.');
-    say(ios ? 'Signed in. The simulator is off now, each walk uses a copy of it, and it is deleted when this audit ends.' : 'Signed in. It is kept in memory only, and wiped when this audit ends.');
+    say(ios ? 'Signed in. The simulator closed on purpose: each walk uses a copy of it, and it is deleted when this audit ends. Tell the person so, in case they are still looking at it.' : 'Signed in. It is kept in memory only, and wiped when this audit ends.');
     if (!ios && !readState(dir, 'config').mustShow) say('If the app has several accounts or workspaces, look at .uxmate/live-first.png to see which one this is, and put what must show in "mustShow" in config.json.');
   },
   async live() {

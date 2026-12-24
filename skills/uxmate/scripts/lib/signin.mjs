@@ -1,5 +1,5 @@
 import { randomBytes } from 'node:crypto';
-import { chmodSync, existsSync, rmSync } from 'node:fs';
+import { chmodSync, existsSync, readFileSync, rmSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { join } from 'node:path';
 import { launchBrowser } from './drivers/web.mjs';
@@ -120,11 +120,23 @@ async function signInWindow(dir, config, { launch, wait, confirmed, stopped, tel
   } finally { await browser.close().catch(() => {}); }
 }
 
+/** Pictures the app until it stops changing, because an app that just opened shows its launch screen first. */
+async function pictureOnceStill(phone, sim, path, { stopped, pause }) {
+  let last;
+  for (let n = 1; n <= 10 && !stopped(); n++) {
+    await sleep(pause);
+    await sim('io', phone, 'screenshot', path);
+    const now = readFileSync(path);
+    if (n > 3 && last?.equals(now)) return;
+    last = now;
+  }
+}
+
 /**
  * Opens the app on a simulator of its own, where the person signs in by hand. Nothing here can tell that they are in, so
  * they say so. The simulator is then turned off and kept, and every walk works on a copy of it.
  */
-async function signInPhone(dir, { ios }, { sim = simctl, show = showPhone, verify = verifiedBuild, wait, confirmed, stopped, check, keep }) {
+async function signInPhone(dir, { ios }, { sim = simctl, show = showPhone, verify = verifiedBuild, wait, pause = 1000, confirmed, stopped, check, keep }) {
   check('starting');
   const build = verify(dir, ios), phone = await newPhone(SIGN_IN_PHONE, ios, sim);
   let session = null;
@@ -141,8 +153,13 @@ async function signInPhone(dir, { ios }, { sim = simctl, show = showPhone, verif
       if (!await isBooted(phone, sim)) throw new Error('The simulator was closed before you were signed in.');
     }
     check(true);
-    await sim('io', phone, 'screenshot', firstShot(dir)).catch(() => {}); // for the live page
-    await sim('terminate', phone, build.bundleId).catch(() => {}); // it may have been closed by hand
+    const close = () => sim('terminate', phone, build.bundleId).catch(() => {}); // it may have been closed by hand
+    // iOS may still be asking something over the app, such as "Save Password?". Opening the app again clears that, so the
+    // live page gets a picture of what every walk will start from.
+    await close();
+    await sim('launch', phone, build.bundleId).then(() => pictureOnceStill(phone, sim, firstShot(dir), { stopped, pause })).catch(() => {});
+    if (stopped()) return null;
+    await close();
     await sim('shutdown', phone); // only a simulator that is off can be copied
     session = { id: randomBytes(8).toString('hex'), uses: 0, phone };
     return session;

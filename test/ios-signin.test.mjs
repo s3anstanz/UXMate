@@ -48,7 +48,7 @@ function mac() {
 }
 /** Runs the sign-in process inside this one, on the pretend Mac. */
 async function signingIn(t, dir, m, more = {}) {
-  const ended = serveSignIn(dir, { phone: { sim: m.sim, show: async () => { m.shown = true; }, verify: () => build }, ...more });
+  const ended = serveSignIn(dir, { phone: { sim: m.sim, show: async () => { m.shown = true; }, verify: () => build, pause: 1 }, ...more });
   t.after(async () => { await forgetSession(dir); await ended; });
   await until(async () => m.shown && !(await signInStatus(dir)).checking);
   return { ended };
@@ -64,6 +64,8 @@ test('the person signs in once by hand, and the simulator is kept for this audit
   await until(async () => (await signInStatus(dir)).state === 'done');
   const [phone] = m.phones.values();
   assert.equal(await signedInPhone(dir), phone.udid);
+  const after = m.ran.slice(m.ran.findLastIndex(r => r.startsWith('install')) + 2).filter(r => !r.startsWith('list')).map(r => r.split(' ')[0]);
+  assert.deepEqual([after[0], after[1], new Set(after.slice(2, -2)), ...after.slice(-2)], ['terminate', 'launch', new Set(['io']), 'terminate', 'shutdown'], 'the app opens again before its picture, so nothing iOS asked is in it');
   assert.equal(phone.state, 'Shutdown', 'only a simulator that is off can be copied');
   assert.ok(m.ran.some(r => r.startsWith('install') && r.endsWith(build.app)));
   await forgetSession(dir);
@@ -168,7 +170,8 @@ test('the live page opens the simulator and asks the person to say when they are
   assert.match(await page.locator('.gate').innerText(), /UXMate sign-in/);
   await assert.rejects(awaitSignIn(dir, () => {}, 600), /--done/);
   await done.click();
-  await page.getByText('You’re in').waitFor();
+  await page.getByText('You’re in').waitFor(); await page.getByText('The simulator closed on purpose.').first().waitFor();
+  await page.locator('#wait .caption').getByText('You’re signed in. The simulator closed on purpose, and this is only a picture of your app.').waitFor({ timeout: 10000 });
   assert.equal((await signInStatus(dir)).state, 'done');
   assert.deepEqual(readFileSync(join(dir, '.uxmate', 'live-first.png')), PNG);
 });
@@ -182,7 +185,9 @@ test('the live page shows an iPhone screen in full inside a phone, and a web pag
     const page = await browser.newPage({ viewport: { width: 1400, height: 900 }, reducedMotion: 'reduce' }), { port, token } = await until(() => serving(dir));
     await page.goto(`http://127.0.0.1:${port}/?t=${token}`);
     if (!ios) { await page.locator('.frame.first').waitFor({ state: 'attached' }); assert.equal(await page.locator('html[data-ios]').count(), 0); continue; }
-    await page.locator('.frame.first.in.island').waitFor();
+    await page.locator('.frame.first.in.island').waitFor(); await page.getByText('This is only a picture of your app, so nothing on it can be pressed.').waitFor();
+    const frame = await page.locator('.frame.first').boundingBox(), caption = await page.locator('#wait .caption').boundingBox(), dock = await page.locator('#dock').boundingBox();
+    assert.ok(caption.y >= frame.y + frame.height && caption.y + caption.height <= dock.y, 'the words sit under the phone, clear of the bar');
     const { width, height } = await page.locator('.frame.first img').boundingBox();
     assert.ok(Math.abs(width / height - 402 / 874) < .01, `${width} by ${height} cuts the screen off`);
     assert.ok(await page.evaluate(() => [...document.querySelectorAll('#wait .frame')].filter(f => f.offsetParent).every(f => f.offsetHeight > f.offsetWidth * 1.8)), 'the empty places are phones too');

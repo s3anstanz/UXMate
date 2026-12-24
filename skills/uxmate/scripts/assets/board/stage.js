@@ -283,7 +283,7 @@ function addHead(is, g, add) {
   const el = g.kind === 'side' ? h('div', { class: 'branch', 'aria-hidden': 'true' }, g.title) : g.kind === 'gap' || g.kind === 'loose' ? h('div', { class: 'rule' }, g.title)
     : g.kind === 'now' && is.main ? title('What people do today', h('small', {}, plural(is.main, 'step')), is.main > 1 ? h('button', { class: 'text', onclick: () => play(is.id) }, icon('play'), 'Play') : null)
     : g.kind === 'found' ? title('What testing found', h('small', {}, `${g.cards.length}`))
-    : g.kind === 'prop' ? h('div', { class: 'lead' }, title('A better way your agent suggests', h('small', {}, `${plural(is.propMain, 'step')} instead of ${is.main}`)), h('p', {}, p.rationale), p.tradeoffs.length ? h('p', { class: 't' }, `Trade-offs: ${dot(p.tradeoffs.join('. '))}`) : null) : null;
+    : g.kind === 'prop' ? h('div', { class: 'lead' }, title('A better way your agent suggests', shorter(is) ? h('small', {}, shorter(is)) : null), h('p', {}, p.rationale), p.tradeoffs.length ? h('p', { class: 't' }, `Trade-offs: ${dot(p.tradeoffs.join('. '))}`) : null) : null;
   if (!el) return;
   g.head = add(el, () => { const hd = is.at?.heads.get(g), o = is.on * is.show * (1 - is.near); return !hd || o < .02 ? null : { x: sx(hd.x), y: sy(hd.y), k: Math.min(1, cam.s / is.at.s), w: hd.w, o }; });
 }

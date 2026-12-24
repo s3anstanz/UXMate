@@ -329,6 +329,16 @@ test('a screen without a heading is named after its largest text near the top, w
   const bar = c('heading', '', 'RNSScreen', { type: 'NavigationBar' });
   assert.equal(screenOf([bar, ...work]).title, 'Work');
   assert.equal(screenOf([bar]).title, 'RNSScreen');
+  const native = c('heading', '', 'Tasks', { type: 'NavigationBar' });
+  const inBar = (name, more) => c('heading', name, '', { type: 'StaticText', containers: ['NavigationBar'], ...more });
+  const back = c('button', 'Settings', 'BackButton', { containers: ['NavigationBar'] });
+  assert.equal(screenOf([native, back, inBar('Tasks'), at('Today', 160, 41)]).title, 'Tasks', 'SwiftUI shows the title as text in the bar');
+  assert.equal(screenOf([c('heading', '', 'Submission', { type: 'NavigationBar' }), back, inBar('Sent form'), at('Today', 160, 41)]).title, 'Sent form');
+  assert.equal(screenOf([native, back, at('Today', 160, 41), c('tab', 'Tasks')]).title, 'Tasks', 'the identifier holds the title once it scrolled away');
+  assert.equal(screenOf([bar, back, ...work]).title, 'Work', 'a button in the bar is not the title');
+  const long = c('text', 'This form has been submitted and can no longer be edited.', '', { frame: [41, 215, 320, 40] });
+  assert.equal(screenOf([bar, c('text', 'All Fields', '', { frame: [24, 134, 354, 28] }), long, at('Low', 900, 20)]).title, 'All Fields', 'a note on two lines is not larger than a title on one');
+  assert.equal(screenOf([native, at('Today', 160, 40), at('Tasks', 100, 34)]).url, screenOf([native, at('Tomorrow', 160, 40), at('Tasks', 100, 34)]).url);
 });
 
 test('scrolling a screen without a heading does not make it another screen', async () => {
@@ -439,4 +449,17 @@ test('a list whose details load later is still the same step on the way to its r
   const { pages, failedPaths } = await x.run();
   assert.equal(failedPaths, 0);
   assert.deepEqual(pages.map((p) => p.title).sort(), ['In progress', 'Site A', 'Site B', 'Work']);
+});
+
+test('a problem is placed by the identifier of its control, and one that cannot be placed does not stop the walk', async () => {
+  const x = setup(), frame = [39, 84.4, 78, 84.4];
+  await x.run();
+  const about = readState(x.dir, 'proposals/ios').workflows.find((w) => w.title === 'Open About');
+  const problem = (accessibilityIdentifier) => ({ problem: `About ${accessibilityIdentifier}`, why: 'w', severity: 'low', at: { accessibilityIdentifier } });
+  about.steps[0].friction = [problem('tasks.add'), problem('twice')];
+  writeState(x.dir, 'workflows', { workflows: [about] });
+  x.driver.where = async ({ accessibilityIdentifier }) => { if (accessibilityIdentifier === 'twice') throw Error('Ambiguous iOS target'); return frame; };
+  const { steps } = await walk(x.dir, about.id, { open: x.open, approveActions: true });
+  assert.deepEqual(steps.map((s) => s.error).filter(Boolean), []);
+  assert.deepEqual(readState(x.dir, 'workflows').workflows[0].steps[0].friction.map((f) => f.box?.map((n) => +n.toFixed(2))), [[0.1, 0.1, 0.2, 0.1], undefined]);
 });

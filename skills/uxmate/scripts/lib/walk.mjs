@@ -25,7 +25,7 @@ export function pathsThrough(steps) {
 
 /** Where something is, from 0 to 1. On a phone, the visible part of something that runs off the edge counts. */
 async function boxOf(driver, tree, at, { width, height }, phone) {
-  const frame = driver.settle ? await driver.where(at) : (tree.find(c => !c.covered && c.name === at.name && (!at.role || c.role === at.role)) ?? tree.find(c => c.name === at.name && (!at.role || c.role === at.role)))?.frame ?? await driver.where?.(at);
+  const frame = driver.settle ? await driver.where(at).catch(() => undefined) : (tree.find(c => !c.covered && c.name === at.name && (!at.role || c.role === at.role)) ?? tree.find(c => c.name === at.name && (!at.role || c.role === at.role)))?.frame ?? await driver.where?.(at);
   if (!frame) return undefined;
   let [x, y, w, h] = frame;
   if (phone) {
@@ -247,8 +247,8 @@ async function record(dir, workflowId, { screens = ['desktop', 'phone'], from = 
     if (!options.approveActions && actions.some(a => a.type !== 'launch')) throw Error('Review the iOS workflow and login steps, then pass --approve-actions');
     options.skipLogin = workflow.skipLogin;
     out.platform = 'ios';
-  } else if (actions.some(a => a.type === 'back' || a.accessibilityIdentifier || a.container) || workflow.steps.some(s => expected(s).some(e => e.on !== undefined || e.value !== undefined))) {
-    throw Error('Native locators, back, and checks of a switch or of what a text field holds require an iOS project');
+  } else if (actions.some(a => a.type === 'back' || a.accessibilityIdentifier || a.container) || workflow.steps.some(s => expected(s).some(e => e.on !== undefined || e.value !== undefined) || s.friction.some(f => f.at?.accessibilityIdentifier || f.at?.container))) {
+    throw Error('Native locators (accessibilityIdentifier and container), back, and checks of a switch or of what a text field holds require an iOS project');
   }
   /** Puts each result in place as it comes, and tells the live page which step is next. */
   const follow = (on, keep) => {

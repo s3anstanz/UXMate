@@ -47,6 +47,11 @@ const destination = (v, at, out) => {
   obj(locator)(v, at, out);
   if (isObj(v) && !v.name && !v.accessibilityIdentifier) out.push(`${at} needs a label or identifier`);
 };
+// A problem can be about a control that has no label, which an empty name says.
+const spot = (v, at, out) => {
+  obj(locator)(v, at, out);
+  if (isObj(v) && v.name === undefined && !v.accessibilityIdentifier) out.push(`${at} needs a name or an accessibilityIdentifier`);
+};
 // "expect" is what a step should show once its action is done: one outcome or a list. The walk fills in "checked", one per outcome.
 const outcomeShape = obj({ ...locator, 'url?': str, 'absent?': bool, 'on?': bool, 'value?': str });
 const outcome = (v, at, out) => {
@@ -74,7 +79,7 @@ const step = obj({
   'wireframe?': obj({ title: str, elements: list(obj({ type: one('heading', 'text', 'input', 'button', 'list', 'image', 'nav', 'message'), label: str, 'changed?': bool })) }),
   // "only" is for a problem that one size of screen has and the other does not.
   // "at" names the control the problem is about; "box" is where the walk found it (0 to 1).
-  friction: list(obj({ problem: text, why: text, severity, 'evidence?': str, 'verified?': bool, 'at?': obj({ 'role?': str, name: str }), 'only?': one('phone', 'desktop'), 'box?': list(num), 'phoneBox?': list(num), 'code?': code })),
+  friction: list(obj({ problem: text, why: text, severity, 'evidence?': str, 'verified?': bool, 'at?': spot, 'only?': one('phone', 'desktop'), 'box?': list(num), 'phoneBox?': list(num), 'code?': code })),
   next: list(obj({ to: id, label: str })),
 });
 const workflow = obj({

@@ -4,6 +4,7 @@ import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { boardData, send, submit, workflowHash, buildMap, fixRequest, writeReviewMarkdown } from '../skills/uxmate/scripts/lib/review.mjs';
 import { loadMemory } from '../skills/uxmate/scripts/lib/memory.mjs';
+import { assignSent } from '../skills/uxmate/scripts/lib/assign.mjs';
 import { finishItem, loadLine, openLine } from '../skills/uxmate/scripts/lib/line.mjs';
 import { pathOf } from '../skills/uxmate/scripts/lib/standing.mjs';
 import { nextStep, startReview } from '../skills/uxmate/scripts/lib/reviewing.mjs';
@@ -691,6 +692,14 @@ test('a fix request carries the workflow comment and, for a phone-only problem, 
   assert.doesNotMatch(third, /screenshot/);
 });
 
+test('what to do next with an iPhone workflow that was sent includes the new build and the reviewed actions', () => {
+  const steps = [step('one', [], { url: 'screen://a/b', friction })], fixes = [{ stepId: 'one', problem: 'Extra screen' }];
+  const todo = (platform, more) => { const dir = projectWith([flow('a', { steps })]); if (platform) writeState(dir, 'config', { ...readState(dir, 'config'), platform, ios: { bundleId: 'test.tidy', appPath: 'Tidy.app', device: 'iPhone 17', testBackendConfirmed: true } }); sending(dir, parcel(dir, 'a', right, more)); return nextStep(dir).todo.join('\n'); };
+  assert.match(todo('ios', { fixes }), /Rebuild the simulator app.*"uxmate confirm-backend", then "uxmate walk a --approve-actions", then remove/);
+  assert.match(todo('ios'), /^Run "uxmate walk a --approve-actions"\.$/m);
+  assert.match(todo(undefined, { fixes }), /^Run "uxmate walk a", then remove/m);
+});
+
 test('a fix request for an iPhone workflow says how to check it on a new build', () => {
   const friction = [{ problem: 'Edit is lost', why: 'The old title is back', severity: 'high' }];
   const steps = [step('open', [['saved', 'Next']], { url: 'screen://a/b' }), step('saved', [], { friction })];
@@ -1078,6 +1087,34 @@ test('a bug whose fix could not be tested stays in the list, and can be sent aga
   await visit(page, /Flow a/); await listOf(page).getByRole('button', { name: /^A negative value is accepted.*not tested again yet/ }).waitFor();
   await dock.getByText('If you send it again, your agent will fix 1 problem and test it.').waitFor();
   await sendNow(page); await dock.getByRole('heading', { name: /^Sent/ }).waitFor(); assert.deepEqual(loadLine(dir).items[0].fixes.map(f => f.finding.title), [seen.title]);
+});
+
+test('a problem that is being fixed stays in the list until the workflow is back', async t => {
+  const { page, dir } = await board(t, [flow('a', { steps: [step('one', [], { ...shot('one'), friction })] }), flow('b')], { setup: testedOnce() }), list = listOf(page), dock = page.locator('#dock');
+  await visit(page, /Flow a/); await sendNow(page); await dock.getByRole('heading', { name: /^Sent/ }).waitFor();
+  nextStep(dir); assignSent(dir, 'a');
+  await page.reload(); await visit(page, /Flow a/);
+  await list.getByRole('heading', { name: '2 problems' }).waitFor(); await list.getByText('A negative value is accepted').waitFor(); await list.getByText('sent to your agent to fix').waitFor();
+  writeState(dir, 'workflows', { workflows: [flow('a', { steps: [step('one', [], shot('one'))] }), flow('b')] });
+  await page.reload(); await visit(page, /Flow a/);
+  await list.getByRole('heading', { name: '2 problems' }).waitFor(); await list.getByText('Your agent has this now.').waitFor();
+  assert.equal(await list.getByText(/No problems left|found no problems/).count(), 0);
+  for (const { id } of readState(dir, 'assignments').assignments.filter(a => a.workflowId === 'a')) writeState(dir, `results/${id}`, { assignmentId: id, by: 'qa-1', outcome: 'passed', notes: 'ok' });
+  finishItem(dir, 'a'); await page.reload(); await visit(page, /Flow a/);
+  await list.getByRole('heading', { name: 'No problems left' }).waitFor(); await list.getByText('Nothing is left to fix in this workflow.').waitFor(); await list.getByRole('heading', { name: 'Your agent fixed' }).waitFor();
+  assert.equal(await list.getByText(/found no problems/).count(), 0);
+});
+
+test('a problem that several workflows share counts once on the board, and twice when one workflow has it twice', async t => {
+  const one = [step('one', [], { ...shot('one'), friction })], twice = [step('one', [['two', 'Next']], { ...shot('one'), friction }), step('two', [], { ...shot('two'), friction })];
+  const { page } = await board(t, [flow('a', { steps: one }), flow('b', { steps: twice }), flow('c', { steps: one })]);
+  await page.locator('#dock').getByRole('heading', { name: 'Check 3 workflows. Your agent found 2 problems' }).waitFor();
+});
+
+test('a better way with as many steps as today does not say how many it saves', async t => {
+  const { page } = await board(t, [flow('a', { steps: [step('one', [], shot('one'))], proposal })]);
+  await visit(page, /Flow a/); await listOf(page).getByText('Use the better way?').waitFor();
+  assert.equal(await page.getByText(/instead of/).count(), 0);
 });
 
 test('a bug that only one tester saw says so on a workflow that is back', async t => {

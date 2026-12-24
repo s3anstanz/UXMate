@@ -386,3 +386,9 @@ test('cleanup that does not open the record by its {unique} name is refused', as
     assert.ok(!app.requests.some(q => q.url.includes('delete')), JSON.stringify(cleanup));
   }
 });
+
+test('a problem in a web app cannot be placed by an iPhone identifier', async () => {
+  const dir = tempProject();
+  writeState(dir, 'workflows', { workflows: [flow('w', [{ ...step('home', 'Open', { type: 'goto', url: '/' }), friction: [{ problem: 'p', why: 'w', severity: 'low', at: { accessibilityIdentifier: 'tasks.add' } }] }])] });
+  await assert.rejects(walk(dir, 'w'), /accessibilityIdentifier.*require an iOS project/);
+});
