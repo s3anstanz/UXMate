@@ -176,7 +176,7 @@ function codeBlock({ file, line, snippet, why, sure }) {
 function betterRow(w) {
   const way = wayOf(w), is = island(w.id), row = (title, sub, act, options) => h('section', { class: 'problem idea' }, act ? h('button', { class: 'what', 'data-k': 'better', onclick: act }, h('i', { 'aria-hidden': 'true' }), h('span', {}, h('b', {}, title), h('small', {}, sub))) : h('div', { class: 'what' }, h('i', { 'aria-hidden': 'true' }), h('span', {}, h('b', {}, title), h('small', {}, sub))), shut(w) ? null : seg(title, 'way', options));
   const opt = (v, t, yes) => [t, way === v, () => choose(v, w.id), yes];
-  if (w.proposal) return row('Use the better way?', sentOf(w) ? { accept: 'You chose to use it', retry: 'You asked for another', keep_current: 'You kept today’s' }[way] : `${plural(is.propMain, 'step')} instead of ${is.main}`, () => showBetter(w.id), [opt('accept', 'Use it', true), opt('keep_current', 'Keep today’s'), opt('retry', 'Try another')]);
+  if (w.proposal) return row('Use the better way?', sentOf(w) ? { accept: 'You chose to use it', retry: 'You asked for another', keep_current: 'You kept today’s' }[way] : shorter(is), () => showBetter(w.id), [opt('accept', 'Use it', true), opt('keep_current', 'Keep today’s'), opt('retry', 'Try another')]);
   return way === 'retry' ? row('Suggest a better way', 'Your agent draws one for you to compare', null, [opt('retry', 'Yes', true), opt('keep_current', 'No')]) : null;
 }
 /** How wide the list is beside the screens. */
@@ -185,25 +185,42 @@ let sheetTall = 0, lastOpen = null, lastFlow = null, tab = null;
 function renderPanel() {
   const el = $('#panel'), w = byId.get(at.wf); el.hidden = !w || !!page;
   if (el.hidden) { sheetTall = 0; lastOpen = lastFlow = null; return; }
-  const all = problemsOf(w), ideas = all.filter(isIdea), list = all.filter(p => !isIdea(p)), open = openOne(), better = B.live ? null : betterRow(w), n = all.length + (better ? 1 : 0), cur = cards.get(at.key), wide = tooWide(w), failed = w.steps.flatMap(s => checkFacts(s).filter(([, unmet]) => unmet).map(([text]) => ({ s, text })));
+  const all = problemsOf(w), ideas = all.filter(isIdea), list = all.filter(p => !isIdea(p)), open = openOne(), held = inWork(w), better = B.live ? null : betterRow(w), cur = cards.get(at.key), wide = tooWide(w), failed = w.steps.flatMap(s => checkFacts(s).filter(([, unmet]) => unmet).map(([text]) => ({ s, text })));
   const step = !open && at.mode === 'step' && cur && cur.kind !== 'prop' && !cur.step.found ? cur.step : null, out = stageOf(w) === 'out';
   el.classList.toggle('out', out);
   const shutNow = shut(w), sent = lineOf(w), back = sent?.state === 'done' && !X.ok[w.id] ? sent : null;
   // Ideas have a list of their own, so they never hide what is broken.
   if (w.id !== lastFlow) tab = null;
-  const inIdeas = ideas.some(p => p.spot === open), other = list.length + (better ? 1 : 0), onIdeas = ideas.length > 0 && (open ? inIdeas : tab ? tab === 'ideas' : !other); if (open) tab = inIdeas ? 'ideas' : 'problems';
+  const inIdeas = ideas.some(p => p.spot === open), broken = list.length + held.length, other = broken + (better ? 1 : 0), onIdeas = ideas.length > 0 && (open ? inIdeas : tab ? tab === 'ideas' : !other); if (open) tab = inIdeas ? 'ideas' : 'problems';
   const show = which => () => { if (openOne()) showAll(); tab = which; renderPanel(); };
-  swap(el, h('h2', {}, w.added ? 'You added this' : !n || stageOf(w) === 'done' && !all.length ? shutNow || back || lineOf(w) ? 'No problems left' : 'Nothing to decide here' : shutNow ? list.length ? plural(list.length, 'problem') : 'No problems left' : list.length || better ? `${plural(n, 'thing')} to decide` : plural(ideas.length, 'idea')),
-    h('p', { class: 'lead-in' }, w.added ? 'Your agent takes the screenshots, then tests it.' : onIdeas ? 'Not broken, but could be better. They are skipped unless you choose Fix it.' : list.length ? 'Select one to see it on the screen.' : better ? back ? 'Your agent also suggests a better way.' : 'Your agent found no problems, but suggests a better way.' : 'Your agent found no problems in this workflow.'),
+  const [title, lead] = heading(w, { list, ideas, better, onIdeas, held });
+  swap(el, h('h2', {}, title), h('p', { class: 'lead-in' }, lead),
     back ? becameOf(w, back) : null,
-    ideas.length && other ? h('div', { class: 'tabs' }, seg('What to show', 'tab', [[list.length ? `Problems ${list.length}` : 'Better way', !onIdeas, show('problems')], [`Ideas ${ideas.length}`, onIdeas, show('ideas')]])) : null,
-    (onIdeas ? ideas : list).map(p => problemRow(p, p.spot === open)), onIdeas ? null : better,
+    ideas.length && other ? h('div', { class: 'tabs' }, seg('What to show', 'tab', [[broken ? `Problems ${broken}` : 'Better way', !onIdeas, show('problems')], [`Ideas ${ideas.length}`, onIdeas, show('ideas')]])) : null,
+    (onIdeas ? ideas : list).map(p => problemRow(p, p.spot === open)), onIdeas ? null : held.map(f => h('section', { class: `problem ${f.finding?.severity ?? ''}` }, h('div', { class: 'what' }, h('i', { 'aria-hidden': 'true' }), h('span', {}, h('b', {}, f.problem), h('small', {}, TO_FIX))))), onIdeas ? null : better,
     wide.length ? h('section', { class: 'problem fact' }, h('p', {}, `${plural(wide.length, 'screen')} too wide for a phone. `, h('button', { class: 'text', 'data-k': 'wide', onclick: () => seePhone(w) }, 'See it on a phone'))) : null,
     failed.length ? h('section', { class: 'problem fact' }, failed.map(({ s, text }) => h('p', {}, `${dot(text)} `, h('small', {}, stepName(w, s))))) : null,
     shutNow || w.added || out || open ? null : h('section', { class: 'own all' }, step ? noteBox(spotOf(w.id, step.id), `Anything else about ${stepName(w, step)}?`, stepName(w, step), 'Save') : noteBox(w.id, `Anything else about “${w.title}”?`, `“${w.title}”`, 'Save')));
   if (w.id !== lastFlow) { el.scrollTop = 0; lastFlow = w.id; }
   if (open !== lastOpen) { const row = open && el.querySelector('.problem.open'); if (row && (row.offsetTop < el.scrollTop || row.offsetTop + row.offsetHeight > el.scrollTop + el.clientHeight)) el.scrollTop = row.offsetTop - 8; lastOpen = open; }
   sizePanel();
+}
+/** What the agent was sent to fix that the list no longer has: the fix is being tested, or the agent already took it off. */
+const inWork = w => (sentOf(w)?.fixes ?? []).filter(f => !problemsOf(w).some(p => isAbout(f, asProblem(p), { steps: p.w.all })));
+const TO_FIX = 'sent to your agent to fix';
+/** How many of those are broken, and not an idea. */
+const brokenIn = held => held.filter(f => f.finding?.state !== 'ux').length;
+/** The name of the list, and what to know about it. */
+function heading(w, { list, ideas, better, onIdeas, held }) {
+  const item = lineOf(w), n = list.length + ideas.length + (better ? 1 : 0), bugs = list.length + brokenIn(held);
+  if (w.added) return ['You added this', 'Your agent takes the screenshots, then tests it.'];
+  const title = held.length ? bugs ? plural(bugs, 'problem') : plural(held.length + ideas.length, 'idea')
+    : !n || stageOf(w) === 'done' && !list.length && !ideas.length ? shut(w) || item ? 'No problems left' : 'Nothing to decide here'
+      : shut(w) ? list.length ? plural(list.length, 'problem') : 'No problems left' : list.length || better ? `${plural(n, 'thing')} to decide` : plural(ideas.length, 'idea');
+  const said = onIdeas ? 'Not broken, but could be better. They are skipped unless you choose Fix it.' : list.length ? 'Select one to see it on the screen.'
+    : held.length ? 'Your agent has this now. What comes of it shows here.' : item?.fixes.length ? better ? 'Nothing is left to fix, but your agent suggests a better way.' : 'Nothing is left to fix in this workflow.'
+      : better ? item?.state === 'done' && !X.ok[w.id] ? 'Your agent also suggests a better way.' : 'Your agent found no problems, but suggests a better way.' : 'Your agent found no problems in this workflow.';
+  return [title, said];
 }
 /** A workflow that came back untested, because fixing it changed what people do. */
 const restepped = w => { const i = lineOf(w); return !!i && !w.added && i.state === 'done' && i.back && i.test && !i.assigned && !X.ok[w.id]; };

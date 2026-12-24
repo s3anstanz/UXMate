@@ -23,14 +23,23 @@ async function port() {
 
 export function transport(address) {
   return async function request(path, body, method = body ? 'POST' : 'GET', timeout = 35000) {
-    const response = await fetch(address + path, {
-      method,
-      redirect: 'error',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(body),
-      signal: AbortSignal.timeout(timeout),
-    });
-    const { value } = await response.json();
+    let response, value;
+    try {
+      response = await fetch(address + path, {
+        method,
+        redirect: 'error',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+        signal: AbortSignal.timeout(timeout),
+      });
+      ({ value } = await response.json());
+    } catch (e) {
+      if (e.name !== 'TimeoutError') throw e;
+      throw Error(
+        `The simulator took longer than ${Math.round(timeout / 1000)} seconds to answer. This Mac may be busy. Close other simulators and apps, then try again`,
+        { cause: e },
+      );
+    }
     // Driver errors can echo typed values and page content.
     if (!response.ok || value?.error)
       throw Error('Appium request failed (' + response.status + ') on ' + path.split('/').at(-1));

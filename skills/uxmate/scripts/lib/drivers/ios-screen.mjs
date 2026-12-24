@@ -20,16 +20,28 @@ export function headingOf(tree) {
   const tab = tree.find((c) => c.role === 'tab' && c.selected);
   return heading?.name || heading?.accessibilityIdentifier || tab?.name || '';
 }
+/** About how tall one line of a text is, so a note that wraps does not count as larger than a title on one line. */
+function lineHeight({ name, frame: [, , width, height] }) {
+  return Math.min(height, Math.sqrt((width * height) / (name.trim().length / 2)));
+}
 /** A name for people to read: the largest text in the top part of a screen that has no heading. */
 function largestText(tree) {
   const bottom = Math.max(...tree.map((c) => (c.frame ? c.frame[1] + c.frame[3] : 0)));
   const texts = tree.filter((c) => c.role === 'text' && c.name.trim() && c.frame?.[1] < bottom / 3);
-  return texts.sort((a, b) => b.frame[3] - a.frame[3])[0]?.name.trim().slice(0, 60);
+  return texts.sort((a, b) => lineHeight(b) - lineHeight(a))[0]?.name.trim().slice(0, 60);
 }
-/** An identifier such as "RNSScreen" is for the app's own code, so words on the screen are a better name. */
+/**
+ * SwiftUI leaves its navigation bar unnamed and shows the title as text inside it. Once that scrolled away, the bar's
+ * identifier still holds the same words. An identifier such as "RNSScreen" is for the app's own code and shows nowhere,
+ * so other words on the screen are a better name.
+ */
 function nameOf(tree) {
-  const heading = headed(tree);
-  return heading?.name || (heading?.accessibilityIdentifier && largestText(tree)) || headingOf(tree) || largestText(tree);
+  const heading = headed(tree), id = heading?.accessibilityIdentifier;
+  if (heading?.name) return heading.name;
+  if (id && tree.some((c) => c !== heading && c.name === id)) return id;
+  const title = tree.find((c) => c.role === 'heading' && c.name.trim() && c.containers.includes('NavigationBar') && !c.containers.includes('Button'));
+  if (title) return title.name.trim();
+  return (id && largestText(tree)) || headingOf(tree) || largestText(tree);
 }
 
 // Content changes inside a row must not manufacture a new destination. Keep

@@ -75,6 +75,8 @@ test('a comment can belong to phones only, and nothing else', () => {
   assert.deepEqual(validate('workflows', at({ phoneFirst: [{ type: 'click', name: 'Menu' }] }, { only: 'phone' })), []);
   assert.match(validate('workflows', at({}, { only: 'watch' })).join(), /only must be one of: phone, desktop/);
   assert.match(validate('workflows', at({ phoneFirst: [{ type: 'click' }] })).join(), /needs a name/);
+  for (const place of [{ accessibilityIdentifier: 'tasks.add' }, { role: 'textbox', name: '' }]) assert.deepEqual(validate('workflows', at({}, { at: place })), []);
+  assert.match(validate('workflows', at({}, { at: { role: 'button' } })).join(), /at needs a name or an accessibilityIdentifier/);
 });
 
 test('expected outcomes and waits name what to look for', () => {

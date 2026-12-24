@@ -4,7 +4,7 @@ import { createServer } from 'node:http';
 import { join } from 'node:path';
 import { launchBrowser } from './drivers/web.mjs';
 import { verifiedBuild } from './drivers/ios-build.mjs';
-import { isBooted, newPhone, removePhone, showPhone, SIGN_IN_PHONE, simctl } from './drivers/simulator.mjs';
+import { isBooted, newPhone, removePhone, showPhone, SIGN_IN_PHONE, simctl, turnOff } from './drivers/simulator.mjs';
 import { firstShot, serving } from './live.mjs';
 import { asksToSignIn, isAllowed, isSignInAddress } from './safety.mjs';
 import { hasState, readState, stateDir, writeState } from './state.mjs';
@@ -122,7 +122,8 @@ async function signInWindow(dir, config, { launch, wait, confirmed, stopped, tel
 
 /**
  * Opens the app on a simulator of its own, where the person signs in by hand. Nothing here can tell that they are in, so
- * they say so. The simulator is then turned off and kept, and every walk works on a copy of it.
+ * they say so. The simulator is then turned off and kept, and every walk works on a copy of it. No picture is taken, because
+ * iOS may still be asking something over the app, and on the live page that looks like a phone that no longer answers.
  */
 async function signInPhone(dir, { ios }, { sim = simctl, show = showPhone, verify = verifiedBuild, wait, confirmed, stopped, check, keep }) {
   check('starting');
@@ -141,9 +142,8 @@ async function signInPhone(dir, { ios }, { sim = simctl, show = showPhone, verif
       if (!await isBooted(phone, sim)) throw new Error('The simulator was closed before you were signed in.');
     }
     check(true);
-    await sim('io', phone, 'screenshot', firstShot(dir)).catch(() => {}); // for the live page
     await sim('terminate', phone, build.bundleId).catch(() => {}); // it may have been closed by hand
-    await sim('shutdown', phone); // only a simulator that is off can be copied
+    await turnOff(phone, sim); // only a simulator that is off can be copied
     session = { id: randomBytes(8).toString('hex'), uses: 0, phone };
     return session;
   } finally {
