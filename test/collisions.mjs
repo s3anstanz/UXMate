@@ -50,7 +50,7 @@ export function collisions() {
   }
   bars.forEach((a, i) => bars.slice(i + 1).forEach(b => { if (hit(a.r, b.r)) out.push(`${name(a.el)} and ${name(b.el)} overlap`); }));
   for (const t of trail) { for (const x of [...texts, ...screens, ...bars, ...(panel ? [panel] : [])]) if (hit(t.r, x.r)) out.push(`${name(t.el)} above the screen overlaps ${label(x.el) ?? name(x.el)}`); if (t.r.left < 0 || t.r.right > W) out.push(`${name(t.el)} above the screen runs off the side`); }
-  for (const el of find('#page :is(h2, h3, p, li > span, .text)')) { const r = rect(el); if (r.left < 0 || r.right > W || el.scrollWidth > el.clientWidth + 1 && getComputedStyle(el).display !== 'inline') out.push(`${name(el)} is cut off on the page`); }
+  for (const el of find('#page :is(h2, h3, p, li > span, .text, .system :is(b, small, label, .seg button, .look))')) { const r = rect(el); if (r.left < 0 || r.right > W || el.scrollWidth > el.clientWidth + 1 && getComputedStyle(el).display !== 'inline') out.push(`${name(el)} is cut off on the page`); }
   // Cut off: past the window's sides, under the top bar, or shortened with dots.
   for (const t of texts) if (t.r.left < -SLOP || t.r.right > W + SLOP) out.push(`${name(t.el)} runs off the side`);
   for (const b of bars.slice(0, -1)) for (const t of [...texts, ...screens]) if (hit(b.r, t.r)) out.push(`the top bar covers ${label(t.el) ?? name(t.el)}`);

@@ -128,4 +128,5 @@ A design system for a web app that has none, made from what `uxmate design` list
 - `kind` is `button`, `field`, `label` or `card`, and `seen` holds what `uxmate design` shows between `<` and `>`. Components that look different can share the same one, such as two plain `button`s.
 - `left` holds what is not part of the design system, with the reason. Its `kind` is `text`, `fill`, `line`, `size`, `weight`, `font`, `corner`, `space` or `shadow`, or a component's kind with what is between `<` and `>` as `value`.
 - When you are not sure what something is for, say so with a question in `ask`. A wrong name does more harm than a missing one.
+- The person sees it on the board under "More". Once they say yes, `uxmate review` hands it to you with their choices already made. Run `uxmate design --done` after you wrote it into the project.
 - `uxmate validate design` refuses values that were never on screen and styles with two names. It also lists what has no name yet, and words that are hard to read on their background.

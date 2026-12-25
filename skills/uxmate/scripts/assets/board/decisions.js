@@ -316,7 +316,7 @@ function dropFix(p) {
 }
 function openSend() { giveBack(); hush(); Object.assign(at, { mode: 'home', wf: null, key: null }); page = 'send'; renderPage(); settle({ ms: 0 }); $('#page').scrollTop = 0; }
 let page = null;
-function closePage() { if (!page) return; page = null; renderPage(); }
+function closePage() { if (!page) return; if (page === 'design') at.problem = ''; page = null; renderPage(); }
 /** Every idea testers had, by workflow, each with the same two choices as a problem. */
 function ideasPage() {
   const flows = WF.filter(ideasIn), n = flows.reduce((a, w) => a + ideasIn(w), 0);
@@ -326,8 +326,9 @@ function ideasPage() {
 function openIdeas() { giveBack(); hush(); Object.assign(at, { mode: 'home', wf: null, key: null }); page = 'ideas'; renderPage(); settle({ ms: 0 }); $('#page').scrollTop = 0; }
 function renderPage() {
   const el = $('#page'); el.hidden = !page; stage.classList.toggle('paged', !!page); stage.inert = !!page; if (!page) return el.replaceChildren();
-  el.setAttribute('aria-label', page === 'ideas' ? 'Ideas from testing' : 'What you are sending');
+  el.setAttribute('aria-label', page === 'ideas' ? 'Ideas from testing' : page === 'design' ? 'Design system' : 'What you are sending');
   if (page === 'ideas') return swap(el, ideasPage());
+  if (page === 'design') return swap(el, designPage());
   const mine = inStage('ready'), yes = mine.filter(w => !w.added && !reworded(w)), fixes = fixList(mine), way = v => yes.filter(w => wayOf(w) === v), build = way('accept'), rethink = way('retry');
   const redo = mine.filter(reworded), added = mine.filter(w => w.added), out = inStage('out'), open = inStage('check'), said = mine.flatMap(w => notesIn(w).filter(n => !n.problem).map(n => [w, n]));
   const part = (title, sub, ...kids) => h('section', {}, h('h3', {}, title), sub ? h('p', {}, sub) : null, kids);

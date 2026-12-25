@@ -73,7 +73,7 @@ export function inventory(dir) {
     for (const v of s.values) add(`${v.kind} ${v.value}`, v, s);
     for (const c of s.components) add(`${c.kind} ${JSON.stringify(c.look)}`, c, s);
   }
-  const all = [...seen.values()].map(({ on, sizes, codes, both, inline, ...what }) => ({ ...what, ...(codes.size ? { codes: [...codes].sort() } : {}), uses: [...on.values()].reduce((a, b) => a + b, 0), screens: on.size, ...(both && sizes.size === 1 ? { only: [...sizes][0] } : {}), ...(inline ? { content: true } : {}) }))
+  const all = [...seen.values()].map(({ on, sizes, codes, both, inline, ...what }) => ({ ...what, ...(codes.size ? { codes: [...codes].sort(), where: [...on.keys()] } : {}), uses: [...on.values()].reduce((a, b) => a + b, 0), screens: on.size, ...(both && sizes.size === 1 ? { only: [...sizes][0] } : {}), ...(inline ? { content: true } : {}) }))
     .sort((a, b) => b.uses - a.uses || b.screens - a.screens || (a.value ?? a.code).localeCompare(b.value ?? b.code));
   const of = kind => all.filter(v => v.kind === kind && !v.look);
   const colors = Object.fromEntries(COLORS.map(k => [k, of(k)]));

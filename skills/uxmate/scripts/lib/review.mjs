@@ -374,7 +374,7 @@ ${walkAgain}
 ${fixRequest}
 ${foundStep}
 const isVerified = ${isVerified};
-${readFileSync(new URL('./standing.mjs', import.meta.url), 'utf8').replaceAll(/^export /gm, '')}`;
+${['standing', 'tidy'].map(f => readFileSync(new URL(`./${f}.mjs`, import.meta.url), 'utf8').replaceAll(/^export /gm, '')).join('\n')}`;
   return read('index.html').replace(/\/\* @include (\S+) \*\//g, (_, name) => name === 'shared' ? shared : read(name));
 }
 

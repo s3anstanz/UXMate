@@ -118,7 +118,7 @@ function renderTop() {
   const sizes = hasPhone && !page ? h('div', { class: 'glass sizes', role: 'group', 'aria-label': 'Screen size' }, h('button', { 'data-k': 'desktop', 'aria-pressed': String(!phone), 'aria-label': 'Desktop', title: 'Desktop', onclick: () => setDevice('desktop') }, icon('desktop')),
     PHONES.length > 1 ? h('button', { 'data-k': 'phone', class: 'some', 'aria-pressed': String(phone), 'aria-haspopup': 'true', 'aria-expanded': 'false', 'aria-label': phone ? `Phone, ${phoneNow().name}` : 'Phone', title: phone ? phoneNow().name : 'Phone sizes', onclick: e => choosePhone(e.currentTarget) }, icon('phone'), icon('down'))
       : h('button', { 'data-k': 'phone', 'aria-pressed': String(phone), 'aria-label': 'Phone', title: 'Phone', onclick: () => setDevice('phone') }, icon('phone'))) : null;
-  const more = group('', opener('', 'More', 'more', b => pop(b, 'More', [w ? { text: 'Why this workflow is here', sub: 'Where your agent found it', act: () => openWhy(w) } : shut() ? null : { text: 'Add a workflow', sub: 'One your agent missed', act: openAdd }, WF.some(ideasIn) && !shut() && { text: 'Ideas from testing', sub: 'Not broken, but could be better', act: openIdeas }, { text: 'Read as a list', sub: 'Every workflow as text', act: openList }, { text: 'Keyboard shortcuts', act: openKeys }, { text: root.dataset.theme === 'dark' ? 'Light colors' : 'Dark colors', act: flip }]), 'More'));
+  const more = group('', opener('', 'More', 'more', b => pop(b, 'More', [w ? { text: 'Why this workflow is here', sub: 'Where your agent found it', act: () => openWhy(w) } : shut() ? null : { text: 'Add a workflow', sub: 'One your agent missed', act: openAdd }, WF.some(ideasIn) && !shut() && { text: 'Ideas from testing', sub: 'Not broken, but could be better', act: openIdeas }, B.design && !shut() && { text: 'Design system', sub: 'Colors, text and components in your app', act: openDesign }, { text: 'Read as a list', sub: 'Every workflow as text', act: openList }, { text: 'Keyboard shortcuts', act: openKeys }, { text: root.dataset.theme === 'dark' ? 'Light colors' : 'Dark colors', act: flip }]), 'More'));
   // Where you are, and how far along. With many workflows, the number says it better than a row of dashes.
   const i = WF.indexOf(w), place = h('div', { class: 'place-name' }, h('h1', { class: w && w.title.length > 40 ? 'long' : null }, w ? w.title : B.project), w ? h('div', { class: 'dashes' }, WF.length > 1 && WF.length <= 12 ? WF.map(x => h('button', { 'data-k': `go:${x.id}`, class: !B.live && stageOf(x) !== 'check' ? 'ok' : null, 'aria-current': String(x === w), 'aria-label': `${x.title}${!B.live && stageOf(x) !== 'check' ? ', checked' : ''}`, title: x.title, onclick: () => visit(x.id) }, h('i', {}))) : null, h('span', {}, `${i + 1} of ${WF.length}`)) : null, w ? before(w) : null);
   swap($('#top'), h('div', { class: 'start' }, main, back), place, h('div', { class: 'end' }, sizes, more));
@@ -232,7 +232,7 @@ function ideasBar() {
 function renderDock() {
   const el = $('#dock'), w = byId.get(at.wf); let kids;
   if (B.live) kids = liveBar();
-  else if (page) kids = page === 'ideas' ? ideasBar() : sendBar();
+  else if (page) kids = page === 'ideas' ? ideasBar() : page === 'design' ? designBar() : sendBar();
   else if (w) kids = question(w);
   else if (at.mode === 'map') {
     const c = cover, total = c.reached.length + c.blocked.length + c.unreached.length;
