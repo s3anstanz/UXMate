@@ -12,10 +12,10 @@ import { onlyDesign, openLine } from '../skills/uxmate/scripts/lib/line.mjs';
 import { beginAudit } from '../skills/uxmate/scripts/lib/live.mjs';
 import { loadMemory } from '../skills/uxmate/scripts/lib/memory.mjs';
 import { differ } from '../skills/uxmate/scripts/lib/pictures.mjs';
-import { nextStep, reviewRoutes, roundOf } from '../skills/uxmate/scripts/lib/reviewing.mjs';
+import { nextStep, reviewRoutes, roundOf, startReview } from '../skills/uxmate/scripts/lib/reviewing.mjs';
 import { readState, writeState } from '../skills/uxmate/scripts/lib/state.mjs';
 import { answerUse, photographAfter, photographBefore, useData, useDesign, useWaits, withdrawUse } from '../skills/uxmate/scripts/lib/using.mjs';
-import { designFor, flow, projectWith, tempDir, tempProject } from './helpers.mjs';
+import { allDone, designFor, flow, projectWith, tempDir, tempProject } from './helpers.mjs';
 
 const CLI = new URL('../skills/uxmate/scripts/uxmate.mjs', import.meta.url).pathname;
 const run = (dir, ...args) => new Promise(done => { let out = ''; const p = spawn(process.execPath, [CLI, ...args], { cwd: dir }); for (const s of [p.stdout, p.stderr]) s.on('data', d => { out += d; }); p.on('close', code => done({ code, out })); });
@@ -81,6 +81,64 @@ test('another design system starts without the pictures of the one before it', a
   await beginAudit(dir); assert.equal(useData(dir).state, 'done', 'the new one was never written, so the first is still in use'); openLine(dir);
   acceptDesign(dir, { hash: designData(dir).hash }); withdrawDesign(dir, designData(dir).sent); assert.equal(useData(dir).state, 'done');
   accepted(dir); assert.equal(useData(dir), null); useDesign(dir, { of: designData(dir).sent.sentAt }); assert.equal(nextStep(dir).ask, 'use');
+});
+
+test('the person looks at each screen before and after, says what is off, and keeps the rest', async t => {
+  const { dir } = project(), review = await startReview(dir), browser = await launchBrowser(dir), page = await browser.newPage({ reducedMotion: 'reduce' }); t.after(async () => { await browser.close(); await review.close(); });
+  const dock = page.locator('#dock'), at = name => dock.getByRole('heading', { name }).waitFor(), press = name => dock.getByRole('button', { name }).click(), open = async () => { await page.goto(review.url); await page.locator('html[data-ready]').waitFor(); await page.getByRole('button', { name: 'More' }).click(); await page.getByRole('button', { name: /^Design system/ }).click(); };
+  await open(); await at('Use it on your screens?'); await press('Yes, use it'); assert.equal((await review.done).status, 'design-use'); await at('Your agent is changing your screens'); await page.getByRole('heading', { name: /^What .* looks like/ }).waitFor();
+  // Had the agent been busy, it could still be taken back.
+  writeState(dir, 'design-use', { ...readState(dir, 'design-use'), state: 'waiting' }); await press('Take it back'); await at('Use it on your screens?'); assert.equal(useData(dir), null);
+  await press('Yes, use it'); await at('Sent. It is in line'); nextStep(dir); await at('Your agent is changing your screens');
+  const url = p => `http://localhost:3000${p}`, both = p => ({ desktop: `shots/x/${p}.png`, phone: `shots/x/${p}.png` }), screen = (p, title, changed, more = {}) => ({ url: url(p), title, before: both('one'), after: both('two'), changed, ...more });
+  const screens = [screen('/a', 'Small', { desktop: 0.1, phone: 0 }), screen('/b', 'Twice', { desktop: 0.4, phone: 0.2 }), screen('/c?x=1', 'Twice', { desktop: 0.2, phone: 0.1 }), screen('/d', 'Same', { desktop: 0, phone: 0.3 }), screen('/e', 'Gone', {}, { after: {} })];
+  const ready = (more = {}) => writeState(dir, 'design-use', { ...readState(dir, 'design-use'), state: 'ready', screens, missing: [url('/lost')], sentAt: new Date().toISOString(), ...more }); ready({ note: 'The tag stays small.' });
+  await at('Do your screens still look right?'); const names = () => page.locator('.screens h3').allTextContents();
+  assert.deepEqual(await names(), ['Gone', 'Twice /b', 'Twice /c?x=1', 'Small']); for (const said of ['1 other screen looks the same.', 'Not pictured: /lost.', 'This screen is not there any more.', 'Your agent says: “The tag stays small.”']) await page.locator('.screens').getByText(said).waitFor();
+  await page.getByRole('button', { name: 'Phone', exact: true }).click(); assert.deepEqual(await names(), ['Gone', 'Same', 'Twice /b', 'Twice /c?x=1']);
+  await page.getByRole('button', { name: 'Something’s off: Same' }).click(); await page.keyboard.type('Too pale'); await dock.getByRole('button', { name: 'Send 1 note' }).waitFor();
+  await page.getByRole('button', { name: 'Desktop', exact: true }).click(); assert.deepEqual((await names()).at(-1), 'Same', 'a screen with a note stays'); await open(); await dock.getByRole('button', { name: 'Send 1 note' }).waitFor();
+  // Both pictures are in the same place when one is looked at closer.
+  await page.getByRole('button', { name: 'Look closer at Small, before' }).click(); const large = page.getByRole('dialog', { name: 'Small' }); assert.match(await large.locator('img').getAttribute('src'), /one\.png/);
+  await large.getByRole('button', { name: 'After', exact: true }).click(); assert.match(await large.locator('img').getAttribute('src'), /two\.png/); await page.keyboard.press('Escape');
+  await press('Send 1 note'); await at('Sent. It is in line'); await page.getByText('Your note: Too pale').waitFor(); assert.deepEqual(useData(dir).notes, { [url('/d')]: 'Too pale' });
+  await press('Take it back'); await dock.getByRole('button', { name: 'Send 1 note' }).waitFor(); assert.equal(await page.getByRole('textbox', { name: 'What’s off? Same' }).inputValue(), 'Too pale');
+  // Writing goes on where it was when new pictures arrive, and nothing is said about pictures nobody has seen.
+  const box = page.getByRole('textbox', { name: 'What’s off? Same' }); await box.focus(); await box.evaluate(b => b.setSelectionRange(3, 3)); ready({ note: 'New ones' }); await page.getByText('New ones').waitFor(); await page.keyboard.type('!'); assert.equal(await box.inputValue(), 'Too! pale');
+  await page.route('**/pulse*', r => r.abort()); ready(); await press('Send 1 note'); await dock.getByText(/changed in the meantime/).waitFor(); assert.equal(await box.inputValue(), 'Too! pale'); await page.unroute('**/pulse*');
+  await press('Put it all back'); await at('Sent. It is in line'); await press('Take it back'); await dock.getByRole('button', { name: 'Send 1 note' }).waitFor(); await press('Put it all back'); await at('Sent. It is in line'); nextStep(dir); await at('Your agent is putting your screens back'); writeState(dir, 'design-use', { ...readState(dir, 'design-use'), state: 'back', note: 'The header differs.' });
+  await at('Use it on your screens?'); await dock.getByText('Your agent put your screens back.').waitFor(); await page.getByText('Your agent says: “The header differs.”').waitFor(); await press('Yes, use it'); await at('Sent. It is in line'); nextStep(dir); ready(); await press('Yes, keep them'); await at('Your screens use your design system'); assert.equal(useData(dir).state, 'done');
+});
+
+test('a new proposal, or a later audit, never hides screens that are changing or wait to be looked at', async t => {
+  const { dir, of } = project(); allDone(dir); writeState(dir, 'design-answer', { ...readState(dir, 'design-answer'), run: 9 }); useDesign(dir, { of }); nextStep(dir);
+  const review = await startReview(dir), browser = await launchBrowser(dir), page = await browser.newPage({ reducedMotion: 'reduce' }), dock = page.locator('#dock'), at = name => dock.getByRole('heading', { name }).waitFor(), errors = []; page.on('pageerror', e => errors.push(e.message));
+  t.after(async () => { await browser.close(); await review.close(); }); await page.goto(review.url); await at('Your agent is changing your screens');
+  // One screen could not be pictured on a phone before, and it does open there now.
+  const pic = 'shots/x/one.png'; writeState(dir, 'design-use', { ...readState(dir, 'design-use'), state: 'ready', missing: ['http://a/late'], screens: [{ url: 'http://a/', title: 'Home', before: { desktop: pic, phone: pic }, after: { desktop: pic, phone: pic }, changed: { desktop: 0.1, phone: 0.1 } }, { url: 'http://a/late', title: 'Late', before: { desktop: pic }, after: { desktop: pic, phone: pic }, changed: { desktop: 0.2 } }] });
+  await at('Your screens are ready to look at'); writeState(dir, 'design', { ...readState(dir, 'design'), spaces: [] }); await dock.getByRole('button', { name: 'Take a look' }).click(); await at('Do your screens still look right?');
+  assert.equal(await page.getByText('Not pictured').count(), 0); await page.getByRole('button', { name: 'Something’s off: Late' }).click(); await page.keyboard.type('x'); await page.getByRole('button', { name: 'Phone', exact: true }).click(); await page.getByText('Not pictured: /late. You wrote a note under Desktop.').waitFor(); assert.deepEqual(await page.locator('.screens h3').allTextContents(), ['Home']);
+  // The next pictures are here, but what shows is still the last round, because another picture is loading.
+  await page.route('**/shots/**', async r => { await new Promise(go => setTimeout(go, 1500)); await r.continue(); }); const loading = page.waitForRequest('**/three.png*'), all = readState(dir, 'workflows'); all.workflows[0].steps[0].screenshot = 'shots/x/three.png'; writeState(dir, 'design-use', { ...readState(dir, 'design-use'), sentAt: 'later' }); writeState(dir, 'workflows', all);
+  await loading; await dock.getByRole('button', { name: 'Send 1 note' }).click(); await dock.getByText(/changed in the meantime/).waitFor(); assert.equal(useData(dir).state, 'ready'); assert.deepEqual(errors, []);
+});
+
+test('new pictures never hide a note or move the page, and nothing is called the same that is not', async t => {
+  const { dir, of } = project(); allDone(dir); useDesign(dir, { of }); nextStep(dir);
+  const review = await startReview(dir), browser = await launchBrowser(dir), page = await browser.newPage({ viewport: { width: 1280, height: 720 }, reducedMotion: 'reduce' }), dock = page.locator('#dock'); t.after(async () => { await browser.close(); await review.close(); });
+  const tall = await browser.newPage({ viewport: { width: 400, height: 900 } }), png = await tall.screenshot(); await page.route('**/shots/y/**', async r => { await new Promise(go => setTimeout(go, 300)); await r.fulfill({ body: png, contentType: 'image/png' }); });
+  const url = n => `http://localhost:3000/${n}`, round = (r, changed = () => ({ desktop: 0.1, phone: 0 }), after = f => ({ desktop: f, phone: f })) => writeState(dir, 'design-use', { ...readState(dir, 'design-use'), state: 'ready', note: `Round ${r}`, sentAt: `${r}`, screens: [1, 2, 3, 4].map(n => ({ url: url(n), title: `Screen ${n}`, before: { desktop: `shots/y/b${n}.png`, phone: `shots/y/b${n}.png` }, after: after(`shots/y/${r}-${n}.png`, n), changed: changed(n) })) });
+  round(1); await page.goto(review.url); await dock.getByRole('button', { name: 'Take a look' }).click(); await page.getByRole('button', { name: 'Something’s off: Screen 3' }).click(); await page.keyboard.type('Too pale');
+  const box = page.getByRole('textbox', { name: 'What’s off? Screen 3' }), loaded = async () => { for (let i = 0; i < 60 && !await page.evaluate(() => [...document.querySelectorAll('.screens .pair img')].slice(2, 6).every(i => i.naturalWidth)); i++) await page.waitForTimeout(100); }; for (const n of [1, 2, 3]) await page.getByRole('button', { name: `Look closer at Screen ${n}, after` }).scrollIntoViewIfNeeded(); await loaded(); await box.scrollIntoViewIfNeeded(); const y = (await box.boundingBox()).y;
+  round(2); await page.getByText('Round 2').waitFor(); assert.ok(Math.abs((await box.boundingBox()).y - y) < 3, 'while they load'); await loaded(); assert.ok(Math.abs((await box.boundingBox()).y - y) < 3, 'and after');
+  // The screen with the note is gone now. The note still shows, and can be taken away to keep the rest.
+  round(3, () => ({ desktop: 0, phone: 0 }), (f, n) => n === 3 ? {} : { desktop: f, phone: f }); await page.getByText('Round 3').waitFor(); assert.equal(await box.inputValue(), 'Too pale'); await page.getByRole('button', { name: 'It is fine: Screen 3' }).click(); await dock.getByRole('button', { name: 'Yes, keep them' }).waitFor();
+  await page.getByRole('button', { name: 'Look closer at Screen 3, before' }).click(); assert.equal(await page.getByRole('button', { name: 'After', exact: true }).count(), 0); await page.keyboard.press('Escape');
+  // Only the phone changed, so the page starts there, and says so on the other size.
+  round(4, () => ({ desktop: 0, phone: 0.2 })); await page.getByText('Round 4').waitFor(); assert.equal(await page.getByRole('button', { name: 'Phone', exact: true }).getAttribute('aria-pressed'), 'true'); await page.getByRole('button', { name: 'Desktop', exact: true }).click(); await page.getByText('Nothing changed on a desktop. Look at Phone.').waitFor();
+  // Before anyone picks a size, new pictures of the other size leave the note where it is being written.
+  await page.reload(); await page.getByRole('button', { name: 'Take a look' }).click().catch(() => {}); round(5); await page.getByText('Round 5').waitFor(); await page.getByRole('button', { name: 'Something’s off: Screen 1' }).click(); await page.keyboard.type('Hm');
+  const use = readState(dir, 'design-use'); writeState(dir, 'design-use', { ...use, note: 'Round 6', sentAt: '6', screens: use.screens.map((s, i) => i ? { ...s, changed: { desktop: 0, phone: 0.3 } } : { ...s, before: { desktop: s.before.desktop }, changed: { desktop: 0 } }) }); await page.getByText('Round 6').waitFor(); await page.keyboard.type('m'); assert.equal(await page.getByRole('textbox', { name: 'What’s off? Screen 1' }).inputValue(), 'Hmm'); await page.getByText('Nothing changed on a desktop. Look at Phone.').waitFor();
 });
 
 test('pictures count as different only where a person could see it', async t => {

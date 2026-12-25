@@ -173,7 +173,7 @@ test('the person looks at the design system, keeps what they like and says yes',
   const theirs = other.getByRole('textbox', { name: /^quiet: Is this/ }); await theirs.fill('An old answer');
   await sizes.getByRole('button', { name: 'Tidy up' }).click(); await other.locator('#dock').getByText('with 3 things tidied up').waitFor(); await sizes.getByRole('button', { name: 'Keep all' }).click(); await dock.getByText('with 2 things').waitFor(); await theirs.fill('An old answer');
   await dock.getByRole('button', { name: 'Yes, create it' }).click(); await dock.getByRole('button', { name: 'Take it back' }).waitFor();
-  nextStep(dir); finishDesign(dir); await dock.getByRole('heading', { name: /is in the project/ }).waitFor();
+  nextStep(dir); finishDesign(dir); await dock.getByRole('heading', { name: 'Use it on your screens?' }).waitFor();
   writeState(dir, 'design', { ...readState(dir, 'design'), weights: [] }); await dock.getByText('with 3 things tidied up').waitFor();
   assert.equal(await field.inputValue(), '');
   await other.locator('#dock').getByText('with 3 things tidied up').waitFor(); assert.equal(await theirs.inputValue(), '');
@@ -252,8 +252,8 @@ test('the person takes the offer, waits for it and says yes', async t => {
   await press('Back to workflows'); await dock.getByRole('button', { name: 'Finish without it' }).waitFor();
   designFor(dir); await press('Take a look'); await page.getByRole('heading', { name: /^What .* looks like$/ }).waitFor();
   await press('Yes, create it'); await dock.getByRole('button', { name: 'Take it back' }).or(dock.getByRole('heading', { name: /is writing it/ })).first().waitFor();
-  assert.equal(nextStep(dir).status, 'design'); finishDesign(dir); await dock.getByRole('heading', { name: 'Your design system is in the project' }).waitFor();
-  await press('Back to workflows'); const ended = page.waitForResponse('**/finish?*'); await press('Finish the review'); await ended;
+  assert.equal(nextStep(dir).status, 'design'); finishDesign(dir); await dock.getByRole('heading', { name: 'Use it on your screens?' }).waitFor();
+  await press('Not now'); const ended = page.waitForResponse('**/finish?*'); await press('Finish the review'); await ended;
   assert.equal(nextStep(dir).status, 'finished');
 });
 
@@ -278,7 +278,7 @@ test('a design system can be made without an audit, also after one, and the next
   const agent = spawn(process.execPath, [CLI, 'review', '--no-open'], { cwd: dir }); let said = ''; agent.stdout.on('data', d => { said += d; }); t.after(() => agent.kill());
   const step = new Promise(r => agent.once('close', () => r(JSON.parse(said.slice(said.indexOf('{'))))));
   await dock.getByRole('button', { name: 'Yes, create it' }).click(); assert.equal((await step).status, 'design');
-  finishDesign(dir); await dock.getByRole('heading', { name: 'Your design system is in the project' }).waitFor();
+  finishDesign(dir); await dock.getByRole('heading', { name: 'Use it on your screens?' }).waitFor();
   await dock.getByRole('button', { name: 'Finish the review' }).click(); await dock.getByRole('heading', { name: 'The review is finished' }).waitFor();
   assert.equal(JSON.parse(run('review', '--no-open').stdout).status, 'finished');
   assert.equal(await page.locator('.place').count(), 0); assert.deepEqual(readState(dir, 'workflows').workflows.map(w => w.id), ['old'], 'one bug of the earlier audit can still be checked again');
@@ -296,7 +296,7 @@ test('a design system can be asked for again, also once there is one', async t =
   writeState(dir, 'design', design); await dock.getByRole('button', { name: 'Yes, create it' }).waitFor(); yes(); nextStep(dir); finishDesign(dir);
   await again.click(); await making.waitFor(); assert.equal(nextStep(dir).status, 'design-wanted', 'the one in the project is no answer to this');
   writeState(dir, 'design', { ...design, sizes: [{ id: 'x', name: 'x', value: '99px' }] }); assert.match(nextStep(dir).wrong.join(), /99px/, 'nor is one that does not fit');
-  writeState(dir, 'design', design); assert.equal(nextStep(dir), null, 'the same one again is'); await dock.getByRole('heading', { name: 'Your design system is in the project' }).waitFor();
+  writeState(dir, 'design', design); assert.equal(nextStep(dir), null, 'the same one again is'); await dock.getByRole('heading', { name: 'Use it on your screens?' }).waitFor();
 });
 
 test('starting again leaves an audit alone that grew out of a design system, and gets past a damaged line', async t => {

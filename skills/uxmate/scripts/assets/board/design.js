@@ -48,10 +48,12 @@ const designReady = () => !!B.design && !B.design.sent && !B.styles?.wanted && (
 /** What the bar asks about the design system once no workflow needs anything. Nothing for most apps. */
 function designTurn() {
   const s = B.styles, sent = B.design?.sent?.state, finish = plain('Finish the review', finishReview);
+  if (usePending()) return useTurn(true);
   if (s?.wanted) return turn(false, 'Your agent is putting your design system together', 'It comes back here. Nothing for you to do now.', plain('Finish without it', finishReview));
   if (sent === 'waiting' || sent === 'working') return turn(false, 'Your agent is writing your design system into the project', 'No screen of your app changes.', finish);
-  if (sent === 'done' && !WF.length) return turn(true, 'Your design system is in the project', 'No screen of your app changed.', go('Finish the review', finishReview));
   if (designReady()) return turn(true, 'Your design system is ready to look at', 'Nothing is written into the project before you say yes.', finish, go('Take a look', openDesign));
+  // In a later audit it stays under More.
+  if (sent === 'done' && (B.design.sent.now && B.use?.state !== 'done' || !WF.length)) return useTurn(true, go('Finish the review', finishReview));
   if (s?.offer) return turn(true, 'Want a design system?', `${B.project} doesn’t have one, and its styles have drifted: ${s.drift.slice(0, 2).join(' and ')}.`, plain('No thanks', noDesign), go('Take a look', openDesign));
   return null;
 }
@@ -64,8 +66,9 @@ function noDesignYet() {
     h('section', {}, h('h3', {}, `Seen on ${plural(s.screens, 'screen')}`), h('ul', { class: 'plain' }, Object.entries(s.counts).map(([k, n]) => h('li', {}, h('span', {}, h('b', {}, String(n)), h('small', {}, plural(n, names[k]).replace(/^\S+ /, ''))))))));
 }
 function designPage() {
+  if (hasLooks()) return screensPage();
   lastDesign = B.design ?? lastDesign; if (!lastDesign) return noDesignYet();
-  const d = lastDesign, mine = tidy(), locked = !B.design || !!d.sent || sending, now = tidied(d.design, mine.keep, d.jobs), choices = choicesOf(d.design);
+  const d = lastDesign, mine = tidy(), locked = !B.design || !!d.sent || sending || usePending(), now = tidied(d.design, mine.keep, d.jobs), choices = choicesOf(d.design);
   const part = (title, list, cls, draw) => list.length ? h('section', {}, h('h3', {}, title, ' ', h('small', {}, String(list.length))), h('ul', { class: cls }, list.map(s => h('li', {}, draw(s))))) : null;
   const words = (s, value) => h('span', {}, h('b', {}, s.name), h('small', {}, value));
   const bySize = [...now.sizes].sort((a, b) => parseFloat(b.value) - parseFloat(a.value));
@@ -80,7 +83,7 @@ function designPage() {
       d.sent ? h('p', {}, kept ? 'You kept all of them.' : 'You chose to tidy up.') : locked ? null : seg(`${c.one}s`, `tidy-${c.id}`, [['Tidy up', !kept, () => choose(c.id, false), true], ['Keep all', kept, () => choose(c.id, true)]]));
   };
   return h('div', { class: 'system' },
-    h('div', { class: 'sheet-of' }, h('h2', {}, `What ${B.project} looks like`), h('p', {}, `Found on ${plural(d.screens, 'screen')}.${d.unread ? ` ${plural(d.unread, 'screen')} could not be read.` : ''} Hover, focus and dark mode were not checked.`),
+    h('div', { class: 'sheet-of' }, h('h2', {}, `What ${B.project} looks like`), h('p', {}, `Found on ${plural(d.screens, 'screen')}.${d.unread ? ` ${plural(d.unread, 'screen')} could not be read.` : ''} Hover, focus and dark mode were not checked.`), B.use?.state === 'back' ? agentSays(B.use.note) : null,
       part('Colors', now.colors, 'swatches', s => [styled('i', '', { background: s.value }), words(s, s.value)]),
       part('Text sizes', bySize, 'sizes', s => [styled('span', 'big', { fontFamily: fontOf(), fontSize: `min(${s.value}, 48px)` }, s.name), h('small', {}, s.value)]),
       part('Fonts', now.fonts, 'plain', s => words(s, s.value)), part('Text weights', now.weights, 'plain', s => words(s, s.value)),
@@ -101,11 +104,13 @@ async function sendDesign(path) {
 function designBar() {
   // Without workflows there is nothing to go back to.
   const sent = B.design?.sent?.state, back = WF.length ? go('Back to workflows', goHome) : (sent === 'done' ? go : plain)('Finish the review', finishReview);
+  if (usePending()) return useTurn(false, back);
   if (B.styles?.wanted) return turn(false, 'Your agent is putting your design system together', 'It shows here when it is ready. Nothing in your app changes.', back);
   if (!B.design && !lastDesign) return turn(true, `Should your agent make one for ${B.project}?`, 'You see it here first. Nothing is written before you say yes.', B.styles?.offer && nothingOpen() ? plain('Finish the review', finishReview) : plain('Back', goHome), go(sending ? 'Asking' : 'Yes, show me one', () => tellDesign('design-ask')));
   if (!B.design) return turn(true, 'This design system is out of date', 'Your app looks different now. Your agent can make it again.', WF.length ? plain('Back', goHome) : back, go(sending ? 'Asking' : 'Make it again', () => tellDesign('design-ask')));
   if (sent === 'waiting') return turn(false, 'Sent. It is in line', 'Your agent writes it into the project. No screen changes yet.', plain('Take it back', () => sendDesign('design-back')), back);
-  if (sent) return turn(sent === 'done', sent === 'done' ? 'Your design system is in the project' : 'Your agent is writing it into the project', 'No screen of your app changes.', sent === 'done' && WF.length ? plain(sending ? 'Asking' : 'Make it again', () => tellDesign('design-ask')) : null, back);
+  if (sent === 'done') return useTurn(false, back);
+  if (sent) return turn(false, 'Your agent is writing it into the project', 'No screen of your app changes.', back);
   const n = choicesOf(B.design.design).filter(c => !tidy(B.design).keep.includes(c.id)).length;
   return turn(true, `Does this look like ${B.project}?`, `Your agent writes it into the project${n ? `, with ${plural(n, 'thing')} tidied up` : ''}. No screen changes yet.`, go(sending ? 'Sending' : 'Yes, create it', () => sendDesign('design')));
 }

@@ -124,9 +124,10 @@ const GONE = 'Your agent is not listening right now. Your answers are kept on th
 // --- the list beside the screens ----------------------------------------------------
 /** Puts new content in a place without losing the scroll position or the control in use. */
 function swap(el, ...kids) {
-  const on = el.contains(document.activeElement) ? document.activeElement.dataset.k : null, y = el.scrollTop;
+  const was = document.activeElement, on = el.contains(was) ? was.dataset.k : null, at = was.matches?.('textarea, input:not([type])') ? [was.selectionStart, was.selectionEnd] : null, down = was.scrollTop, y = el.scrollTop;
   el.replaceChildren(...kids.flat(9).filter(Boolean)); el.scrollTop = y;
-  if (on) el.querySelector(`[data-k="${CSS.escape(on)}"]`)?.focus({ preventScroll: true });
+  const now = on && el.querySelector(`[data-k="${CSS.escape(on)}"]`); if (!now) return;
+  now.focus({ preventScroll: true }); if (at) { now.setSelectionRange?.(...at); now.scrollTop = down; }
 }
 const seg = (label, k, options) => h('div', { class: 'seg', role: 'group', 'aria-label': label }, options.map(([text, on, act, yes]) => h('button', { class: yes ? 'yes' : null, 'data-k': `${k}:${text}`, 'aria-pressed': String(on), onclick: act }, text)));
 const fixOrSkip = p => seg(`What to do about: ${p.f.problem}`, p.spot, [['Fix it', wanted(p), () => pick(p, true), true], ['Skip', !wanted(p), () => pick(p, false)]]);

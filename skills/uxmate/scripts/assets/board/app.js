@@ -207,6 +207,7 @@ function question(w) {
 }
 /** The board inside a finished report: nothing is left to decide on it. */
 const turnOver = w => [h('div', { class: 'q' }, h('h2', {}, w && !B.tested.includes(w.id) ? 'This one was not tested' : 'This review is finished'), h('p', {}, w && !B.tested.includes(w.id) ? stageOf(w) === 'out' ? 'It was left out of this audit.' : 'Nobody approved it in this review. The next audit asks about it again.' : 'What testing found is under Findings.')), h('div', { class: 'acts' }, copyButton('Copy review', () => reviewText(WF.filter(reviewed)), 'btn quiet'))];
+const readyToSee = () => looksReady() ? 'Your screens are ready to look at, under More, Design system.' : designReady() ? 'Your design system is ready to look at, under More.' : '';
 function homeBar() {
   if (B.over) return turnOver();
   if (!WF.length && !designTurn()) return turn(true, 'No workflows yet', 'Tell your agent about one that people use.', go('Add a workflow', openAdd));
@@ -214,8 +215,8 @@ function homeBar() {
   const start = next && (() => visit(next.id)), all = COPY ? 'See what to copy' : ready === 1 ? 'Send it' : `Send all ${ready}`;
   if (ready) return turn(true, `${plural(ready, 'workflow')} ready to ${COPY ? 'copy' : 'send'}`, `${open.length ? `${open.length} more to look at. ` : ''}${busy ? `Your agent takes ${ready === 1 ? 'it' : 'them'} after “${busy.title}”.` : 'Your agent takes them one at a time.'}`, next ? line(all, openSend, 'all') : add, next ? go(`Next: ${next.title}`, start) : go(all, openSend));
   if (next) return turn(true, busy ? `${open.length} for you, while your agent works on “${busy.title}”` : open.length < WF.length || B.line?.length ? `${open.length} of ${WF.length} left for you` : `Check ${plural(WF.length, 'workflow')}. Your agent found ${plural(troublesIn(WF), 'problem')}`,
-    designReady() ? 'Your design system is ready to look at, under More.' : busy ? 'Carry on. Each one comes back here when it is finished.' : COPY ? 'For each one, say if it looks right and choose what to fix.' : 'Send each one as you go, or save them and send everything together.', busy || COPY || !inStage('done').length ? add : [narrow() ? null : see, plain('Finish here', finishReview)], go(open.length < WF.length || B.line?.length ? `Next: ${next.title}` : `Start with ${next.title}`, start));
-  if (busy) return turn(false, `Your agent is working on “${busy.title}”`, `${dot(stageOf(busy) === 'working' ? doingNow(busy) : 'It is next in line')} Nothing for you to do now. The results come back here.`, add);
+    readyToSee() || (busy ? 'Carry on. Each one comes back here when it is finished.' : COPY ? 'For each one, say if it looks right and choose what to fix.' : 'Send each one as you go, or save them and send everything together.'), busy || COPY || !inStage('done').length ? add : [narrow() ? null : see, plain('Finish here', finishReview)], go(open.length < WF.length || B.line?.length ? `Next: ${next.title}` : `Start with ${next.title}`, start));
+  if (busy) return turn(false, `Your agent is working on “${busy.title}”`, `${dot(stageOf(busy) === 'working' ? doingNow(busy) : 'It is next in line')} ${readyToSee() || 'Nothing for you to do now. The results come back here.'}`, add);
   if (COPY) return turn(true, 'Nothing left to decide', 'Every workflow here was already sent to your agent.', add);
   return designTurn() ?? turn(true, 'Nothing left to decide', 'Your agent writes the report once you finish.', add, go('Finish the review', finishReview));
 }

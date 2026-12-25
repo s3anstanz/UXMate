@@ -42,7 +42,7 @@ When someone asks for `/uxmate design`, or for a design system and nothing else:
 2. **Change no screen.** Add names and values only. Do not replace values in components, delete styles, or override what the framework ships with: under Tailwind, a name that already exists changes every screen that uses it. Build or start the app and compare a few screens with their pictures in `.uxmate/shots/` to make sure.
 3. **Write `DESIGN.md`** beside the README, or in the folder the project keeps its docs in. If there is one already, add to it. Give each name with its value and what it is for, then each component with its file and when to use it. End with what was merged and what still uses the old values, the questions nobody answered, and what was not checked: hover, focus, dark mode, and the screens that could not be read.
 4. If the project has instructions for agents, such as `AGENTS.md` or `CLAUDE.md`, suggest one line that points to `DESIGN.md`. Add it only if the person agrees.
-5. Run `uxmate design --done`, then `uxmate review` for what is next. Tell the person which files you added or changed. No screen uses the names yet. The board asks them about that.
+5. Run `uxmate design --done`, then `uxmate review` for what is next. Tell the person which files you added or changed. No screen uses the names yet. The board asks them about that next.
 
 ## Use it on the screens
 
