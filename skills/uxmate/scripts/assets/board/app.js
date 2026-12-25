@@ -108,7 +108,7 @@ function pop(from, label, items) {
 const opener = (cls, label, k, act, ...kids) => h('button', { class: cls, 'aria-haspopup': 'true', 'aria-expanded': 'false', 'aria-label': label, 'data-k': k, onclick: e => act(e.currentTarget) }, kids);
 function renderTop() {
   const group = (cls, ...kids) => h('div', { class: `glass ${cls}` }, kids), w = byId.get(at.wf), list = w ? [w] : WF;
-  const main = w || page ? group('', h('button', { 'data-k': 'back', onclick: goHome }, icon('prev'), 'All workflows'))
+  const main = w || page ? group('', h('button', { 'data-k': 'back', onclick: goHome }, icon('prev'), B.designOnly ? 'Back' : 'All workflows'))
     : group('', h('button', { 'data-k': 'home', 'aria-current': String(at.mode === 'home'), onclick: goHome }, 'Workflows'), pages.length ? h('button', { 'data-k': 'map', 'aria-current': String(at.mode === 'map'), onclick: goMap }, 'All screens') : null);
   // Undo sits here, where it covers nothing, for as long as there is something to undo.
   const last = shut() ? null : past.at(-1), back = last ? h('div', { class: 'glass' }, h('button', { 'data-k': 'undo', class: 'undo', title: `Undo: ${last.what}`, 'aria-label': `Undo: ${last.what}`, onclick: undo }, icon('undo'), h('span', {}, 'Undo'))) : null;
@@ -118,7 +118,7 @@ function renderTop() {
   const sizes = hasPhone && !page ? h('div', { class: 'glass sizes', role: 'group', 'aria-label': 'Screen size' }, h('button', { 'data-k': 'desktop', 'aria-pressed': String(!phone), 'aria-label': 'Desktop', title: 'Desktop', onclick: () => setDevice('desktop') }, icon('desktop')),
     PHONES.length > 1 ? h('button', { 'data-k': 'phone', class: 'some', 'aria-pressed': String(phone), 'aria-haspopup': 'true', 'aria-expanded': 'false', 'aria-label': phone ? `Phone, ${phoneNow().name}` : 'Phone', title: phone ? phoneNow().name : 'Phone sizes', onclick: e => choosePhone(e.currentTarget) }, icon('phone'), icon('down'))
       : h('button', { 'data-k': 'phone', 'aria-pressed': String(phone), 'aria-label': 'Phone', title: 'Phone', onclick: () => setDevice('phone') }, icon('phone'))) : null;
-  const more = group('', opener('', 'More', 'more', b => pop(b, 'More', [w ? { text: 'Why this workflow is here', sub: 'Where your agent found it', act: () => openWhy(w) } : shut() ? null : { text: 'Add a workflow', sub: 'One your agent missed', act: openAdd }, WF.some(ideasIn) && !shut() && { text: 'Ideas from testing', sub: 'Not broken, but could be better', act: openIdeas }, B.design && !shut() && { text: 'Design system', sub: 'Colors, text and components in your app', act: openDesign }, { text: 'Read as a list', sub: 'Every workflow as text', act: openList }, { text: 'Keyboard shortcuts', act: openKeys }, { text: root.dataset.theme === 'dark' ? 'Light colors' : 'Dark colors', act: flip }]), 'More'));
+  const more = group('', opener('', 'More', 'more', b => pop(b, 'More', [w ? { text: 'Why this workflow is here', sub: 'Where your agent found it', act: () => openWhy(w) } : shut() || B.designOnly ? null : { text: 'Add a workflow', sub: 'One your agent missed', act: openAdd }, WF.some(ideasIn) && !shut() && { text: 'Ideas from testing', sub: 'Not broken, but could be better', act: openIdeas }, (B.design || B.styles) && !shut() && { text: 'Design system', sub: 'Colors, text and components in your app', act: openDesign }, { text: 'Read as a list', sub: 'Every workflow as text', act: openList }, { text: 'Keyboard shortcuts', act: openKeys }, { text: root.dataset.theme === 'dark' ? 'Light colors' : 'Dark colors', act: flip }]), 'More'));
   // Where you are, and how far along. With many workflows, the number says it better than a row of dashes.
   const i = WF.indexOf(w), place = h('div', { class: 'place-name' }, h('h1', { class: w && w.title.length > 40 ? 'long' : null }, w ? w.title : B.project), w ? h('div', { class: 'dashes' }, WF.length > 1 && WF.length <= 12 ? WF.map(x => h('button', { 'data-k': `go:${x.id}`, class: !B.live && stageOf(x) !== 'check' ? 'ok' : null, 'aria-current': String(x === w), 'aria-label': `${x.title}${!B.live && stageOf(x) !== 'check' ? ', checked' : ''}`, title: x.title, onclick: () => visit(x.id) }, h('i', {}))) : null, h('span', {}, `${i + 1} of ${WF.length}`)) : null, w ? before(w) : null);
   swap($('#top'), h('div', { class: 'start' }, main, back), place, h('div', { class: 'end' }, sizes, more));
@@ -209,15 +209,15 @@ function question(w) {
 const turnOver = w => [h('div', { class: 'q' }, h('h2', {}, w && !B.tested.includes(w.id) ? 'This one was not tested' : 'This review is finished'), h('p', {}, w && !B.tested.includes(w.id) ? stageOf(w) === 'out' ? 'It was left out of this audit.' : 'Nobody approved it in this review. The next audit asks about it again.' : 'What testing found is under Findings.')), h('div', { class: 'acts' }, copyButton('Copy review', () => reviewText(WF.filter(reviewed)), 'btn quiet'))];
 function homeBar() {
   if (B.over) return turnOver();
-  if (!WF.length) return turn(true, 'No workflows yet', 'Tell your agent about one that people use.', go('Add a workflow', openAdd));
+  if (!WF.length && !designTurn()) return turn(true, 'No workflows yet', 'Tell your agent about one that people use.', go('Add a workflow', openAdd));
   const open = inStage('check'), ready = (COPY ? toCopy() : inStage('ready')).length, busy = inStage('working')[0] ?? inStage('waiting')[0], next = open[0], ideas = WF.reduce((n, w) => n + ideasIn(w), 0), see = ideas ? plain(`See ${ideas === 1 ? 'the idea' : `the ${ideas} ideas`}`, openIdeas) : null, add = see ?? (narrow() ? null : plain('Add a workflow', openAdd));
   const start = next && (() => visit(next.id)), all = COPY ? 'See what to copy' : ready === 1 ? 'Send it' : `Send all ${ready}`;
   if (ready) return turn(true, `${plural(ready, 'workflow')} ready to ${COPY ? 'copy' : 'send'}`, `${open.length ? `${open.length} more to look at. ` : ''}${busy ? `Your agent takes ${ready === 1 ? 'it' : 'them'} after “${busy.title}”.` : 'Your agent takes them one at a time.'}`, next ? line(all, openSend, 'all') : add, next ? go(`Next: ${next.title}`, start) : go(all, openSend));
   if (next) return turn(true, busy ? `${open.length} for you, while your agent works on “${busy.title}”` : open.length < WF.length || B.line?.length ? `${open.length} of ${WF.length} left for you` : `Check ${plural(WF.length, 'workflow')}. Your agent found ${plural(troublesIn(WF), 'problem')}`,
-    busy ? 'Carry on. Each one comes back here when it is finished.' : COPY ? 'For each one, say if it looks right and choose what to fix.' : 'Send each one as you go, or save them and send everything together.', busy || COPY || !inStage('done').length ? add : [narrow() ? null : see, plain('Finish here', finishReview)], go(open.length < WF.length || B.line?.length ? `Next: ${next.title}` : `Start with ${next.title}`, start));
+    designReady() ? 'Your design system is ready to look at, under More.' : busy ? 'Carry on. Each one comes back here when it is finished.' : COPY ? 'For each one, say if it looks right and choose what to fix.' : 'Send each one as you go, or save them and send everything together.', busy || COPY || !inStage('done').length ? add : [narrow() ? null : see, plain('Finish here', finishReview)], go(open.length < WF.length || B.line?.length ? `Next: ${next.title}` : `Start with ${next.title}`, start));
   if (busy) return turn(false, `Your agent is working on “${busy.title}”`, `${dot(stageOf(busy) === 'working' ? doingNow(busy) : 'It is next in line')} Nothing for you to do now. The results come back here.`, add);
   if (COPY) return turn(true, 'Nothing left to decide', 'Every workflow here was already sent to your agent.', add);
-  return turn(true, 'Nothing left to decide', 'Your agent writes the report once you finish.', add, go('Finish the review', finishReview));
+  return designTurn() ?? turn(true, 'Nothing left to decide', 'Your agent writes the report once you finish.', add, go('Finish the review', finishReview));
 }
 function sendBar() {
   const n = (COPY ? toCopy() : inStage('ready')).length, busy = inStage('working')[0];
@@ -343,5 +343,6 @@ dark.addEventListener('change', () => picked || theme(dark.matches ? 'dark' : 'l
   if (B.live && !WF.length && pages.length) at.mode = 'map';
   renderDock(); build(); stage.classList.toggle('home', at.mode === 'home'); if (at.mode === 'map') { renderTop(); arrange(scene()); moveCards(scene(), 0); } Object.assign(cam, view());
   if (!still.matches) { const v = view(); cam.s = v.s * .94; fly(v, 800); }
+  if (onlyDesign()) openDesign();
   requestAnimationFrame(tick); root.dataset.ready = '1'; tell(); follow();
 })();

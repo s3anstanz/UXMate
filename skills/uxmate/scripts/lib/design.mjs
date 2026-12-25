@@ -87,3 +87,12 @@ export function hardToRead(found) {
   // The same colors with another padding are one problem.
   return [...new Map(all.map(h => [JSON.stringify(h), h])).values()];
 }
+
+/** What there is too much of, such as "17 text sizes". Two kinds of it, on more than a couple of screens, mean the styles have drifted. */
+export function drift(found) {
+  // Values seen only once, or that come with the content, are shown in the count but are no sign of drift.
+  const often = list => list.filter(v => !v.content && v.uses > 1).length;
+  const over = [['sizes', 8, 'text sizes'], ['weights', 5, 'text weights'], ['corners', 5, 'kinds of corner']].filter(([list, fine]) => often(found[list]) > fine).map(([list, , name]) => `${found[list].length} ${name}`);
+  if (found.close.length > 1) over.push(`${found.close.length} groups of nearly the same color`);
+  return found.screens > 2 && over.length > 1 ? over : [];
+}

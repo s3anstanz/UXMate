@@ -7,7 +7,7 @@ import { auto } from './lib/auto.mjs';
 import { coverage } from './lib/coverage.mjs';
 import { crawl } from './lib/crawl.mjs';
 import { checkDesign, hardToRead } from './lib/design.mjs';
-import { finishDesign } from './lib/designing.mjs';
+import { askDesign, finishDesign } from './lib/designing.mjs';
 import { launchBrowser, phonesFor } from './lib/drivers/web.mjs';
 import { codeProblems, findFile, findingCodeProblems } from './lib/code.mjs';
 import { evidenceProblems } from './lib/evidence.mjs';
@@ -17,7 +17,7 @@ import { describeMemory, ignoreIssue, loadMemory } from './lib/memory.mjs';
 import { nameProblems } from './lib/names.mjs';
 import { report } from './lib/report.mjs';
 import { agreements, boardData, decisionsNow, submit, walkedUrls, writeReviewMarkdown } from './lib/review.mjs';
-import { finishItem, loadLine, openLine, toldFinished } from './lib/line.mjs';
+import { finishItem, loadLine, openLine, toldFinished, onlyDesign } from './lib/line.mjs';
 import { nextStep, startReview } from './lib/reviewing.mjs';
 import { isSignInAddress } from './lib/safety.mjs';
 import { confirmSignIn, forgetSession, readSession, setSignInUrl, signInStatus, startSignIn } from './lib/session.mjs';
@@ -45,6 +45,7 @@ const HELP = `UXMate ${VERSION}
        [--done]                          They say they are in, on the simulator of an iPhone app
   uxmate crawl [--seed <path>]           Explore the app (repeat --seed for pages nothing links to)
   uxmate design                          List the colors, text styles, spacing and components seen on screen
+  uxmate design --start                  The same, to make a design system without an audit
        [--done]                          The design system the person said yes to is written
   uxmate mark <item> <status> [--reason] Record an item as reached, blocked, or unreached
   uxmate coverage                        Compare the code with what was reached
@@ -77,7 +78,7 @@ const { values: opt, positionals: [command = 'help', ...args] } = parseArgs({
     dir: { type: 'string' }, 'sign-in': { type: 'string' }, url: { type: 'string' }, seed: { type: 'string', multiple: true }, reason: { type: 'string' }, all: { type: 'boolean' }, only: { type: 'string' },
     'no-open': { type: 'boolean' }, serve: { type: 'boolean' }, comment: { type: 'string' }, proposal: { type: 'string' }, note: { type: 'string' }, 'test-current': { type: 'boolean' }, help: { type: 'boolean' },
     ios: {type:'boolean'}, app: {type:'string'}, bundle: {type:'string'}, device: {type:'string'}, 'approve-actions': {type:'boolean'},
-    fix: { type: 'boolean' }, done: { type: 'boolean' }, yes: { type: 'boolean' }, version: { type: 'boolean' },
+    fix: { type: 'boolean' }, done: { type: 'boolean' }, start: { type: 'boolean' }, yes: { type: 'boolean' }, version: { type: 'boolean' },
   },
 });
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -208,7 +209,13 @@ const commands = {
   },
   design() {
     if (opt.done) { finishDesign(dir); return say('The design system is marked as written. Run "uxmate review" for what is next.'); }
-    say(describeStyles(stylesSeen()));
+    const seen = stylesSeen();
+    if (opt.start) {
+      explored(); askDesign(dir);
+      // An audit that already has its workflows goes on, and gets a design system besides.
+      if (!isFresh(dir, 'workflows')) onlyDesign(dir);
+    }
+    say(describeStyles(seen));
   },
   mark() {
     const itemId = need(args[0], 'item id'), status = need(args[1], 'status');

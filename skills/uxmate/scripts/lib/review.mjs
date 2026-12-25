@@ -11,7 +11,7 @@ import { PHONE, phonesFor } from './drivers/web.mjs';
 import { compareFlows } from './compare.mjs';
 import { isVerified } from './evidence.mjs';
 import { carriedDecisions, loadMemory, markedAccurate, remember } from './memory.mjs';
-import { forget, isSent, joinLine, lineNow, loadLine, settle, settleLine, stillOpen, testedSoFar } from './line.mjs';
+import { forget, isSent, joinLine, lineNow, loadLine, settle, settleLine, stillOpen, testedSoFar, workflowsNow } from './line.mjs';
 import { isSettled, isTested, pathOf, standing } from './standing.mjs';
 import { screenshot } from './results.mjs';
 import { hasState, listState, readState, stateDir, workflowHash, writeState } from './state.mjs';
@@ -305,7 +305,7 @@ ${w.proposal.tradeoffs.map(t => `- ${t}`).join('\n') || '- None noted'}
 }
 
 export function writeReviewMarkdown(dir) {
-  const { workflows } = readState(dir, 'workflows'), found = agreements(dir, workflows);
+  const workflows = workflowsNow(dir), found = agreements(dir, workflows);
   writeFileSync(join(stateDir(dir), 'review.md'), `# Workflows to review\n\n${workflows.map(w => `## ${w.title} (\`${w.id}\`)
 
 ${w.persona}: ${w.goal}
@@ -315,7 +315,7 @@ ${w.proposal ? `\n**Proposed:** ${w.proposal.rationale}\n\n${numbered(w.proposal
 }
 
 /** For each workflow the researchers found, how many independent findings that is, in numbers and in words. */
-export function agreements(dir, workflows = readState(dir, 'workflows').workflows) {
+export function agreements(dir, workflows = workflowsNow(dir)) {
   const runs = researcherRuns(dir);
   return Object.fromEntries(workflows.filter(w => w.foundBy?.length).map(w => {
     const a = agreement(w.foundBy, runs);
@@ -335,7 +335,7 @@ const fromBaseline = s => s.screenshot ? { ...s, screenshot: `baseline/${s.scree
  */
 export function boardData(dir, live, { crawl, walks = [] } = {}) {
   const shows = name => !live?.shows || live.shows.includes(name), judged = !live || live.stage > 3;
-  const workflows = shows('workflows') && (!live || hasState(dir, 'workflows')) ? readState(dir, 'workflows').workflows.map(w => walks.find(r => r.workflow.id === w.id && workflowHash([r.workflow]) === workflowHash([w]))?.workflow ?? w) : [];
+  const workflows = shows('workflows') && (!live || hasState(dir, 'workflows')) ? workflowsNow(dir).map(w => walks.find(r => r.workflow.id === w.id && workflowHash([r.workflow]) === workflowHash([w]))?.workflow ?? w) : [];
   const memory = loadMemory(dir), decisions = judged && workflows.length ? carriedDecisions(dir) : {};
   // Nobody can have built an improvement in the run that accepted it, so the board says nothing about it until the next one.
   const checkable = memory.improvements.filter(i => i.acceptedRun < memory.run);

@@ -7,6 +7,7 @@ How to set up an audit, review the board, read the report and follow up on a bug
 - [Sign in](#sign-in)
 - [Watch it work](#watch-it-work)
 - [Review workflows and send feedback](#review-workflows-and-send-feedback)
+- [Make a design system](#make-a-design-system)
 - [Read your results](#read-your-results)
 - [Follow up on one bug](#follow-up-on-one-bug)
 - [What it saves in your project](#what-it-saves-in-your-project)
@@ -66,6 +67,16 @@ The two pictures at the top switch between desktop and phone. The phone opens a 
 What you send waits in line in `.uxmate/line.json` until your agent takes it with `uxmate review`. Each problem to fix becomes one request in `.uxmate/fixes.md`, and better ways you chose go to `.uxmate/ux-backlog.md`. Everything you send is recorded in `.uxmate/review-feedback.md` and archived under `.uxmate/runs/<run>/` at finish. **Copy instead** copies the same text to paste into a chat. Check it for private data before sharing.
 
 Press ? on the board for every keyboard shortcut.
+
+## Make a design system
+
+If your web app has no design system and its styles have drifted, the board offers to make one when nothing is left to review. **No thanks** hides the offer for good in that project. You can always start from **More**, **Design system** on the board, or skip the audit and ask for `/uxmate design`.
+
+1. **Ask for it.** Your agent names the colors, text styles, corners, shadows and components it saw.
+2. **Look at it.** The page shows them the way they look in your app. Where there are near copies, such as 14px and 14.5px text, choose **Tidy up** or **Keep all**. Answer your agent's questions if it has any.
+3. **Press Yes, create it.** Your agent adds the names and values to your project in the format it already uses, such as CSS variables or a Tailwind theme, and describes them in `DESIGN.md`.
+
+You need a browser on the computer your agent runs on, because you say yes on the board. None of your screens change. The names are there for new work, and you can ask your agent to move old screens over later. Hover, focus and dark mode are not read, and `uxmate auto` never makes one.
 
 ## Read your results
 

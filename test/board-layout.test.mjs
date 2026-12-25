@@ -7,7 +7,7 @@ import { loadLine } from '../skills/uxmate/scripts/lib/line.mjs';
 import { startReview } from '../skills/uxmate/scripts/lib/reviewing.mjs';
 import { launchBrowser } from '../skills/uxmate/scripts/lib/drivers/web.mjs';
 import { readState, writeState } from '../skills/uxmate/scripts/lib/state.mjs';
-import { designFor, flow, step, projectWith } from './helpers.mjs';
+import { allDone, designFor, driftedIn, flow, step, projectWith } from './helpers.mjs';
 import { collisions } from './collisions.mjs';
 
 let browser;
@@ -106,6 +106,20 @@ for (const [width, height, shape] of [[390, 844], [567, 941], [760, 900], [820, 
     assert.deepEqual(errors, []);
   });
 }
+
+test('nothing covers the offer of a design system, or anything that follows it', async t => {
+  for (const [width, height] of [[360, 640], [390, 844], [760, 900], [1040, 700], [1440, 900]]) {
+    const { page, errors, dir } = await open(t, [flow('a', { steps: [step('one', [], seen)] })], { width, height }), found = [];
+    const look = async where => { await calm(page); found.push(...(await page.evaluate(collisions)).map(f => `${width} ${where}: ${f}`)); }, bar = page.locator('#dock'), at = name => bar.getByRole('heading', { name }).waitFor();
+    driftedIn(dir); allDone(dir);
+    await at('Want a design system?'); await look('the offer');
+    await bar.getByRole('button', { name: 'Take a look' }).click(); await at(/^Should your agent/); await look('before there is one');
+    await bar.getByRole('button', { name: 'Yes, show me one' }).click(); await at(/putting your design/); await look('being made');
+    await page.keyboard.press('h'); await bar.getByRole('button', { name: 'Finish without it' }).waitFor(); await look('being made, all workflows');
+    designFor(dir, true); await at(/ready to look at/); await look('ready');
+    assert.deepEqual(found, []); assert.deepEqual(errors, []);
+  }
+});
 
 test('dragging the window to a new size gives the same board as opening it at that size', async t => {
   const where = page => page.evaluate(() => [...document.querySelectorAll('#labels .hit, #labels .foot, #labels .branch')].filter(e => e.style.display !== 'none').map(e => { const r = e.getBoundingClientRect(); return [Math.round(r.x), Math.round(r.y), Math.round(r.width)]; }));
