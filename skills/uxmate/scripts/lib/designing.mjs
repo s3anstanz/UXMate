@@ -39,7 +39,7 @@ function proposed(dir) {
   const shown = { jobs, screens: found.screens, unread: found.unread, design: { ...design, components: design.components.map(c => {
     const same = found.components.filter(f => f.kind === c.kind && f.codes.some(code => c.seen.includes(code)));
     // The same button with only an icon in it adds nothing beside the one with words.
-    const boxOf = ({ look: l }) => `${l.fill} ${l.line} ${l.corner}`, looks = same.filter(f => f.look.text || !same.some(o => o.look.text && boxOf(o) === boxOf(f)));
+    const boxOf = ({ look: l }) => [l.fill, l.line, l.corner, l.shadow, l.padding].join(), looks = same.filter(f => f.look.text || !same.some(o => o.look.text && boxOf(o) === boxOf(f)));
     return { ...c, looks: looks.slice(0, 4).map(f => ({ ...f.look, pale: isPale(f.look, f.kind) })), screens: new Set(same.flatMap(f => f.where)).size };
   }) } };
   // A yes is for all that was on the page. What was written stays the same design system when a new crawl sees other screens.
