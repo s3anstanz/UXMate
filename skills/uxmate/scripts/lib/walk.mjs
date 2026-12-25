@@ -4,6 +4,7 @@ import { dirname, join } from 'node:path';
 import { DESKTOP, openWeb, PHONE, phonesFor } from './drivers/web.mjs';
 import { readState, stateDir, writeState } from './state.mjs';
 import { isNamedSignIn, isRiskyLink, isRiskyName } from './safety.mjs';
+import { readStyles, saveStyles } from './styles.mjs';
 import { reporter } from './underway.mjs';
 
 /** Routes from a first step to each ending, so every step and branch is covered once. */
@@ -116,7 +117,7 @@ async function pictureOf(dir, driver, file) {
  * `options.open` supplies the driver; `options.viewport` sets the window size; `options.phone` uses a phone-size one.
  * `options.onStep` gets each result as soon as its step ends.
  */
-export async function walkSteps(dir, config, steps, shotFolder, { open, approveActions = false, skipLogin = false, phone = false, viewport = phone ? PHONE : DESKTOP, cleanup = [], tag, notes = {}, onStep } = {}) {
+export async function walkSteps(dir, config, steps, shotFolder, { open, approveActions = false, skipLogin = false, styles, phone = false, viewport = phone ? PHONE : DESKTOP, cleanup = [], tag, notes = {}, onStep } = {}) {
   const ios = config.platform === 'ios';
   open ??= ios ? (await import('./drivers/ios.mjs')).openIos : openWeb;
   if (ios) phone = false;
@@ -181,6 +182,8 @@ export async function walkSteps(dir, config, steps, shotFolder, { open, approveA
         const screenshot = `${shotFolder}/${current.id}.png`;
         mkdirSync(dirname(join(stateDir(dir), screenshot)), { recursive: true });
         const captured = await driver.screenshot(join(stateDir(dir), screenshot), ios ? { recheck: checkScreen } : undefined);
+        const looks = styles && await readStyles(driver, driver.location(), phone ? 'phone' : 'desktop');
+        if (looks) styles.push(looks);
         const tree = await driver.tree(), size = await driver.size();
         const capture = ios && captured === false ? { captureOmitted: 'Sensitive input' } : { screenshot };
         const fields = tree.filter(c => ['textbox', 'combobox', 'checkbox', 'radio'].includes(c.role));
@@ -258,7 +261,8 @@ async function record(dir, workflowId, { screens = ['desktop', 'phone'], from = 
     return r => { keep(r); done.add(r.id); say(); };
   };
   /** Other workflows may have changed since this walk began, so only this one is put back. */
-  const store = () => { const latest = readState(dir, from), i = latest.workflows.findIndex(w => w.id === workflowId); if (i < 0) latest.workflows.push(workflow); else latest.workflows[i] = workflow; writeState(dir, from, latest); };
+  const styles = [], tried = [];
+  const store = () => { const latest = readState(dir, from), i = latest.workflows.findIndex(w => w.id === workflowId); if (i < 0) latest.workflows.push(workflow); else latest.workflows[i] = workflow; writeState(dir, from, latest); saveStyles(dir, `${from === 'looks' ? 'look' : 'walk'}-${workflowId}`, styles, tried); };
   /** The earlier pictures are gone by the time a walk stops, so what it did record is saved before the error goes on. */
   const kept = async (walking, keep) => {
     try { const steps = await walking; steps.forEach(keep); return steps; }
@@ -267,6 +271,7 @@ async function record(dir, workflowId, { screens = ['desktop', 'phone'], from = 
   // No workflow id starts with "_", so these pictures never share a folder with a workflow's.
   const own = from === 'looks' ? `shots/_looks/${workflowId}` : `shots/${workflowId}`, folder = ios ? `${own}/ios-${Date.now()}` : own, root = join(stateDir(dir), folder);
   if (screens.includes('desktop')) {
+    tried.push('desktop');
     if (!ios && existsSync(root)) for (const f of readdirSync(root)) if (f !== 'phone' && f !== 'phones') rmSync(join(root, f), { recursive: true, force: true });
     out.desktopNotes = {};
     const keep = r => {
@@ -285,9 +290,10 @@ async function record(dir, workflowId, { screens = ['desktop', 'phone'], from = 
     // The pictures of an earlier walk are gone, so nobody watching should be shown them.
     workflow.steps.forEach(step => { delete step.screenshot; delete step.missed; });
     const onStep = follow(undefined, keep);
-    out.steps = await kept(walkSteps(dir, config, workflow.steps, folder, { cleanup: workflow.cleanup, ...options, notes: out.desktopNotes, onStep }), keep);
+    out.steps = await kept(walkSteps(dir, config, workflow.steps, folder, { cleanup: workflow.cleanup, ...options, styles, notes: out.desktopNotes, onStep }), keep);
   }
   const phones = screens.includes('phone') ? phonesFor(config) : [];
+  if (screens.includes('phone')) tried.push('phone');
   if (phones.length) {
     rmSync(join(root, 'phone'), { recursive: true, force: true });
     rmSync(join(root, 'phones'), { recursive: true, force: true });
@@ -308,7 +314,7 @@ async function record(dir, workflowId, { screens = ['desktop', 'phone'], from = 
           (step.otherPhones ??= {})[device.id] = { ...shot, ...(r.actionBox ? { actionBox: r.actionBox } : {}), ...(boxes ? { boxes } : {}) };
         }
       };
-      const results = await kept(walkSteps(dir, config, workflow.steps, i ? `${folder}/phones/${device.id}` : `${folder}/phone`, { cleanup: workflow.cleanup, ...options, phone: true, viewport, notes, onStep: follow(device.name, keep) }), keep);
+      const results = await kept(walkSteps(dir, config, workflow.steps, i ? `${folder}/phones/${device.id}` : `${folder}/phone`, { cleanup: workflow.cleanup, ...options, ...(i ? {} : { styles }), phone: true, viewport, notes, onStep: follow(device.name, keep) }), keep);
       if (!i) Object.assign(out, { phone: results, phoneNotes: notes, phoneName: device.name });
       else out.otherPhones.push({ device, steps: results, notes });
     }

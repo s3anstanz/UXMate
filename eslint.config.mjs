@@ -42,7 +42,7 @@ export default [
   },
   // Code that Playwright runs inside the page, from page.evaluate(), sees the browser's globals.
   {
-    files: ['test/**', 'skills/uxmate/scripts/lib/drivers/web.mjs', 'skills/uxmate/scripts/lib/signin.mjs'],
+    files: ['test/**', 'skills/uxmate/scripts/lib/drivers/web.mjs', 'skills/uxmate/scripts/lib/drivers/page-styles.mjs', 'skills/uxmate/scripts/lib/signin.mjs'],
     languageOptions: { globals: { ...globals.node, ...globals.browser } },
   },
   { files: ['skills/uxmate/scripts/assets/**/*.js'], languageOptions: { sourceType: 'script', globals: globals.browser } },
