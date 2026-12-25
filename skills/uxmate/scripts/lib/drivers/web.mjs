@@ -34,11 +34,22 @@ export async function launchBrowser(dir, { window = false } = {}) {
   catch { throw new Error('No browser found. Run: npx playwright install chromium'); }
 }
 
-/** How large the page is, and how much its main part hides when that scrolls by itself. */
-const SCROLLS = () => {
-  const main = [...document.querySelectorAll('body, body *')].filter(el => el.clientHeight > innerHeight / 2 && el.clientWidth > innerWidth / 2 && /auto|scroll/.test(getComputedStyle(el).overflowY) && el !== document.scrollingElement);
-  return { hidden: Math.max(0, ...main.map(el => el.scrollHeight - el.clientHeight)), width: innerWidth, height: document.documentElement.scrollHeight };
+/**
+ * How large the page is, and how much its main part hides when that scrolls by itself. Main is what takes half of a window `tall` high.
+ * With `most`, a part that keeps its height in a taller window gets the height of what is in it. One whose content grows along with it is left alone.
+ */
+const SCROLLS = ({ tall, most }) => {
+  const main = [...document.querySelectorAll('body, body *')].filter(el => el.clientHeight > tall / 2 && el.clientWidth > innerWidth / 2 && /auto|scroll/.test(getComputedStyle(el).overflowY) && el !== document.scrollingElement), hides = el => el.scrollHeight - el.clientHeight, opened = window.__uxmateOpened ??= new Map();
+  if (most) for (const el of main) {
+    const hid = hides(el); if (hid <= 1 || el.clientHeight >= most) continue;
+    const was = opened.get(el) ?? el.getAttribute('style'), now = el.getAttribute('style'), to = Math.min(el.offsetHeight + hid, most);
+    for (const [k, v] of [['box-sizing', 'border-box'], ['height', `${to}px`], ['max-height', 'none'], ['flex', 'none'], ['transition', 'none']]) el.style.setProperty(k, v, 'important');
+    if (hides(el) < hid) opened.set(el, was); else if (now === null) el.removeAttribute('style'); else el.setAttribute('style', now);
+  }
+  return { hidden: Math.max(0, ...main.map(hides)), width: innerWidth, height: document.documentElement.scrollHeight };
 };
+/** Gives the parts that were opened for a picture their own height back. */
+const CLOSE = () => { for (const [el, was] of window.__uxmateOpened ?? []) if (was === null) el.removeAttribute('style'); else el.setAttribute('style', was); delete window.__uxmateOpened; };
 const PAGE_CONTROLS = () => {
   const roleOf = el => {
     if (el.getAttribute('role')) return el.getAttribute('role');
@@ -481,17 +492,18 @@ export async function openWeb(dir, config, { phone = false, signedOut = false, v
     /**
      * Waits until two pictures in a row match, so drawers have arrived and totals have finished counting.
      * With `whole` it goes on below the window, for up to six windows, since a page can load more without end.
-     * Where a part of the page scrolls instead of the page itself, the window grows until that part fits.
+     * Where a part of the page scrolls instead of the page itself, the window grows until that part fits. A part that does not grow with it is opened.
      */
     async screenshot(path, { whole = false } = {}) {
       const most = viewport.height * 6; let tall = viewport.height, stuck = 0;
+      const look = open => page.evaluate(SCROLLS, { tall: viewport.height, most: open && most });
       const measure = async () => {
         for (;;) {
-          const { hidden, width, height } = await page.evaluate(SCROLLS);
+          const { hidden, width, height } = await look();
           if (hidden <= 1 || hidden === stuck || tall >= most) return { x: 0, y: 0, width, height: Math.min(height, most) };
           tall = Math.min(tall + hidden, most); await page.setViewportSize({ width: viewport.width, height: tall });
           // What is as tall as the window grows along with it, and always hides as much.
-          const now = (await page.evaluate(SCROLLS)).hidden; if (now >= hidden) stuck = now;
+          if ((await look()).hidden >= hidden) stuck = (await look(true)).hidden;
         }
       };
       const end = Date.now() + STILL_MS;
@@ -503,7 +515,7 @@ export async function openWeb(dir, config, { phone = false, signedOut = false, v
           const all = whole && await measure();
           shot = await page.screenshot({ animations: 'disabled', timeout: 30000, ...(all ? { fullPage: true, clip: all } : {}) }); // a busy computer can be slow to draw
         } while (!last?.equals(shot) && Date.now() < end);
-      } finally { if (tall !== viewport.height) await page.setViewportSize({ width: viewport.width, height: viewport.height }); }
+      } finally { if (tall !== viewport.height) { await page.evaluate(CLOSE).catch(() => {}); await page.setViewportSize({ width: viewport.width, height: viewport.height }); } }
       writeFileSync(path, shot);
     },
     size,
