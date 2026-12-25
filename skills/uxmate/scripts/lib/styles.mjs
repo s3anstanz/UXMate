@@ -33,12 +33,12 @@ const lab = hex => {
 const apart = (a, b) => Math.hypot(...lab(a).map((x, i) => x - lab(b)[i]));
 const CLOSE = 0.012;
 
-/** Groups of colors that nobody would tell apart. Every color in a group is close to every other, so a group never drifts. */
+/** Groups of colors that nobody would tell apart. Every color in a group is close to every other, so a group never drifts, and a color that fits two joins the nearer one. */
 export function closeColors(colors) {
   const groups = [];
   for (const c of colors.filter(c => c.length === 7)) {
-    const home = groups.find(g => g.every(x => apart(x, c) <= CLOSE));
-    if (home) home.push(c); else groups.push([c]);
+    const [home] = groups.map(g => ({ g, far: Math.max(...g.map(x => apart(x, c))) })).filter(({ far }) => far <= CLOSE).sort((a, b) => a.far - b.far);
+    if (home) home.g.push(c); else groups.push([c]);
   }
   return groups.filter(g => g.length > 1);
 }

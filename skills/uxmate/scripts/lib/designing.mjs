@@ -24,10 +24,12 @@ export const designWaits = dir => isOpen(answered(dir));
 /** A color, see-through or not, over a solid one. */
 const over = (hex, back) => { const at = (c, i) => parseInt(c.slice(i, i + 2), 16), a = hex.length === 9 ? at(hex, 7) / 255 : 1; return `#${[1, 3, 5].map(i => Math.round(at(hex, i) * a + at(back, i) * (1 - a)).toString(16).padStart(2, '0')).join('')}`; };
 /** Whether it would not show on white, because it was made for something dark behind it. Without words, its background and line have to show. */
-const isPale = ({ text, fill = '#ffffff00', line }) => {
-  if (fill.length !== 9) return false;
+const isPale = ({ text, fill = '#ffffff00', line, shadow }, kind) => {
+  // A button with only an icon has nothing but its shape to show, also when that is solid white. Without any shape it is drawn as a dot, which shows anywhere.
+  const icon = kind === 'button' && !text;
+  if (icon ? shadow || !line && fill === '#ffffff00' : fill.length !== 9) return false;
   const back = over(fill, '#ffffff'), faint = c => contrast(over(c, back), back) < (text ? 2 : 1.05);
-  return text ? faint(text) : contrast(back, '#ffffff') < 1.05 && (!line || line.length === 9 && faint(line));
+  return text ? faint(text) : contrast(back, '#ffffff') < 1.05 && (!line || (icon || line.length === 9) && faint(line));
 };
 /** The proposed design system as the page shows it, or nothing when there is none that matches what is on screen. */
 function proposed(dir) {
@@ -36,7 +38,9 @@ function proposed(dir) {
   const jobs = {}; for (const [job, all] of Object.entries(found.colors)) for (const { value } of all) (jobs[value] ??= []).push(job);
   const shown = { jobs, screens: found.screens, unread: found.unread, design: { ...design, components: design.components.map(c => {
     const same = found.components.filter(f => f.kind === c.kind && f.codes.some(code => c.seen.includes(code)));
-    return { ...c, looks: same.slice(0, 4).map(f => ({ ...f.look, pale: isPale(f.look) })), screens: new Set(same.flatMap(f => f.where)).size };
+    // The same button with only an icon in it adds nothing beside the one with words.
+    const boxOf = ({ look: l }) => [l.fill, l.line, l.corner, l.shadow, l.padding].join(), looks = same.filter(f => f.look.text || !same.some(o => o.look.text && boxOf(o) === boxOf(f)));
+    return { ...c, looks: looks.slice(0, 4).map(f => ({ ...f.look, pale: isPale(f.look, f.kind) })), screens: new Set(same.flatMap(f => f.where)).size };
   }) } };
   // A yes is for all that was on the page. What was written stays the same design system when a new crawl sees other screens.
   return { hash: hashOf(shown), made: hashOf(design), ...shown };

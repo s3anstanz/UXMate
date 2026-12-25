@@ -150,6 +150,57 @@ test('reads tricky pages the way a person sees them', async () => {
   } finally { await driver.close(); }
 });
 
+/** Gives each its own padding, because things that look the same are listed once. */
+const tellApart = page => page.evaluate(() => { for (const [i, el] of [...document.querySelectorAll('a,button')].entries()) el.style.paddingTop = `${i + 1}px`; });
+/** The components and values on a page made of `body`, with the first `focus` in use. */
+async function seenOn(t, css, body) {
+  const driver = await openWeb(tempProject(), { baseUrl: 'http://127.0.0.1' });
+  t.after(() => driver.close());
+  await driver.page.setContent(`<style>${css}</style>${body}`);
+  return Object.assign(async focus => {
+    if (focus) await driver.page.locator(focus).first().focus();
+    const { values: seen, components } = await driver.styles();
+    return { of: kind => seen.filter(v => v.kind === kind).map(v => v.value), part: code => components.filter(c => c.code === code) };
+  }, { page: driver.page });
+}
+
+test('a focus ring is not a style, and a shadow that is always there still is', async t => {
+  const look = await seenOn(t, `a,input{border:1px solid #ccd0d4;padding:8px}.solid{background:#0a5bd3;border-color:#0a5bd3}.raised{box-shadow:0 1px 2px #00000033}
+    a:focus,input:focus{box-shadow:0 0 0 3px #268fff}.line:focus{border-color:#80bdff}input:focus{border-color:#80bdff}.raised:focus{box-shadow:0 0 0 3px #268fff,0 1px 2px #00000033}
+    .always{box-shadow:inset 0 0 0 1px #cccccc}
+    dialog{border:1px solid #abc123;border-radius:9px;box-shadow:0 8px 30px #00000055;width:200px;height:100px}`,
+  '<a class="solid" href="#">1</a><a class="solid" href="#">2</a><a class="line" href="#">3</a><a class="line" href="#">4</a><button class="raised">5</button><button class="raised">6</button><input><button class="always">8</button><button class="always">9</button><dialog tabindex="-1" open><p>7</p></dialog>');
+  const solid = await look('.solid'); assert.deepEqual(solid.part('a.solid').map(c => c.n), [2], 'both look the same'); assert.ok(!solid.of('shadow').some(v => v.includes('3px')));
+  const line = await look('.line'); assert.ok(!line.of('line').includes('#80bdff')); assert.deepEqual(line.part('a.line').map(c => [c.look.line, c.n]), [['#ccd0d4', 1]]);
+  assert.deepEqual((await look('.raised')).part('button.raised').map(c => [c.look.shadow, c.n]), [['rgba(0, 0, 0, 0.2) 0px 1px 2px 0px', 1]], 'its line may have changed, so only the other one counts');
+  assert.ok(!(await look('input')).of('line').includes('#80bdff'));
+  assert.deepEqual((await look('.always')).part('button.always').map(c => c.n), [2], 'a line that is always there is no ring');
+  const dialog = await look('dialog'); assert.ok(dialog.of('line').includes('#abc123')); assert.match(dialog.part('dialog')[0].look.shadow, /8px 30px/);
+});
+
+test('a card that is one link is a card, and a button with an icon and a word is a button', async t => {
+  const look = await seenOn(t, 'a{display:block;width:240px;height:100px;border:1px solid #ccd0d4;border-radius:9px;position:relative}.row{display:flex;align-items:center}.tab{width:94px;height:64px}svg{display:block;width:24px;height:24px}.aside{display:flex}',
+    `<a class="card" href="#"><h3>Kitchen</h3><p>1 of 2</p></a><a class="wrapped" href="#"><div><h3>Kitchen</h3><p>1 of 2</p></div></a>
+    <a class="badged" href="#"><h3>Kitchen</h3><p>1 of 2</p><b style="position:absolute;top:0;right:0">New</b><i hidden>x</i></a>
+    <a class="aside" href="#"><img alt="" width="80" height="80"><div><h3>Lamp</h3><p>In stock</p></div></a><a class="photo" href="#"><img alt="" width="80" height="60"><h3>Lamp</h3></a><a class="new" href="#"><span>Inbox</span><b style="position:absolute;bottom:0;right:0">New</b></a><a class="text" href="#">Terms<p>and</p><p>more</p></a><a class="home" href="#"><div>🏠</div><div>Home</div></a>
+    <a class="row" href="#"><i hidden>x</i><b>+</b><span>Save</span></a><a class="tab" href="#"><svg></svg><span>Home</span></a>`);
+  await tellApart(look.page); const { part } = await look();
+  assert.deepEqual(['card', 'wrapped', 'badged', 'aside', 'photo', 'row', 'tab', 'home', 'new', 'text'].map(c => part(`a.${c}`)[0].kind), ['card', 'card', 'card', 'card', 'card', 'button', 'button', 'button', 'button', 'button']);
+});
+
+test('the words of a button can be inside something, and a button with only an icon has none', async t => {
+  const look = await seenOn(t, 'button{background:#0a5bd3;color:#fff;border:0;padding:0;font-size:15px}.tick{width:24px;height:24px;border-radius:50%}.badge{background:#c0392b;color:#ffeeee;font-size:10px}.pill{width:300px;height:48px;border-radius:24px}',
+    '<button class="bell"><svg width="20" height="20"></svg><span class="badge">3</span></button><button class="inbox"><span class="badge">3</span><span>Inbox</span></button><button class="font"><span style="font-family:Material Icons">close</span></button><button class="glyph"><span aria-hidden="true">menu</span></button><x-b></x-b><button class="deep"><span><b>Save</b></span></button><button class="icon"><svg width="20" height="20"><text>x</text></svg><span hidden>Close</span></button><button class="tick">✓</button><button class="pill">Continue</button>');
+  await tellApart(look.page); await look.page.evaluate(() => { const x = document.querySelector('x-b'); x.textContent = 'Send'; x.attachShadow({ mode: 'open' }).innerHTML = '<button class="slotted"><span><slot></slot></span></button>'; });
+  const { part } = await look(), words = code => part(`button.${code}`)[0].look;
+  assert.deepEqual([words('deep').text, words('deep').size, words('deep').weight], ['#ffffff', '15px', '700']);
+  assert.deepEqual(['icon', 'tick', 'bell', 'font', 'glyph', 'pill', 'slotted'].map(c => Boolean(words(c).text)), [false, false, false, false, false, true, true]);
+  assert.equal(words('inbox').size, '15px', 'not the size of its badge');
+  // Many apps hide the page from screen readers while a dialog is open.
+  await look.page.evaluate(() => document.body.setAttribute('aria-hidden', 'true'));
+  assert.ok((await look()).part('button.pill')[0].look.text);
+});
+
 test('a screen that cannot be read is counted, unless another reading worked', async () => {
   const dir = tempProject(), broken = { styles: async () => { throw new Error('gone'); } };
   const lost = url => readStyles(broken, `http://x.test${url}`, 'desktop');
@@ -161,6 +212,7 @@ test('a screen that cannot be read is counted, unless another reading worked', a
 
 test('only colors nobody could tell apart are called close', () => {
   assert.deepEqual(closeColors(['#cfd7d1', '#d3dad4', '#e4e8e4']), [['#cfd7d1', '#d3dad4']]);
+  assert.deepEqual(closeColors(['#ffffff', '#fffaf6', '#fffbf8']), [['#fffaf6', '#fffbf8']], 'a color that fits two joins the nearer one');
   // Pale status colors look alike to a computer, and mean different things to people.
   assert.deepEqual(closeColors(['#fdebd9', '#e3edfb', '#dff0e6', '#f0e8fc', '#eceff0']), []);
   const dir = tempProject();
