@@ -29,8 +29,36 @@ function partSample(c) {
   const look = l => styled('span', `look ${c.kind}`, { background: l.fill ?? '', color: l.text ?? '', border: l.line ? `1px solid ${l.line}` : '', borderRadius: roundness(l.corner ?? ''), boxShadow: l.shadow ?? '', fontFamily: fontOf(), fontSize: l.size ? `min(${l.size}, 28px)` : '', fontWeight: l.weight ?? '', padding: c.kind === 'card' ? '' : l.padding ?? '' }, { button: 'Button', label: 'Label', field: 'Text' }[c.kind]);
   return h('div', { class: 'both', 'aria-hidden': 'true' }, [false, true].map(pale => { const all = c.looks.filter(l => l.pale === pale); return all.length ? h('div', { class: `looks${pale ? ' pale' : ''}` }, all.map(look)) : null; }));
 }
+/** A review of nothing but the design system starts on its page. */
+const onlyDesign = () => !B.live && !WF.length && !!B.design && !shut();
+/** Tells the server, and shows what came of it. `then` gets its answer first. */
+async function tellDesign(path, body, then) {
+  if (sending || shut()) return; sending = true; at.problem = ''; if (page) renderPage(); renderDock();
+  const r = await fetch(link(path), { method: 'POST', body: JSON.stringify({ run: B.run, ...body }) }).catch(() => null);
+  if (!await refused(r)) { then?.(await r.json()); await refetch(); }
+  sending = false; if (page) renderPage(); renderDock();
+}
+const noDesign = () => tellDesign('design-no', {}, () => say('No design system. It stays under More.'));
+/** What the bar asks about the design system once no workflow needs anything. Nothing for most apps. */
+function designTurn() {
+  const s = B.styles, sent = B.design?.sent?.state, finish = plain('Finish the review', finishReview);
+  if (sent === 'waiting' || sent === 'working') return turn(false, 'Your agent is writing your design system into the project', 'No screen of your app changes.', finish);
+  if (sent === 'done' && !WF.length) return turn(true, 'Your design system is in the project', 'No screen of your app changed.', go('Finish the review', finishReview));
+  if (B.design && !sent && (s?.asked || !WF.length)) return turn(true, 'Your design system is ready to look at', 'Nothing is written into the project before you say yes.', finish, go('Take a look', openDesign));
+  if (s?.asked && !B.design) return turn(false, 'Your agent is putting your design system together', 'It comes back here. Nothing for you to do now.', plain('Finish without it', finishReview));
+  if (s?.offer) return turn(true, 'Want a design system?', `${B.project} doesn’t have one, and its styles have drifted: ${s.drift.slice(0, 2).join(' and ')}.`, plain('No thanks', noDesign), go('Take a look', openDesign));
+  return null;
+}
+/** The page before there is a design system: what it would be made from. */
+function noDesignYet() {
+  const s = B.styles; if (!s) return null;
+  const names = { sizes: 'text size', weights: 'text weight', fonts: 'font', corners: 'corner' };
+  return h('div', { class: 'sheet-of system-of' }, h('h2', {}, 'Design system'), h('p', {}, 'One name for each color, text style and component, so every screen uses the same ones. Your agent can make one from what it saw.'),
+    h('section', {}, h('h3', {}, 'Colors used most'), h('ul', { class: 'swatches' }, s.colors.map(c => h('li', {}, styled('i', '', { background: c }), h('small', {}, c))))),
+    h('section', {}, h('h3', {}, `Seen on ${plural(s.screens, 'screen')}`), h('ul', { class: 'plain' }, Object.entries(s.counts).map(([k, n]) => h('li', {}, h('span', {}, h('b', {}, String(n)), h('small', {}, plural(n, names[k]).replace(/^\S+ /, ''))))))));
+}
 function designPage() {
-  lastDesign = B.design ?? lastDesign; if (!lastDesign) return null;
+  lastDesign = B.design ?? lastDesign; if (!lastDesign) return noDesignYet();
   const d = lastDesign, mine = tidy(), locked = !B.design || !!d.sent || sending, now = tidied(d.design, mine.keep, d.jobs), choices = choicesOf(d.design);
   const part = (title, list, cls, draw) => list.length ? h('section', {}, h('h3', {}, title, ' ', h('small', {}, String(list.length))), h('ul', { class: cls }, list.map(s => h('li', {}, draw(s))))) : null;
   const words = (s, value) => h('span', {}, h('b', {}, s.name), h('small', {}, value));
@@ -61,17 +89,14 @@ async function sendDesign(path) {
   if (sending || shut()) return;
   // New data can be here already while its pictures load. The answer is about what is still on the page.
   const { hash, sent, after } = lastDesign, mine = tidy();
-  sending = true; at.problem = ''; renderPage(); renderDock();
-  const r = await fetch(link(path), { method: 'POST', body: JSON.stringify({ run: B.run, hash, ...mine }) }).catch(() => null);
-  if (!await refused(r)) {
-    // Only the tab that really took it back has the answers to put back. Another may have done so before, and changed them since.
-    if (sent && (await r.json()).back) { const { keep, answers, note } = mine; keepTidy({ after, keep, answers, note }); }
-    await refetch();
-  }
-  sending = false; if (page) renderPage(); renderDock();
+  // Only the tab that really took it back has the answers to put back. Another may have done so before, and changed them since.
+  await tellDesign(path, { hash, ...mine }, r => { if (sent && r.back) { const { keep, answers, note } = mine; keepTidy({ after, keep, answers, note }); } });
 }
 function designBar() {
-  const back = go('Back to workflows', goHome), sent = B.design?.sent?.state;
+  // Without workflows there is nothing to go back to.
+  const sent = B.design?.sent?.state, back = WF.length ? go('Back to workflows', goHome) : (sent === 'done' ? go : plain)('Finish the review', finishReview);
+  if (!B.design && B.styles?.asked) return turn(false, 'Your agent is putting your design system together', 'It shows here when it is ready. Nothing in your app changes.', back);
+  if (!B.design && !lastDesign) return turn(true, `Should your agent make one for ${B.project}?`, 'You see it here first. Nothing is written before you say yes.', plain('Back', goHome), go(sending ? 'Asking' : 'Yes, show me one', () => tellDesign('design-ask')));
   if (!B.design) return turn(false, 'This design system is out of date', 'It can be answered again once your agent has updated it.', back);
   if (sent === 'waiting') return turn(false, 'Sent. It is in line', 'Your agent writes it into the project. No screen changes yet.', plain('Take it back', () => sendDesign('design-back')), back);
   if (sent) return turn(sent === 'done', sent === 'done' ? 'Your design system is in the project' : 'Your agent is writing it into the project', 'No screen of your app changes.', back);

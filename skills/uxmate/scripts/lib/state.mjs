@@ -136,7 +136,9 @@ const schemas = {
   // Where the process that holds the sign-in answers. The sign-in itself is never written down. For an iPhone app it is
   // on a simulator, named here so that it is deleted even if that process was stopped.
   signin: obj({ port: count, token: text, 'phone?': text }),
-  inventory: obj({ items: list(obj({ id, kind: one('route', 'screen', 'component', 'form', 'role', 'state'), name: text, 'path?': str, source: text })) }),
+  inventory: obj({ items: list(obj({ id, kind: one('route', 'screen', 'component', 'form', 'role', 'state'), name: text, 'path?': str, source: text })),
+    // Whether the code already names its colors, text styles and components in one place, and where.
+    'designSystem?': obj({ has: one('none', 'some', 'full'), 'source?': text }) }),
   exploration: obj({
     pages: list(obj({ url: text, title: str, 'screenshot?': str, 'captureOmitted?': text, 'path?': nativePath,
       'alternatePaths?': list(nativePath), 'screenId?': text, 'stateId?': text,
@@ -156,6 +158,8 @@ const schemas = {
     components: list(obj({ id, name: text, kind: part, seen: list(text), 'file?': text, 'use?': text, 'ask?': text })),
     'left?': list(obj({ kind: one('text', 'fill', 'line', 'size', 'weight', 'font', 'corner', 'space', 'shadow', 'button', 'field', 'label', 'card'), value: text, why: text })),
   }),
+  // The person asked for a design system, and the agent has not proposed one yet.
+  'design-ask': obj({ run: count, askedAt: text }),
   // What the person said yes to on the board. "shown" is what they saw, and "keep" the kinds of style they did not want tidied up.
   'design-answer': obj({ run: count, shown: obj({ hash: text, made: text, design: any }),  keep: list(text), answers: map(str), note: str, sentAt: text, state: one('waiting', 'working', 'done'), 'before?': any }),
   // "ranBy" says who did this research. "separate" is true only for an agent that saw no other researcher's work.
@@ -192,6 +196,8 @@ const schemas = {
     run: count,
     // Workflows whose steps a person called accurate, each with a hash of those steps.
     'accurate?': map(text),
+    // They said no thanks to a design system, so nobody offers one again.
+    'noDesign?': bool,
     verdicts: map(verdict),
     issues: list(obj({ id, kind: one('bug', 'ux'), 'device?': one('Phone', 'Desktop', 'Both'), title: text, workflowId: id, severity, steps: list(str), expected: text, actual: text, 'findingId?': id, status: one('open', 'fixed', 'ignored'), 'reason?': str, firstRun: count, lastRun: count })),
     improvements: list(improvement),

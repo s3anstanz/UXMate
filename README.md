@@ -96,6 +96,15 @@ Switch to **Phone** to inspect the same workflow at different widths. Here the c
   <img alt="The same board at phone size: on an iPhone 18 Pro, a contact list runs off the right of the screen, hiding email and phone number" src="docs/images/phone-light.webp">
 </picture>
 
+### Seventeen text sizes. Seven would do.
+
+No design system yet? UXMate already saw every color, text size and button in your web app. When your review is done, it can turn them into one. You choose what to tidy up and what to keep. After you press **Yes, create it**, your agent writes the names into your project and none of your screens change. [How it works](docs/guide.md).
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/design-dark.webp">
+  <img alt="The design system page for the sample sales app: its colors and text sizes on the left, and near copies to tidy up on the right, with one button to create it" src="docs/images/design-light.webp">
+</picture>
+
 ### Audit an iPhone app
 
 In [Tidy](sample-ios/README.md), the sample native iPhone app, a tester changed “Pick up coffee” to “Buy tea.” The new title appeared after saving. When the tester reopened the task, the old title was back.

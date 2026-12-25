@@ -53,6 +53,9 @@ is known. `uxmate auto` does not ask: it uses safe defaults and lists them in th
    In web apps, crawls and walks also read how each screen looks: colors, text, corners, spacing and components, but none
    of its words. `uxmate design` lists them. Only colors with the same job that nobody could tell apart are
    called close, because pale status colors look alike and mean different things.
+   Once nothing is left to review, the board offers to make a design system, only if the code has none and at least two
+   kinds of style have drifted. "No thanks" is remembered in `memory.json`. The agent then proposes names, the person
+   says yes or no on the board, and only a yes puts it in the project. No screen changes.
    Each crawl starts this list over, so crawl and walk again after changing how the app looks.
 3. **Define** - three researchers, each with different evidence (the code; the live app;
    the docs and tests), independently propose workflows. A judge merges them into `workflows.json`, keeping dissent.

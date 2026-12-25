@@ -93,6 +93,7 @@ async function take(data, isCurrent) {
   // While testing, the workflow with the newest result lights up for a moment.
   if (before && B.testing) for (const is of islands) if (JSON.stringify(before[is.id]) !== JSON.stringify(B.testing[is.id])) { is.lit = 1; fresh = mainCards(is)[0]?.key ?? fresh; }
   if (B.live && had.pages && !still.matches) for (const c of island('map')?.web ?? []) if (!place.has(c.key)) c.tie = 0;
+  if (had.live && onlyDesign()) page = 'design';
   liveSig = ''; waitingRoom(); signInCard(); if (page) renderPage(); renderTop(); renderDock();
   // The first screens fade in where they belong. After that the view stays where the person left it.
   const settled = enter({ ms: 700, keep: at.mode === had.mode && (!stage || stage === stageOf(byId.get(at.wf) ?? open)) });

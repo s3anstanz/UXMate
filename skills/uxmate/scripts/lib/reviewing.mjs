@@ -1,6 +1,6 @@
 import { readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
-import { acceptDesign, designData, designWaits, takeDesign, withdrawDesign } from './designing.mjs';
+import { acceptDesign, askDesign, declineDesign, designData, designWaits, designWanted, stopAsking, stylesData, takeDesign, withdrawDesign } from './designing.mjs';
 import { closeLine, dropOutdated, forget, isFinished, lineNow, loadLine, openLine, takeBack, takeNext, testedSoFar } from './line.mjs';
 import { loadMemory } from './memory.mjs';
 import { accepted, boardData, decisionsNow, describeItem, send, serveBoard, withdraw } from './review.mjs';
@@ -14,11 +14,11 @@ const changedAt = path => { try { return statSync(path).mtimeMs; } catch { retur
 /** Changes whenever the agent, or another tab, has put something new on the board. */
 export function roundOf(dir) {
   const root = stateDir(dir), inside = f => { try { return readdirSync(join(root, f)).map(n => `${n}${changedAt(join(root, f, n))}`); } catch { return []; } };
-  return [...['line', 'workflows', 'exploration', 'assignments', 'memory', 'approval', 'design', 'design-answer'].map(n => changedAt(join(root, `${n}.json`))), ...inside('results'), ...inside('findings'), ...inside('pending'), ...inside('styles')].join();
+  return [...['line', 'workflows', 'exploration', 'assignments', 'memory', 'approval', 'design', 'design-answer', 'design-ask'].map(n => changedAt(join(root, `${n}.json`))), ...inside('results'), ...inside('findings'), ...inside('pending'), ...inside('styles')].join();
 }
 export function reviewData(dir) {
   const board = boardData(dir);
-  return { ...board, live: null, follow: true, round: roundOf(dir), line: lineNow(dir, board.workflows), testing: testedSoFar(dir), design: designData(dir) };
+  return { ...board, live: null, follow: true, round: roundOf(dir), line: lineNow(dir, board.workflows), testing: testedSoFar(dir), design: designData(dir), styles: stylesData(dir) };
 }
 
 /** The answers the board can give. Each comes back with a reason when it cannot be taken. */
@@ -42,9 +42,11 @@ export function reviewRoutes(dir) {
       const item = takeBack(dir, id), { marks, decision, edit, added, before } = item; return { marks, decision, edit, added, before, hash: withdraw(dir, item) };
     }),
     'POST /settle': take(({ id, skipped, hash, sentAt }) => accepted(dir, id, skipped, { hash, sentAt })),
+    'POST /design-ask': take(() => askDesign(dir)),
+    'POST /design-no': take(() => declineDesign(dir)),
     'POST /design': take(data => acceptDesign(dir, data)),
     'POST /design-back': take(data => ({ back: withdrawDesign(dir, data) })),
-    'POST /finish': take(data => { if (data.workflows?.length) send(dir, data); dropOutdated(dir); closeLine(dir); }),
+    'POST /finish': take(data => { if (data.workflows?.length) send(dir, data); dropOutdated(dir); closeLine(dir); stopAsking(dir); }),
     'POST /save': take(({ run, state, savedAt = new Date().toISOString() }) => {
       writeState(dir, 'review-draft', { run, savedAt, state }); return { savedAt };
     }),
@@ -72,9 +74,9 @@ export async function startReview(dir, at = {}) {
   openLine(dir);
   let finish, asked = 0;
   const done = new Promise(r => { finish = r; }); if (isFinished(dir)) finish();
-  const after = route => async (req, reply) => { const out = await route(req, reply); const next = loadLine(dir); if (next.finished || next.items.some(i => i.state === 'waiting') || designWaits(dir)) setImmediate(finish); return out; };
-  const { 'POST /send': sent, 'POST /finish': finished, 'POST /design': design, ...rest } = reviewRoutes(dir);
-  const options = { data: () => reviewData(dir), routes: { ...rest, 'POST /send': after(sent), 'POST /finish': after(finished), 'POST /design': after(design),
+  const after = route => async (req, reply) => { const out = await route(req, reply); const next = loadLine(dir); if (next.finished || next.items.some(i => i.state === 'waiting') || designWaits(dir) || designWanted(dir)) setImmediate(finish); return out; };
+  const { 'POST /send': sent, 'POST /finish': finished, 'POST /design': design, 'POST /design-ask': wanted, ...rest } = reviewRoutes(dir);
+  const options = { data: () => reviewData(dir), routes: { ...rest, 'POST /send': after(sent), 'POST /finish': after(finished), 'POST /design': after(design), 'POST /design-ask': after(wanted),
     'GET /pulse': () => { asked = Date.now(); return { live: null, round: roundOf(dir) }; }, 'GET /live': () => ({ live: null, watching: Date.now() - asked < 5000, open: Date.now() - asked < TAB }) } };
   // The address may be taken. A new one still lets the person answer.
   const server = await serveBoard(dir, { port: at.port, token: at.token, ...options }).catch(e => { if (!at.port) throw e; return serveBoard(dir, options); });

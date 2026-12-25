@@ -7,7 +7,7 @@ import { auto } from './lib/auto.mjs';
 import { coverage } from './lib/coverage.mjs';
 import { crawl } from './lib/crawl.mjs';
 import { checkDesign, hardToRead } from './lib/design.mjs';
-import { finishDesign } from './lib/designing.mjs';
+import { designData, finishDesign } from './lib/designing.mjs';
 import { launchBrowser, phonesFor } from './lib/drivers/web.mjs';
 import { codeProblems, findFile, findingCodeProblems } from './lib/code.mjs';
 import { evidenceProblems } from './lib/evidence.mjs';
@@ -280,6 +280,8 @@ const commands = {
     if (failed) process.exitCode = 2;
   },
   async review() {
+    // A design system can be made without an audit. The board then has no workflows.
+    const made = hasState(dir, 'workflows') ? null : designData(dir); if (made && !made.sent) writeState(dir, 'workflows', { workflows: [] });
     const weak = Object.entries(agreements(dir)).filter(([, a]) => a.independent < a.researchers);
     boardData(dir); // fail early, before opening a page
     writeReviewMarkdown(dir);

@@ -1,3 +1,5 @@
+import { loadLine } from '../skills/uxmate/scripts/lib/line.mjs';
+import { pathOf } from '../skills/uxmate/scripts/lib/standing.mjs';
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -13,7 +15,7 @@ export function tempProject(url = 'http://localhost:3000', extra = {}) {
   return dir;
 }
 
-import { writeState } from '../skills/uxmate/scripts/lib/state.mjs';
+import { readState, writeState } from '../skills/uxmate/scripts/lib/state.mjs';
 
 // A real one-pixel PNG, so image loading can be checked.
 export const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
@@ -32,6 +34,14 @@ export function designFor(dir, long) {
     sizes: [style('big', '64px'), style('body', '15px', ['14.5px', '14px'])], weights: [style('strong', '600')], fonts: [style('main', 'Inter')], corners: [style('box', '8px'), style('pill', 'round')], spaces: [style('gap', '12px')], shadows: [style('raised', seen.shadow[0])],
     components: parts.map(({ kind, code }) => ({ id: code.replace('.', '-'), name: name(code), kind, seen: [code] })) };
   writeState(dir, 'design', design); return design;
+}
+/** A review where the person has nothing left to decide about the workflows. */
+export const allDone = dir => writeState(dir, 'line', { ...loadLine(dir), items: readState(dir, 'workflows').workflows.map(w => ({ id: w.id, sentAt: new Date().toISOString(), state: 'done', test: false, steps: pathOf(w), decision: { verdict: 'right', comment: '', testCurrent: true }, notes: '', fixes: [], skipped: [], back: false, assigned: true })) });
+/** An app with no design system, where every screen seems to have picked its own text sizes and corners. */
+export function driftedIn(dir, has = 'none') {
+  const px = (kind, from, n) => Array.from({ length: n }, (_, i) => ({ kind, value: `${from + i}px`, n: 2 }));
+  saveStyles(dir, 'crawl', ['/', '/a', '/b'].map(screen => ({ screen, on: 'desktop', values: [...px('size', 12, 10), ...px('corner', 4, 7), { kind: 'fill', value: '#1f6b52', n: 3 }], components: [] })));
+  writeState(dir, 'inventory', { items: [], designSystem: { has } });
 }
 export function projectWith(workflows) {
   const dir = tempProject();
