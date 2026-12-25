@@ -13,7 +13,10 @@ import { asked, choicesOf, tidied } from './tidy.mjs';
 const ANSWER = 'design-answer';
 const hashOf = design => createHash('sha256').update(JSON.stringify(design)).digest('hex').slice(0, 16);
 /** What the person said yes to. A yes that an earlier audit left behind counts for nothing, but a design system it finished is still there. */
-const answered = dir => { const a = hasState(dir, ANSWER) ? readState(dir, ANSWER) : null; return a?.state === 'done' || a?.run === loadMemory(dir).run ? a : null; };
+const answered = dir => { const a = hasState(dir, ANSWER) ? readState(dir, ANSWER) : null; return a?.state === 'done' || a?.run === loadMemory(dir).run ? a : a?.before ?? null; };
+/** The last one that was written into the project. A yes to a later one keeps it, in case that is taken back. */
+const finished = answer => (answer?.state === 'done' ? answer : answer?.before) ?? null;
+const restore = (dir, answer) => { if (answer) writeState(dir, ANSWER, answer); else rmSync(join(stateDir(dir), `${ANSWER}.json`), { force: true }); };
 /** Whether the agent has it, or will get to it. */
 const isOpen = answer => !!answer && answer.state !== 'done';
 export const designWaits = dir => isOpen(answered(dir));
@@ -42,27 +45,29 @@ function proposed(dir) {
 export function designData(dir) {
   if (!hasState(dir, 'design') && !hasState(dir, ANSWER)) return null;
   let answer = null; try { answer = answered(dir); } catch { /* halfway through being written */ }
-  const now = isOpen(answer) ? null : proposed(dir);
-  if (!answer || now && now.made !== answer.shown.made) return now;
-  const { state, keep, answers, note, sentAt } = answer; return { ...answer.shown, sent: { state, keep, answers, note, sentAt } };
+  // Answers typed on the board are about the proposal after this one. Once another is finished, every tab starts fresh.
+  const now = isOpen(answer) ? null : proposed(dir), after = finished(answer)?.sentAt ?? '';
+  if (!answer || now && now.made !== answer.shown.made) return now && { ...now, after };
+  const { state, keep, answers, note, sentAt } = answer; return { ...answer.shown, after, sent: { state, keep, answers, note, sentAt } };
 }
 
 /** Records the person's go-ahead, for the agent to pick up. */
 export const acceptDesign = (dir, { hash, keep = [], answers = {}, note = '' }) => alone(dir, () => {
-  const { sent, ...shown } = designData(dir) ?? {};
+  const { sent, ...shown } = designData(dir) ?? {}, before = finished(answered(dir));
   if (sent) throw new Error('This design system was already sent to your agent.');
   if (!hash || shown.hash !== hash) throw new Error('Your agent changed the design system in the meantime. Look at it again, then press Yes.');
+  delete shown.after;
   const kinds = choicesOf(shown.design).map(c => c.id);
-  writeState(dir, ANSWER, { run: loadMemory(dir).run, shown, keep: keep.filter(k => kinds.includes(k)), answers, note, sentAt: new Date().toISOString(), state: 'waiting' });
+  writeState(dir, ANSWER, { run: loadMemory(dir).run, shown, keep: keep.filter(k => kinds.includes(k)), answers, note, sentAt: new Date().toISOString(), state: 'waiting', ...(before ? { before } : {}) });
 });
 /** A new audit starts, and nobody is working on what was sent before it. */
-export const forgetYes = dir => { let a = null; try { a = readState(dir, ANSWER); } catch {} if (a?.state !== 'done') rmSync(join(stateDir(dir), `${ANSWER}.json`), { force: true }); };
-/** Takes the go-ahead back, while the agent has not started. `sentAt` says which one, since another tab may have sent a new one. */
+export const forgetYes = dir => { let a = null; try { a = readState(dir, ANSWER); } catch {} if (a?.state !== 'done') restore(dir, a?.before); };
+/** Takes the go-ahead back, while the agent has not started. `sentAt` says which one, since another tab may have sent a new one. Tells whether there was anything to take back. */
 export const withdrawDesign = (dir, { sentAt }) => alone(dir, () => {
-  const answer = answered(dir); if (!answer) return;
+  const answer = answered(dir); if (!answer) return false;
   if (answer.state !== 'waiting') throw new Error('Your agent has already started on it.');
   if (answer.sentAt !== sentAt) throw new Error('It was sent again in the meantime. This is the new one.');
-  rmSync(join(stateDir(dir), `${ANSWER}.json`), { force: true });
+  restore(dir, answer.before); return true;
 });
 /** Hands the agent exactly what the person said yes to, or nothing. It is handed out again until the agent says it is done. */
 export const takeDesign = dir => alone(dir, () => {
@@ -77,5 +82,5 @@ export const takeDesign = dir => alone(dir, () => {
 export const finishDesign = dir => alone(dir, () => {
   const answer = answered(dir);
   if (answer?.state !== 'working') throw new Error('There is no design system to finish. "uxmate review" hands you one once the person says yes to it.');
-  writeState(dir, ANSWER, { ...answer, state: 'done' });
+  const done = { ...answer, state: 'done' }; delete done.before; writeState(dir, ANSWER, done);
 });

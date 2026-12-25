@@ -157,7 +157,7 @@ const schemas = {
     'left?': list(obj({ kind: one('text', 'fill', 'line', 'size', 'weight', 'font', 'corner', 'space', 'shadow', 'button', 'field', 'label', 'card'), value: text, why: text })),
   }),
   // What the person said yes to on the board. "shown" is what they saw, and "keep" the kinds of style they did not want tidied up.
-  'design-answer': obj({ run: count, shown: obj({ hash: text, made: text, design: any }),  keep: list(text), answers: map(str), note: str, sentAt: text, state: one('waiting', 'working', 'done') }),
+  'design-answer': obj({ run: count, shown: obj({ hash: text, made: text, design: any }),  keep: list(text), answers: map(str), note: str, sentAt: text, state: one('waiting', 'working', 'done'), 'before?': any }),
   // "ranBy" says who did this research. "separate" is true only for an agent that saw no other researcher's work.
   proposals: obj({ persona: text, ranBy: obj({ agent: text, separate: bool }), workflows: list(workflow) }),
   workflows: obj({ workflows: list(workflow) }),

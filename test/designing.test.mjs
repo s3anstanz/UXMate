@@ -70,12 +70,22 @@ test('a yes can be taken back, and is only for what was on the page', () => {
   const { dir, design, yes } = project(), { hash } = designData(dir);
   assert.throws(() => finishDesign(dir), /no design system to finish/);
   yes(); withdrawDesign(dir, designData(dir).sent); assert.equal(designData(dir).sent, undefined); assert.equal(nextStep(dir), null);
-  yes(); const { sent } = designData(dir); withdrawDesign(dir, sent); withdrawDesign(dir, sent);
+  yes(); const { sent } = designData(dir); assert.equal(withdrawDesign(dir, sent), true); assert.equal(withdrawDesign(dir, sent), false);
   while (new Date().toISOString() === sent.sentAt); yes({ note: 'Second' });
   assert.throws(() => withdrawDesign(dir, sent), /sent again/, 'a tab that still shows the first one leaves the second alone'); withdrawDesign(dir, designData(dir).sent);
   yes(); writeState(dir, 'design', { ...design, spaces: [] });
   assert.equal(nextStep(dir).design.spaces.length, 1, 'the agent gets what the person saw, not what it became');
   finishDesign(dir); assert.throws(() => acceptDesign(dir, { hash }), /changed the design system/);
+});
+
+test('taking back a yes to a second proposal leaves the first one finished', async () => {
+  for (const undo of [d => withdrawDesign(d, designData(d).sent), beginAudit]) {
+    const { dir, design, yes } = project(); assert.equal(designData(dir).after, ''); yes(); nextStep(dir); assert.equal(designData(dir).after, ''); finishDesign(dir);
+    const first = designData(dir).sent.sentAt; assert.equal(designData(dir).after, first);
+    writeState(dir, 'design', { ...design, spaces: [] }); yes(); assert.equal(designData(dir).after, first);
+    await undo(dir); assert.equal(designData(dir).sent, undefined); assert.equal(designData(dir).after, first);
+    writeState(dir, 'design', design); assert.equal(designData(dir).sent.state, 'done');
+  }
 });
 
 test('the audit cannot be closed while a design system waits to be written', () => {
@@ -151,11 +161,20 @@ test('the person looks at the design system, keeps what they like and says yes',
   // A yes pressed while a changed proposal is still loading its pictures is about the one on the page.
   const loading = page.waitForRequest('**/shots/**'); all.workflows[0].steps[0].screenshot = 'shots/x/two.png'; writeState(dir, 'design', { ...readState(dir, 'design'), fonts: [] }); writeState(dir, 'workflows', all);
   await loading; await dock.getByRole('button', { name: 'Yes, create it' }).click(); await dock.getByText(/changed the design system in the meantime/).waitFor();
-  // The next proposal starts without the answers to this one.
+  // Another tab that saves a workflow leaves these answers alone, and one on this page follows along.
+  const flows = await browser.newPage({ reducedMotion: 'reduce' }); await flows.goto(review.url); await flows.locator('html[data-ready]').waitFor(); await flows.locator('.place').first().click();
+  await field.fill('Still here'); const saved = flows.waitForResponse('**/save?*'); await flows.getByRole('textbox', { name: /^Anything else/ }).fill('A note'); await saved;
+  await page.reload(); await page.locator('html[data-ready]').waitFor(); await page.getByRole('button', { name: 'More' }).click(); await page.getByRole('button', { name: /^Design system/ }).click();
+  assert.equal(await field.inputValue(), 'Still here'); await dock.getByText('with 2 things tidied up').waitFor();
+  // The next proposal starts without the answers to this one, also in a tab that did not send it and keeps saving its own.
+  const other = await browser.newPage({ reducedMotion: 'reduce' }); await other.goto(review.url); await other.locator('html[data-ready]').waitFor(); await other.getByRole('button', { name: 'More' }).click(); await other.getByRole('button', { name: /^Design system/ }).click();
+  const theirs = other.getByRole('textbox', { name: /^quiet: Is this/ }); await theirs.fill('An old answer');
+  await sizes.getByRole('button', { name: 'Tidy up' }).click(); await other.locator('#dock').getByText('with 3 things tidied up').waitFor(); await sizes.getByRole('button', { name: 'Keep all' }).click(); await dock.getByText('with 2 things').waitFor(); await theirs.fill('An old answer');
   await dock.getByRole('button', { name: 'Yes, create it' }).click(); await dock.getByRole('button', { name: 'Take it back' }).waitFor();
   nextStep(dir); finishDesign(dir); await dock.getByRole('heading', { name: /is in the project/ }).waitFor();
   writeState(dir, 'design', { ...readState(dir, 'design'), weights: [] }); await dock.getByText('with 3 things tidied up').waitFor();
   assert.equal(await field.inputValue(), '');
+  await other.locator('#dock').getByText('with 3 things tidied up').waitFor(); assert.equal(await theirs.inputValue(), '');
 });
 
 test('the keyboard never lands behind the bar, and two names for the same code share one sample', async t => {

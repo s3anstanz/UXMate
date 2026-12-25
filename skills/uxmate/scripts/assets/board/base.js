@@ -45,11 +45,10 @@ const versionOf = id => [B.hashes?.[id], B.line?.find(i => i.id === id)?.sentAt]
 /** When the answers were given. A save that arrives late then does not count as newer than what came after it. */
 let savedAt;
 /** Picks up the answers for the version of the workflows on screen. */
-const noTidy = () => ({ keep: [], answers: {}, note: '' });
 function recall() {
   store = `uxmate-${B.project}-${B.run}`;
   savedAt = B.draft?.savedAt;
-  Object.assign(X, { decisions: {}, edits: {}, added: [], drafts: {}, accurate: {}, comments: {}, picks: {}, ways: {}, ok: {}, open: {}, hashes: {}, tidy: noTidy(), ...B.draft?.state });
+  Object.assign(X, { decisions: {}, edits: {}, added: [], drafts: {}, accurate: {}, comments: {}, picks: {}, ways: {}, ok: {}, open: {}, hashes: {}, ...B.draft?.state });
   // While the audit is still running, only what was already decided shows. Answers come at the review.
   // The copy in this browser wins only while it is newer than the one in the project folder, which another browser may have saved.
   if (!B.live) try { const { savedAt: when = '', ...mine } = JSON.parse(localStorage.getItem(store)) ?? {}; if (!B.draft || when >= B.draft.savedAt) { Object.assign(X, mine); savedAt = when || savedAt; } } catch {}
