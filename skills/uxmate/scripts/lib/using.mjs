@@ -59,11 +59,10 @@ export const withdrawUse = (dir, { sentAt }) => alone(dir, () => {
 /** Every value that has to go, with the one that takes its place. A color can go as a background and stay as text, so each job it was seen doing is one of its own. */
 function movesOf({ shown, keep }) {
   const { design } = agreed({ shown, keep, answers: {}, note: '' });
-  const stays = (kind, value) => { const k = KINDS.find(x => x.id === kind); return design[k.list].some(s => s.value === value && (!s.jobs || s.jobs.includes(kind))) || design.left?.some(l => l.kind === kind && l.value === value); };
   return choicesOf(design).flatMap(({ id, moves }) => moves.flatMap(m => m.from.flatMap(from => {
     const jobs = design.colors.find(c => c.name === m.name && c.value === m.to && c.merge?.includes(from))?.jobs, isColor = KINDS.find(k => k.id === id).list === 'colors';
     const kinds = isColor ? jobs.filter(j => shown.jobs[from]?.includes(j) ?? true) : [id];
-    return kinds.filter(k => !stays(k, from)).map(kind => ({ kind, what: KINDS.find(k => k.id === kind).one, from, to: m.to, name: m.name }));
+    return kinds.map(kind => ({ kind, what: KINDS.find(k => k.id === kind).one, from, to: m.to, name: m.name }));
   })));
 }
 const seenIn = ({ kind, from }, styles) => [...new Set(styles.filter(s => s.values.some(v => v.kind === kind && v.value === from)).map(s => s.screen.split('?')[0]))];
