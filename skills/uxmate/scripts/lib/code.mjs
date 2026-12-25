@@ -7,17 +7,24 @@ const SECRET_FILE = /^\.(env|npmrc|netrc|pypirc|htpasswd|dev\.vars)|\.(env|pem|k
 const SECRET = /-----BEGIN [A-Z ]*PRIVATE KEY|\b(sk|rk|pk)_live_\w|\bsk-[\w-]{16}|\bAKIA[A-Z0-9]{12}|\bgh[pousr]_\w{20}|\bgithub_pat_\w|\bxox[abprs]-\w|\bAIza[\w-]{30}|\beyJ[\w-]{10,}\.eyJ/;
 const linesOf = text => text.replace(/\r\n?/g, '\n').split('\n');
 
-/**
- * Looks up the lines an agent says cause a problem. What the board shows is read from the file, never taken from the agent,
- * so a wrong quote or line number cannot reach a person. Gives the place, or `wrong` with what to put right.
- */
-export function findCode(dir, { file, snippet, line }) {
+/** Where a file of the app's own code really is, or `wrong` with what to put right. */
+export function findFile(dir, file) {
   let root, path;
   try { root = realpathSync(resolve(dir)); path = realpathSync(resolve(root, file)); } catch { return { wrong: `there is no file "${file}" in the project` }; }
   const inside = relative(root, path).split(sep);
   // A link inside the project can lead out of it, so this looks at where the file really is.
   if (inside[0] === '..' || resolve(root, relative(root, path)) !== path || !relative(root, path)) return { wrong: `"${file}" is outside the project` };
   if (inside.some(p => ['.git', '.uxmate', 'node_modules'].includes(p)) || SECRET_FILE.test(inside.at(-1))) return { wrong: `"${file}" is not the app's own code, or can hold secrets` };
+  return { path, name: inside.join('/') };
+}
+
+/**
+ * Looks up the lines an agent says cause a problem. What the board shows is read from the file, never taken from the agent,
+ * so a wrong quote or line number cannot reach a person. Gives the place, or `wrong` with what to put right.
+ */
+export function findCode(dir, { file, snippet, line }) {
+  const { path, name, wrong } = findFile(dir, file);
+  if (wrong) return { wrong };
   const wanted = linesOf(snippet).map(l => l.trim()); while (wanted.length && !wanted[0]) wanted.shift(); while (wanted.length && !wanted.at(-1)) wanted.pop();
   if (!wanted.length) return { wrong: 'its "snippet" is empty' };
   if (wanted.length > MOST_LINES || snippet.length > MOST_LETTERS) return { wrong: `its "snippet" is too long. Quote ${MOST_LINES} lines or fewer` };
@@ -28,7 +35,7 @@ export function findCode(dir, { file, snippet, line }) {
   const start = at.length > 1 ? line - 1 : at[0], found = text.slice(start, start + wanted.length);
   if (found.some(l => SECRET.test(l))) return { wrong: 'those lines hold a key or a password. Quote the lines around it' };
   const indent = Math.min(...found.filter(l => l.trim()).map(l => l.match(/^\s*/)[0].length));
-  return { file: inside.join('/'), line: start + 1, snippet: found.map(l => l.slice(indent).trimEnd()).join('\n') };
+  return { file: name, line: start + 1, snippet: found.map(l => l.slice(indent).trimEnd()).join('\n') };
 }
 
 /** A problem or a finding with its code looked up now. Code that has changed or moved away since is left out. */

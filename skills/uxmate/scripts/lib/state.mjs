@@ -116,6 +116,10 @@ const finding = obj({
   id, assignmentId: id, kind: one('bug', 'ux'), 'device?': one('Phone', 'Desktop', 'Both'), title: text, severity, steps: list(str), expected: text, actual: text, 'code?': code,
   evidence: list(str), foundBy: text, 'issueId?': id, 'reproduction?': obj({ by: text, reproduced: bool, notes: str }),
 });
+const styleKind = one('text', 'fill', 'line', 'size', 'weight', 'font', 'corner', 'space', 'shadow'), part = one('button', 'field', 'label', 'card');
+/** One named style. "merge" holds values that would become this one. "ask" is a question for the person, when its use is unclear. */
+const named = { id, name: text, value: text, 'merge?': list(text), 'use?': text, 'ask?': text };
+const STYLES = ['sizes', 'weights', 'fonts', 'corners', 'spaces', 'shadows'];
 const schemas = {
   config: obj({
     platform: one('web', 'ios'), 'baseUrl?': str, allowedHosts: list(str), allowDestructive: bool, 'allowCleanup?': bool, 'phone?': bool, 'phones?': list(text),
@@ -143,8 +147,15 @@ const schemas = {
   }),
   // How screens looked, read by one crawl or walk. No words from the app are kept.
   styles: obj({ from: id, screens: list(obj({ screen: text, on: one('desktop', 'phone'), 'unread?': bool,
-    values: list(obj({ kind: one('text', 'fill', 'line', 'size', 'weight', 'font', 'corner', 'space', 'shadow'), value: text, n: count, 'inline?': count })),
-    components: list(obj({ kind: one('button', 'field', 'label', 'card'), look: map(text), n: count, code: text })) })) }),
+    values: list(obj({ kind: styleKind, value: text, n: count, 'inline?': count })),
+    components: list(obj({ kind: part, look: map(text), n: count, code: text })) })) }),
+  // The design system an agent proposes from those styles. "seen" is how each component was listed, and "left" is what it leaves out.
+  design: obj({
+    colors: list(obj({ ...named, jobs: list(one('text', 'fill', 'line')) })),
+    ...Object.fromEntries(STYLES.map(k => [k, list(obj(named))])),
+    components: list(obj({ id, name: text, kind: part, seen: list(text), 'file?': text, 'use?': text, 'ask?': text })),
+    'left?': list(obj({ kind: one('text', 'fill', 'line', 'size', 'weight', 'font', 'corner', 'space', 'shadow', 'button', 'field', 'label', 'card'), value: text, why: text })),
+  }),
   // "ranBy" says who did this research. "separate" is true only for an agent that saw no other researcher's work.
   proposals: obj({ persona: text, ranBy: obj({ agent: text, separate: bool }), workflows: list(workflow) }),
   workflows: obj({ workflows: list(workflow) }),
@@ -198,6 +209,11 @@ function checkMeaning(kind, data, out) {
       checkSteps(w.steps, w.id, out);
       if (w.proposal) checkSteps(w.proposal.steps, `${w.id} proposal`, out);
     }
+  }
+  if (kind === 'design') {
+    for (const name of ['colors', ...STYLES, 'components']) for (const d of duplicates(data[name].map(i => i.id))) out.push(`${name} id "${d}" is repeated`);
+    for (const c of data.colors) if (!c.jobs.length) out.push(`color "${c.id}" needs a job: text, fill or line`);
+    for (const c of data.components) if (!c.seen.length) out.push(`component "${c.id}" needs what it was seen as`);
   }
   if (kind === 'inventory') for (const d of duplicates(data.items.map(i => i.id))) out.push(`inventory id "${d}" is repeated`);
   if (kind === 'exploration') for (const p of data.pages) {
