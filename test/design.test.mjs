@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
+import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { checkDesign, contrast, hardToRead } from '../skills/uxmate/scripts/lib/design.mjs';
 import { describeStyles, inventory, saveStyles } from '../skills/uxmate/scripts/lib/styles.mjs';
@@ -110,6 +111,12 @@ test('uxmate validate design refuses what was made up, and lists the rest', () =
   const ok = run();
   assert.equal(ok.status, 0, ok.stderr);
   assert.match(ok.stdout, /is valid\n {2}check again: no name yet for the text size 14.5px[^\n]*\n {2}check again: "Button": there is no file "src\/Nope.jsx" in the project\n {2}hard to read: label <i.late>/);
+  mkdirSync(join(dir, 'src'));
+  for (const file of ['.', 'src']) {
+    design.components[0].file = file;
+    writeState(dir, 'design', design);
+    assert.match(run().stdout, /check again: "Button": /, `the folder ${file} is not a component's file`);
+  }
   design.sizes[0].value = '16px';
   writeState(dir, 'design', design);
   const bad = run();

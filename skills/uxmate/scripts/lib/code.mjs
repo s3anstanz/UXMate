@@ -15,6 +15,7 @@ export function findFile(dir, file) {
   // A link inside the project can lead out of it, so this looks at where the file really is.
   if (inside[0] === '..' || resolve(root, relative(root, path)) !== path || !relative(root, path)) return { wrong: `"${file}" is outside the project` };
   if (inside.some(p => ['.git', '.uxmate', 'node_modules'].includes(p)) || SECRET_FILE.test(inside.at(-1))) return { wrong: `"${file}" is not the app's own code, or can hold secrets` };
+  try { if (!statSync(path).isFile()) throw new Error(); } catch { return { wrong: `"${file}" cannot be read as code` }; }
   return { path, name: inside.join('/') };
 }
 
@@ -28,7 +29,7 @@ export function findCode(dir, { file, snippet, line }) {
   const wanted = linesOf(snippet).map(l => l.trim()); while (wanted.length && !wanted[0]) wanted.shift(); while (wanted.length && !wanted.at(-1)) wanted.pop();
   if (!wanted.length) return { wrong: 'its "snippet" is empty' };
   if (wanted.length > MOST_LINES || snippet.length > MOST_LETTERS) return { wrong: `its "snippet" is too long. Quote ${MOST_LINES} lines or fewer` };
-  let text; try { if (!statSync(path).isFile() || statSync(path).size > BIGGEST) throw new Error(); text = linesOf(readFileSync(path, 'utf8')); } catch { return { wrong: `"${file}" cannot be read as code` }; }
+  let text; try { if (statSync(path).size > BIGGEST) throw new Error(); text = linesOf(readFileSync(path, 'utf8')); } catch { return { wrong: `"${file}" cannot be read as code` }; }
   const at = text.flatMap((_, i) => wanted.every((l, n) => text[i + n]?.trim() === l) ? [i] : []);
   if (!at.length) return { wrong: `those lines are not in "${file}". Copy whole lines, exactly as they are now` };
   if (at.length > 1 && !at.includes(line - 1)) return { wrong: `those lines are in "${file}" ${at.length} times. Quote more of them, or add the "line" they start on` };
