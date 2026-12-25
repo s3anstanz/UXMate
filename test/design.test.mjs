@@ -55,6 +55,14 @@ test('buttons that share their code and look different can have their own names'
   assert.deepEqual(checkDesign(design, found).doubts, ['the name "Button" is used twice']);
 });
 
+test('the same button with only an icon is not another set of colors', () => {
+  const found = inventory(project()), { text, ...icon } = button.look, add = look => found.components.push({ ...button, look, codes: [button.code], uses: 1, screens: 1 });
+  add({ ...icon, padding: '1px 1px' });
+  assert.deepEqual(checkDesign(good(), found), { wrong: [], doubts: [] });
+  add({ ...icon, fill: '#c2501f' });
+  assert.match(checkDesign(good(), found).doubts[0], /<a.btn> comes in 2 sets of colors/, text);
+});
+
 test('walking another workflow does not take back what a design already named', () => {
   const dir = project(), design = good();
   saveStyles(dir, 'a-first', [{ screen: '/b', on: 'desktop', values: [], components: [{ ...button, code: 'button.twin', n: 1 }] }]);

@@ -24,9 +24,11 @@ function styled(tag, cls, style, ...kids) { const el = h(tag, { class: cls }, ki
 const roundness = v => v === 'round' ? '999px' : v;
 const fontOf = () => { const f = lastDesign.design.fonts[0]?.value; return f ? `${JSON.stringify(f)}, system-ui, sans-serif` : ''; };
 
+/** Whether a button holds only an icon. It is drawn without a word, and with a dot when it has no shape of its own. */
+const iconOnly = (c, l) => c.kind === 'button' && !l.text;
 /** A component in each of its looks. Words made for something dark behind them get a dark place of their own. */
 function partSample(c) {
-  const look = l => styled('span', `look ${c.kind}`, { background: l.fill ?? '', color: l.text ?? '', border: l.line ? `1px solid ${l.line}` : '', borderRadius: roundness(l.corner ?? ''), boxShadow: l.shadow ?? '', fontFamily: fontOf(), fontSize: l.size ? `min(${l.size}, 28px)` : '', fontWeight: l.weight ?? '', padding: c.kind === 'card' ? '' : l.padding ?? '' }, { button: 'Button', label: 'Label', field: 'Text' }[c.kind]);
+  const look = l => styled('span', `look ${c.kind}${iconOnly(c, l) ? ` icon${l.fill || l.line || l.shadow ? '' : ' plain'}` : ''}`, { background: l.fill ?? '', color: l.text ?? '', border: l.line ? `1px solid ${l.line}` : '', borderRadius: roundness(l.corner ?? ''), boxShadow: l.shadow ?? '', fontFamily: fontOf(), fontSize: l.size ? `min(${l.size}, 28px)` : '', fontWeight: l.weight ?? '', padding: c.kind === 'card' ? '' : l.padding ?? '' }, iconOnly(c, l) ? null : { button: 'Button', label: 'Label', field: 'Text' }[c.kind]);
   return h('div', { class: 'both', 'aria-hidden': 'true' }, [false, true].map(pale => { const all = c.looks.filter(l => l.pale === pale); return all.length ? h('div', { class: `looks${pale ? ' pale' : ''}` }, all.map(look)) : null; }));
 }
 /** A review of nothing but the design system starts on its page. */

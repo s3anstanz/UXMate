@@ -194,6 +194,21 @@ test('the keyboard never lands behind the bar, and two names for the same code s
   assert.ok(seen >= 9, `${seen} controls`);
 });
 
+test('a button with only an icon is drawn without a word, and not beside the same one with words', async t => {
+  const { dir, design } = project(), box = { fill: '#7a2fb0', corner: 'round', padding: '0px 0px' }, plain = { padding: '4px 4px' }, save = { fill: '#0a5bd3', corner: '8px', padding: '6px 12px' };
+  const components = [['a.tick', box], ['a.tick', plain], ['a.tick', { fill: '#ffffff', line: '#ffffff', corner: 'round', padding: '0px 0px' }], ['a.tick', { fill: '#ffffff', shadow: '0px 1px 4px 0px #00000055', padding: '0px 0px' }], ['a.save', { ...save, text: '#ffffff', size: '14px' }], ['a.save', save]].map(([code, look]) => ({ kind: 'button', code, look, n: 1 }));
+  writeState(dir, 'styles/a-first', { from: 'a-first', screens: [{ screen: '/b', on: 'desktop', values: [], components }] });
+  writeState(dir, 'design', { ...design, components: [['tick', 'Tick'], ['save', 'Save']].map(([id, name]) => ({ id, name, kind: 'button', seen: [`a.${id}`] })) });
+  const review = await startReview(dir), browser = await launchBrowser(dir), page = await browser.newPage({ reducedMotion: 'reduce' });
+  t.after(async () => { await browser.close(); await review.close(); });
+  await page.goto(review.url); await page.locator('html[data-ready]').waitFor(); await page.getByRole('button', { name: 'More' }).click(); await page.getByRole('button', { name: /^Design system/ }).click();
+  const drawn = name => page.locator('.parts li', { hasText: name }).locator('.look');
+  await drawn('Tick').first().waitFor(); assert.deepEqual(await drawn('Tick').allTextContents(), ['', '', '', '']);
+  assert.equal(await page.locator('.look.plain').count(), 1); assert.equal(await page.locator('.looks.pale .look.plain').count(), 0); assert.equal(await page.locator('.looks.pale .look').count(), 1, 'a white one shows on something dark');
+  const size = await drawn('Tick').first().boundingBox(); assert.ok(size.width >= 24 && Math.abs(size.width - size.height) < 1, JSON.stringify(size));
+  assert.deepEqual(await drawn('Save').allTextContents(), ['Button']);
+});
+
 test('styles have drifted only when two kinds of them are too many, on more than two screens', () => {
   const some = (n, more = {}) => Array.from({ length: n }, () => ({ uses: 2, ...more })), app = more => ({ screens: 3, sizes: some(9), weights: [], corners: some(6), close: [], ...more });
   assert.deepEqual(drift(app()), ['9 text sizes', '6 kinds of corner']);

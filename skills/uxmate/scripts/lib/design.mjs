@@ -51,7 +51,9 @@ export function checkDesign(design, found) {
   for (const [key, names] of parts) {
     // Two buttons can share a tag and classes and still look different, such as a main and a delete button.
     const [kind, code] = [key.slice(0, key.indexOf(' ')), key.slice(key.indexOf(' ') + 1)];
-    const looks = found.components.filter(f => f.kind === kind && f.codes.includes(code)), sets = new Set(looks.map(({ look: l }) => `${l.fill} ${l.line} ${l.text}`)).size;
+    const looks = found.components.filter(f => f.kind === kind && f.codes.includes(code)), box = l => `${l.fill} ${l.line}`;
+    // One with only an icon has no text color, and is not another set of colors.
+    const worded = looks.filter(f => f.look.text), sets = new Set([...worded.map(f => `${box(f.look)} ${f.look.text}`), ...looks.filter(f => !f.look.text && !worded.some(w => box(w.look) === box(f.look))).map(f => box(f.look))]).size;
     if (names.length > Math.max(looks.length, 1)) wrong.push(`the ${kind} <${code}> is in both ${names.map(n => `"${n}"`).join(' and ')}`);
     if (names.length < sets) doubts.push(`the ${kind} <${code}> comes in ${sets} sets of colors, and only ${names.map(n => `"${n}"`).join(' and ')} covers it`);
   }
