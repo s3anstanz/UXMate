@@ -53,7 +53,7 @@ export const answerUse = (dir, { ask, notes = {}, sentAt }) => alone(dir, () => 
 export const withdrawUse = (dir, { sentAt }) => alone(dir, () => {
   const use = current(dir); if (!isOpen(use) || use.sentAt !== sentAt) return {};
   if (use.state !== 'waiting') throw new Error('Your agent has already started on it.');
-  save(dir, use.screens ? { ...use, state: 'ready' } : use.last); return { back: true, notes: use.notes };
+  save(dir, use.screens ? { ...use, ask: 'use', notes: {}, state: 'ready' } : use.last); return { back: true, notes: use.notes };
 });
 
 /** Every value that has to go, with the one that takes its place. A color can go as a background and stay as text, so each job it was seen doing is one of its own. */
@@ -96,8 +96,8 @@ async function photograph(dir, screens, device) {
       mkdirSync(join(stateDir(dir), folder, on), { recursive: true });
       const miss = (url, why, broken = false) => missed.push({ url, on, why, broken });
       await reopen(dir, config, size, screens, async (driver, { url }, n) => {
-        const landed = normalise(driver.location(), config.baseUrl), error = driver.logs().failedRequests.find(f => f.endsWith(` GET ${url}`));
-        if (error) return miss(url, `it answered with an error (${error.split(' ')[0]})`, true);
+        const landed = normalise(driver.location(), config.baseUrl), status = driver.status();
+        if (status >= 400) return miss(url, `it answered with an error (${status})`, true);
         if (landed !== normalise(url, config.baseUrl)) return miss(url, `it leads to ${landed}`);
         const file = `${folder}/${on}/${String(n + 1).padStart(3, '0')}.png`; await driver.screenshot(join(stateDir(dir), file), { whole: true });
         shots.get(url)[on] = file; styles.push(await readStyles(driver, url, on));
@@ -107,11 +107,11 @@ async function photograph(dir, screens, device) {
   return { folder, shots, styles, missed };
 }
 /** Deletes the pictures of earlier rounds, once the new ones are saved. */
-const onlyKeep = (dir, screens) => {
-  const used = new Set(screens.flatMap(s => [s.before, s.after].flatMap(x => Object.values(x ?? {}))).map(f => f.split('/')[2])), all = join(stateDir(dir), FOLDER);
+const onlyKeep = (dir, { screens, last }) => {
+  const used = new Set([...screens, ...last?.screens ?? []].flatMap(s => [s.before, s.after].flatMap(x => Object.values(x ?? {}))).map(f => f.split('/')[2])), all = join(stateDir(dir), FOLDER);
   for (const f of readdirSync(all)) if (!used.has(f)) rmSync(join(all, basename(f)), { recursive: true, force: true });
 };
-const put = (dir, use, more) => alone(dir, () => { if (working(dir).sentAt !== use.sentAt) throw new Error('The person sent something else in the meantime. Run "uxmate review".'); save(dir, { ...use, ...more }); onlyKeep(dir, more.screens); });
+const put = (dir, use, more) => alone(dir, () => { if (working(dir).sentAt !== use.sentAt) throw new Error('The person sent something else in the meantime. Run "uxmate review".'); const next = { ...use, ...more }; save(dir, next); onlyKeep(dir, next); });
 const lost = m => `${m.url} on ${m.on === 'phone' ? 'a phone' : 'a desktop'}: ${m.why}`;
 
 /**
@@ -120,7 +120,7 @@ const lost = m => `${m.url} on ${m.on === 'phone' ? 'a phone' : 'a desktop'}: ${
  */
 export async function photographBefore(dir, note = '') {
   const use = working(dir); if (use.screens) return { screens: use.screens.length, again: true };
-  const { pages } = readState(dir, 'exploration'), [device] = phonesFor(readState(dir, 'config')), { folder, shots, styles, missed } = await photograph(dir, pages, device);
+  const pages = [...new Map(readState(dir, 'exploration').pages.map(p => [p.url, p])).values()], [device] = phonesFor(readState(dir, 'config')), { folder, shots, styles, missed } = await photograph(dir, pages, device);
   const screens = pages.flatMap(({ url, title }) => Object.keys(shots.get(url)).length ? [{ url, title, before: shots.get(url) }] : []), closed = missed.filter(m => !m.broken);
   if (!screens.length || closed.length && !note.trim()) {
     rmSync(join(stateDir(dir), folder), { recursive: true, force: true });
@@ -156,7 +156,7 @@ export async function photographAfter(dir, note = '') {
     const why = undo ? 'If something else changed them, such as another fix or new data, leave that alone and' : 'If one is right as it is,';
     if (left.length && !note.trim()) throw new Error(`${undo ? 'Not everything is back' : 'Not everything is done'}:\n- ${left.join('\n- ')}\nCheck that the app runs your new code, change these and run this again. ${why} say why with --note "...". The person sees that.`);
     // Pictures that replace others the person may be looking at are a round of their own.
-    put(dir, use, { screens, note: note.trim(), notes: {}, state: undo ? 'back' : 'ready', sentAt: new Date().toISOString() });
+    put(dir, use, { screens, note: note.trim(), notes: {}, state: undo ? 'back' : 'ready', sentAt: new Date().toISOString(), last: undefined });
     return { screens: screens.length, different: different.length, left };
   } catch (e) { rmSync(path(folder), { recursive: true, force: true }); throw e; }
 }

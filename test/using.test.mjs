@@ -49,7 +49,7 @@ test('the person keeps the new look, has some of it fixed, or has it all put bac
   const { sentAt } = useData(dir); assert.throws(() => answerUse(dir, { ask: 'keep', sentAt: 'earlier' }), /new pictures/);
   assert.throws(() => answerUse(dir, { ask: 'fix', sentAt, notes: { [shot.url]: ' ', '/gone': 'x' } }), /what is off/); assert.throws(() => answerUse(dir, { sentAt }), /Say if it stays/);
   answerUse(dir, { ask: 'fix', sentAt, notes: { [shot.url]: ' Too pale ' } });
-  const back = withdrawUse(dir, useData(dir)); assert.deepEqual(back, { back: true, notes: { [shot.url]: 'Too pale' } }); assert.equal(useData(dir).state, 'ready');
+  const back = withdrawUse(dir, useData(dir)); assert.deepEqual(back, { back: true, notes: { [shot.url]: 'Too pale' } }); assert.deepEqual([useData(dir).state, useData(dir).ask, useData(dir).notes], ['ready', 'use', {}], 'pictures taken again are not those of the request that was taken back');
   assert.deepEqual(withdrawUse(dir, useData(dir)), {}, 'there is nothing to take back twice');
   answerUse(dir, { ask: 'fix', sentAt: useData(dir).sentAt, notes: { [shot.url]: 'Too pale' } });
   const step = nextStep(dir); assert.deepEqual(step.off, [{ screen: shot.url, note: 'Too pale' }]); assert.equal(step.change, undefined);
@@ -112,23 +112,23 @@ test('another design system waits until the person has looked at their screens',
 });
 
 test('a whole picture follows the part that scrolls, and content that comes late', async t => {
-  const pages = { '/shell': '<style>body{margin:0}main{height:100vh;overflow:auto}</style><main><p style="margin-top:2000px">Low</p></main>', '/late': '<body><script>setTimeout(()=>{document.body.innerHTML=`<p style="margin-top:2000px">Late</p>`},300)</script>' };
+  const pages = { '/shell': '<style>body{margin:0}main{height:100vh;overflow:auto}</style><main><p style="margin-top:2000px">Low</p></main>', '/follows': '<style>body{margin:0}main{height:100vh;overflow:auto}</style><main><header style="height:64px">Top</header><div style="min-height:100vh">Body</div></main>', '/late': '<body><script>setTimeout(()=>{document.body.innerHTML=`<p style="margin-top:2000px">Late</p>`},300)</script>' };
   const app = createServer((q, r) => r.writeHead(200, { 'content-type': 'text/html' }).end(`<!doctype html>${pages[q.url] ?? 'Home'}`)); await new Promise(r => app.listen(0, '127.0.0.1', r)); t.after(() => app.close());
   const dir = tempProject(`http://127.0.0.1:${app.address().port}`), driver = await openWeb(dir, readState(dir, 'config')); t.after(() => driver.close());
   await driver.start(); const { height } = driver.page.viewportSize(), file = join(dir, 'a.png');
-  for (const url of Object.keys(pages)) { await driver.goto(url); await driver.screenshot(file, { whole: true }); assert.ok(readFileSync(file).readUInt32BE(20) > 2000, url); assert.equal(driver.page.viewportSize().height, height); }
+  for (const url of Object.keys(pages)) { await driver.goto(url); await driver.screenshot(file, { whole: true }); const got = readFileSync(file).readUInt32BE(20); if (url === '/follows') assert.equal(got, height + 64); else assert.ok(got > 2000, url); assert.equal(driver.page.viewportSize().height, height); }
 });
 
 test('screens that break are never excused, and the rest only with a note that the person sees', async t => {
   let broken = '', size = '14px'; const errors = new Set(['/old']);
-  const app = createServer((q, r) => r.writeHead(broken === q.url || errors.has(q.url) ? 500 : 200, { 'content-type': 'text/html' }).end(`<!doctype html><title>x</title><p style="font:${size} Arial;color:#17211d">x<a href="/two">a</a><a href="/old">b</a>`));
+  const app = createServer((q, r) => r.writeHead(broken === q.url || errors.has(q.url) ? 500 : broken === `${q.url}/` ? 302 : 200, { ...(broken === `${q.url}/` ? { location: broken } : {}), 'content-type': 'text/html' }).end(`<!doctype html><title>x</title><p style="font:${size} Arial;color:#17211d">x<a href="/two">a</a><a href="/old">b</a>`));
   await new Promise(r => app.listen(0, '127.0.0.1', r)); t.after(() => app.close());
   const dir = tempProject(`http://127.0.0.1:${app.address().port}`, { phone: false }); await crawl(dir, readState(dir, 'config')); const seen = readState(dir, 'styles/crawl');
   designFor(dir); onlyDesign(dir); openLine(dir); accepted(dir); writeState(dir, 'styles/crawl', seen); useDesign(dir, { of: designData(dir).sent.sentAt }); nextStep(dir);
-  const { pages } = readState(dir, 'exploration'); writeState(dir, 'exploration', { ...readState(dir, 'exploration'), pages: [...pages, { ...pages[0], url: 'http://127.0.0.1:1/' }] });
+  const { pages } = readState(dir, 'exploration'); writeState(dir, 'exploration', { ...readState(dir, 'exploration'), pages: [...pages, pages[0], { ...pages[0], url: 'http://127.0.0.1:1/' }] });
   await assert.rejects(photographBefore(dir), /could not be pictured/); assert.equal(useData(dir).screens, undefined);
   const { screens, elsewhere } = await photographBefore(dir, 'That one is gone.'); assert.equal(screens, 2); assert.equal(useData(dir).missing.length, 2, 'a page that only shows an error is no screen'); assert.ok(elsewhere.includes('text size 14.5px, which becomes 15px') && !elsewhere.some(e => /14px/.test(e)));
-  broken = '/two'; await assert.rejects(photographAfter(dir, 'Fine'), /\/two on a desktop: it answered with an error \(500\)/); broken = '';
+  broken = '/two'; await assert.rejects(photographAfter(dir, 'Fine'), /\/two on a desktop: it answered with an error \(500\)/); broken = '/two/'; await assert.rejects(photographAfter(dir, 'Fine'), /error \(500\)/); broken = '';
   await assert.rejects(photographAfter(dir), /The text size 14px is still on \/, \/two/, 'also when it is set on the element itself');
   assert.equal((await photographAfter(dir, 'It fits only this way.')).left.length, 1); assert.equal(useData(dir).note, 'It fits only this way.'); size = '15px';
 });
@@ -152,6 +152,8 @@ test('every screen is pictured before and after, and old values left behind are 
   // The agent looks at the pictures, makes something better and takes them again before the person answers.
   const first = useData(dir).sentAt; await photographAfter(dir); assert.equal(folders(), 2); assert.throws(() => answerUse(dir, { ask: 'keep', sentAt: first }), /new pictures/);
   const [home, two] = useData(dir).screens; assert.ok(home.changed.desktop > 0 && two.changed.desktop > 0 && two.changed.phone > 0, 'also below the window'); for (const s of [home, two]) for (const f of [...Object.values(s.before), ...Object.values(s.after)]) assert.ok(existsSync(join(dir, '.uxmate', f)), f);
+  // A second try keeps the pictures of the first until it has its own, since it can still come to nothing.
+  const kept = useData(dir); answerUse(dir, { ask: 'keep', sentAt: kept.sentAt }); useDesign(dir, { of: kept.of }); nextStep(dir); await photographBefore(dir); assert.equal(folders(), 3); writeState(dir, 'design-use', kept);
   answerUse(dir, { ask: 'undo', sentAt: useData(dir).sentAt }); nextStep(dir);
   css = { size: '14px', low: '#ff0000' }; await assert.rejects(photographAfter(dir), /Not everything is back:\n- http\S+\/two still looks different/);
   css.low = '#111111'; await photographAfter(dir); assert.equal(useData(dir).state, 'back'); assert.equal(folders(), 2);
