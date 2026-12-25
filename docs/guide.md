@@ -76,7 +76,7 @@ If your web app has no design system and its styles have drifted, the board offe
 2. **Look at it.** The page shows them the way they look in your app. Where there are near copies, such as 14px and 14.5px text, choose **Tidy up** or **Keep all**. Answer your agent's questions if it has any.
 3. **Press Yes, create it.** Your agent adds the names and values to your project in the format it already uses, such as CSS variables or a Tailwind theme, and describes them in `DESIGN.md`.
 
-None of your screens change. The names are there for new work, and you can ask your agent to move old screens over later. Hover, focus and dark mode are not read, and `uxmate auto` never makes one.
+You need a browser on the computer your agent runs on, because you say yes on the board. None of your screens change. The names are there for new work, and you can ask your agent to move old screens over later. Hover, focus and dark mode are not read, and `uxmate auto` never makes one.
 
 ## Read your results
 

@@ -10,7 +10,7 @@ When someone asks for `/uxmate design`, or for a design system and nothing else:
 
 1. Look for one in the code first: a theme file, named values such as CSS variables, a component library. If the project already has one, say where it is and ask what they are missing. Do not make a second one.
 2. Set up as in "Before you start a web audit" in `SKILL.md`, but ask only where the app runs, how to sign in and what is off limits.
-3. Run `uxmate live`, then `uxmate crawl`. The styles are read only from screens the crawl opens, so add what links did not reach with `uxmate crawl --seed /path`. Leave out `uxmate coverage` and `uxmate mark`, and define no workflows.
+3. Run `uxmate live`. If it says there is no live page, stop and tell the person: they have to see the design system and say yes in a browser on this computer. Otherwise run `uxmate crawl`. The styles are read only from screens the crawl opens, so add what links did not reach with `uxmate crawl --seed /path`. Leave out `uxmate coverage` and `uxmate mark`, and define no workflows.
 4. Run `uxmate design --start`, do "Propose it" below, then run `uxmate review`. The board opens on the design system.
 5. Do what `uxmate review` returns until it says `"status": "finished"`. There is no report to write and nothing to run `uxmate finish` on. Say what you wrote and where.
 

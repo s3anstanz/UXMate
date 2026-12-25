@@ -8,7 +8,7 @@ import { drift } from '../skills/uxmate/scripts/lib/design.mjs';
 import { finish } from '../skills/uxmate/scripts/lib/finish.mjs';
 import { beginAudit, serveLive, serving, takeOver } from '../skills/uxmate/scripts/lib/live.mjs';
 import { launchBrowser } from '../skills/uxmate/scripts/lib/drivers/web.mjs';
-import { closeLine, dropOutdated, joinLine, openLine, toldFinished } from '../skills/uxmate/scripts/lib/line.mjs';
+import { closeLine, dropOutdated, joinLine, onlyDesign, openLine, toldFinished } from '../skills/uxmate/scripts/lib/line.mjs';
 import { loadMemory } from '../skills/uxmate/scripts/lib/memory.mjs';
 import { nextStep, reviewData, roundOf, startReview } from '../skills/uxmate/scripts/lib/reviewing.mjs';
 import { readState, validate, writeState } from '../skills/uxmate/scripts/lib/state.mjs';
@@ -284,11 +284,18 @@ test('a design system can be asked for again, also once there is one', async t =
   writeState(dir, 'design', design); assert.equal(nextStep(dir), null, 'the same one again is'); await dock.getByRole('heading', { name: 'Your design system is in the project' }).waitFor();
 });
 
+test('starting again leaves an audit alone that grew out of a design system, and gets past a damaged line', async t => {
+  const dir = projectWith([flow('a')]); utimesSync(join(dir, '.uxmate', 'workflows.json'), 1, 1); await beginAudit(dir); const served = serveLive(dir); await until(() => serving(dir)); t.after(async () => { await takeOver(dir); await served; });
+  onlyDesign(dir); writeState(dir, 'workflows', { workflows: [flow('b')] }); openLine(dir); await beginAudit(dir); assert.equal(readState(dir, 'line').open, true);
+  writeFileSync(join(dir, '.uxmate', 'line.json'), '{ "run'); await beginAudit(dir);
+});
+
 test('a project that never had an audit can finish a review of only a design system', () => {
   const dir = projectWith([]); rmSync(join(dir, '.uxmate', 'workflows.json')); designFor(dir); writeState(dir, 'exploration', { pages: [], skipped: [], limitHit: false, marks: [] });
   const run = (...args) => spawnSync(process.execPath, [CLI, ...args], { cwd: dir, encoding: 'utf8' });
   assert.equal(run('design', '--start').status, 0); openLine(dir); assert.equal(reviewData(dir).designOnly, true); assert.equal(nextStep(dir), null);
   writeState(dir, 'workflows', { workflows: [flow('b')] }); assert.equal(reviewData(dir).workflows.length, 1, 'an audit that goes on shows its workflows'); rmSync(join(dir, '.uxmate', 'workflows.json'));
-  acceptDesign(dir, { hash: designData(dir).hash }); assert.equal(JSON.parse(run('review', '--no-open').stdout).status, 'design'); assert.equal(run('design', '--done').status, 0);
+  acceptDesign(dir, { hash: designData(dir).hash }); assert.equal(nextStep(dir).status, 'design'); assert.equal(run('design', '--done').status, 0);
   dropOutdated(dir); closeLine(dir); assert.deepEqual(JSON.parse(run('review', '--no-open').stdout).notSent, []);
+  assert.equal(run('design', '--start').status, 0); openLine(dir); assert.equal(nextStep(dir).status, 'design-wanted', 'they can ask for another right away');
 });

@@ -12,7 +12,7 @@ import { hasLoginSteps } from './safety.mjs';
 import { confirmSignIn, forgetSession, setSignInUrl, signInStatus, startSignIn } from './session.mjs';
 import { clearOldRecordings } from './recordings.mjs';
 import { boardData, serveBoard } from './review.mjs';
-import { loadLine } from './line.mjs';
+import { loadLine, wasDesignOnly } from './line.mjs';
 import { reviewData, reviewRoutes, roundOf, TAB } from './reviewing.mjs';
 import { hasState, readState, stateDir, workflowHash, writeState } from './state.mjs';
 import { foundSoFar, testing } from './testing.mjs';
@@ -38,7 +38,7 @@ export async function beginAudit(dir) {
   const { run } = loadMemory(dir), live = hasState(dir, 'live') ? readState(dir, 'live') : {};
   // Running init again partway through does not start over while the page is up. A review that ended without tests is over, though its run never was,
   // and one of only a design system never becomes an audit.
-  const line = loadLine(dir), ended = line.designOnly || line.told && !isFresh(dir, 'assignments');
+  let ended = false; try { ended = wasDesignOnly(dir) || loadLine(dir).told && !isFresh(dir, 'assignments'); } catch { /* damaged, and removed below */ }
   if (!ended && live.run === run && await serving(dir)) return 0;
   // What an earlier audit left may be damaged. That never stops a new one.
   let kept = 0; try { kept = keepUnfinished(dir); } catch {}
@@ -92,7 +92,7 @@ export function progress(dir, startedRun = loadMemory(dir).run) {
   // Workflows can be there already, written early or being recorded, while the app is still being explored.
   if (running.crawl && !running.crawl.stopped) return showing(1, exploring(running.crawl));
   const line = loadLine(dir), over = () => showing(5, 'The review is finished', { over: true, note: 'Nothing was tested, so there is no report. Your agent tells you what changed.' });
-  if (line.designOnly && !fresh('workflows')) return line.finished ? over() : showing(2, 'Putting your design system together', { note: 'You see it here first. Nothing in your app changes.' });
+  if (wasDesignOnly(dir)) return line.finished ? over() : showing(2, 'Putting your design system together', { note: 'You see it here first. Nothing in your app changes.' });
   if (fresh('workflows')) {
     const { workflows } = readState(dir, 'workflows'), approval = fresh('approval') ? readState(dir, 'approval') : null;
     if (fresh('line') && line.finished && !walks.length) return over();

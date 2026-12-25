@@ -33,10 +33,12 @@ export function alone(dir, act) {
 /** Changes the line. It is written only when something changed, because the board draws itself again when this file does. */
 const change = (dir, fn) => alone(dir, () => { const line = loadLine(dir), was = JSON.stringify(line), out = fn(line); if (JSON.stringify(line) !== was) writeState(dir, 'line', line); return out; });
 
-/** Makes this a review of nothing but a design system. */
-export const onlyDesign = dir => change(dir, line => { line.designOnly = true; });
-/** Whether it still is one. It ends once the agent knows the person is finished, and an audit that has its own workflows is never one. */
-export const isDesignOnly = dir => { const { designOnly, told } = loadLine(dir); return !!designOnly && !told && !isFresh(dir, 'workflows'); };
+/** Makes this a review of nothing but a design system. One that ended before this starts again. */
+export const onlyDesign = dir => change(dir, line => { if (line.told) { delete line.finished; delete line.told; } line.designOnly = true; });
+/** Whether this review is, or was, one of only a design system. An audit that has its own workflows is not. */
+export const wasDesignOnly = dir => !!loadLine(dir).designOnly && !isFresh(dir, 'workflows');
+/** Whether it still is one. It ends once the agent knows the person is finished. */
+export const isDesignOnly = dir => wasDesignOnly(dir) && !loadLine(dir).told;
 /** The workflows this review is about. */
 export const workflowsNow = dir => isDesignOnly(dir) ? [] : readState(dir, 'workflows').workflows;
 
