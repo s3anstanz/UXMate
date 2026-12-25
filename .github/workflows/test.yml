@@ -49,7 +49,7 @@ jobs:
     name: Linux part
     needs: scope
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 30 # the tests take about 14, and downloads are sometimes slow
     env:
       FULL: ${{ needs.scope.outputs.full == 'true' }}
     steps:
@@ -96,7 +96,7 @@ jobs:
         env:
           RESULT: ${{ needs.linux-part.result }}
 
-  # macOS runners are slow, so three of them share the tests.
+  # macOS runners are slow, so four of them share the tests.
   mac-part:
     name: macOS part (${{ matrix.part }})
     needs: scope
@@ -104,7 +104,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [board-phones, board-other, rest]
+        part: [board-phones, board-letters, board-other, rest]
     runs-on: macos-latest
     timeout-minutes: 15
     steps:
