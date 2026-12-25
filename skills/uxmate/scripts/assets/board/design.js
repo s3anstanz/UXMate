@@ -45,8 +45,11 @@ function designPage() {
 }
 /** Says yes, or takes it back. What was sent is kept by the server, so a later proposal starts fresh, and taking it back gives every answer back. */
 async function sendDesign(path) {
-  if (sending || shut()) return; sending = true; at.problem = ''; renderPage(); renderDock();
-  const mine = tidy(), r = await fetch(link(path), { method: 'POST', body: JSON.stringify({ run: B.run, hash: B.design?.hash, ...mine }) }).catch(() => null);
+  if (sending || shut()) return;
+  // New data can be here already while its pictures load. The answer is about what is still on the page.
+  const { hash, sent } = lastDesign, mine = sent ?? X.tidy;
+  sending = true; at.problem = ''; renderPage(); renderDock();
+  const r = await fetch(link(path), { method: 'POST', body: JSON.stringify({ run: B.run, hash, ...mine }) }).catch(() => null);
   if (!await refused(r)) { const { keep, answers, note } = path === 'design' ? noTidy() : mine; X.tidy = { keep, answers, note }; save(); await refetch(); }
   // Drafts are not saved while something is sent, so it is saved again now.
   sending = false; save(); if (page) renderPage(); renderDock();

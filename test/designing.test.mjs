@@ -61,7 +61,7 @@ test('the agent gets what the person said yes to, until it says it is done', () 
   assert.equal(step.status, 'design'); assert.equal(step.design.sizes.length, 4); assert.equal(step.notes, 'Nice');
   assert.deepEqual(step.answers, [{ about: 'quiet', question: 'Is this the main text?', answer: 'For hints' }], 'two styles with the same question have their own answers');
   assert.deepEqual(nextStep(dir), step, 'a session that was cut off gets it again');
-  assert.throws(() => withdrawDesign(dir), /already started/);
+  assert.throws(() => withdrawDesign(dir, designData(dir).sent), /already started/);
   finishDesign(dir); assert.equal(designData(dir).sent.state, 'done'); assert.equal(nextStep(dir), null);
   writeState(dir, 'design', { ...readState(dir, 'design'), spaces: [] }); assert.equal(designData(dir).sent, undefined, 'a new proposal is asked about again');
 });
@@ -69,7 +69,10 @@ test('the agent gets what the person said yes to, until it says it is done', () 
 test('a yes can be taken back, and is only for what was on the page', () => {
   const { dir, design, yes } = project(), { hash } = designData(dir);
   assert.throws(() => finishDesign(dir), /no design system to finish/);
-  yes(); withdrawDesign(dir); assert.equal(designData(dir).sent, undefined); assert.equal(nextStep(dir), null);
+  yes(); withdrawDesign(dir, designData(dir).sent); assert.equal(designData(dir).sent, undefined); assert.equal(nextStep(dir), null);
+  yes(); const { sent } = designData(dir); withdrawDesign(dir, sent); withdrawDesign(dir, sent);
+  while (new Date().toISOString() === sent.sentAt); yes({ note: 'Second' });
+  assert.throws(() => withdrawDesign(dir, sent), /sent again/, 'a tab that still shows the first one leaves the second alone'); withdrawDesign(dir, designData(dir).sent);
   yes(); writeState(dir, 'design', { ...design, spaces: [] });
   assert.equal(nextStep(dir).design.spaces.length, 1, 'the agent gets what the person saw, not what it became');
   finishDesign(dir); assert.throws(() => acceptDesign(dir, { hash }), /changed the design system/);
@@ -145,6 +148,9 @@ test('the person looks at the design system, keeps what they like and says yes',
   const asked = page.waitForRequest('**/shots/**'), all = readState(dir, 'workflows'); all.workflows[0].steps[0].screenshot = 'shots/x/three.png'; writeState(dir, 'workflows', all);
   await asked; await field.fill('While it loads'); await page.waitForResponse('**/shots/**'); await page.waitForTimeout(500);
   assert.equal(await field.inputValue(), 'While it loads');
+  // A yes pressed while a changed proposal is still loading its pictures is about the one on the page.
+  const loading = page.waitForRequest('**/shots/**'); all.workflows[0].steps[0].screenshot = 'shots/x/two.png'; writeState(dir, 'design', { ...readState(dir, 'design'), fonts: [] }); writeState(dir, 'workflows', all);
+  await loading; await dock.getByRole('button', { name: 'Yes, create it' }).click(); await dock.getByText(/changed the design system in the meantime/).waitFor();
   // The next proposal starts without the answers to this one.
   await dock.getByRole('button', { name: 'Yes, create it' }).click(); await dock.getByRole('button', { name: 'Take it back' }).waitFor();
   nextStep(dir); finishDesign(dir); await dock.getByRole('heading', { name: /is in the project/ }).waitFor();

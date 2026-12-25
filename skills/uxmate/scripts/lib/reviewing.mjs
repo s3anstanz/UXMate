@@ -43,7 +43,7 @@ export function reviewRoutes(dir) {
     }),
     'POST /settle': take(({ id, skipped, hash, sentAt }) => accepted(dir, id, skipped, { hash, sentAt })),
     'POST /design': take(data => acceptDesign(dir, data)),
-    'POST /design-back': take(() => withdrawDesign(dir)),
+    'POST /design-back': take(data => withdrawDesign(dir, data)),
     'POST /finish': take(data => { if (data.workflows?.length) send(dir, data); dropOutdated(dir); closeLine(dir); }),
     'POST /save': take(({ run, state, savedAt = new Date().toISOString() }) => {
       writeState(dir, 'review-draft', { run, savedAt, state }); return { savedAt };

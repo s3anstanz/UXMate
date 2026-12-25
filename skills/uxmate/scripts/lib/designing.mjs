@@ -44,7 +44,7 @@ export function designData(dir) {
   let answer = null; try { answer = answered(dir); } catch { /* halfway through being written */ }
   const now = isOpen(answer) ? null : proposed(dir);
   if (!answer || now && now.made !== answer.shown.made) return now;
-  const { state, keep, answers, note } = answer; return { ...answer.shown, sent: { state, keep, answers, note } };
+  const { state, keep, answers, note, sentAt } = answer; return { ...answer.shown, sent: { state, keep, answers, note, sentAt } };
 }
 
 /** Records the person's go-ahead, for the agent to pick up. */
@@ -57,9 +57,11 @@ export const acceptDesign = (dir, { hash, keep = [], answers = {}, note = '' }) 
 });
 /** A new audit starts, and nobody is working on what was sent before it. */
 export const forgetYes = dir => { let a = null; try { a = readState(dir, ANSWER); } catch {} if (a?.state !== 'done') rmSync(join(stateDir(dir), `${ANSWER}.json`), { force: true }); };
-/** Takes the go-ahead back, while the agent has not started. */
-export const withdrawDesign = dir => alone(dir, () => {
-  if ((answered(dir)?.state ?? 'waiting') !== 'waiting') throw new Error('Your agent has already started on it.');
+/** Takes the go-ahead back, while the agent has not started. `sentAt` says which one, since another tab may have sent a new one. */
+export const withdrawDesign = (dir, { sentAt }) => alone(dir, () => {
+  const answer = answered(dir); if (!answer) return;
+  if (answer.state !== 'waiting') throw new Error('Your agent has already started on it.');
+  if (answer.sentAt !== sentAt) throw new Error('It was sent again in the meantime. This is the new one.');
   rmSync(join(stateDir(dir), `${ANSWER}.json`), { force: true });
 });
 /** Hands the agent exactly what the person said yes to, or nothing. It is handed out again until the agent says it is done. */
