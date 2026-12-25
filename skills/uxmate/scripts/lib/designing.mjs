@@ -51,7 +51,7 @@ export function designData(dir) {
   const { state, keep, answers, note, sentAt } = answer; return { ...answer.shown, after, sent: { state, keep, answers, note, sentAt } };
 }
 
-/** Whether the person asked for a design system in this audit. It holds until they said yes to one, or finished the review. */
+/** Whether the person asked for a design system in this audit. It holds until one is written, or they finished the review. */
 const hasAsked = dir => hasState(dir, ASK) && readState(dir, ASK).run === loadMemory(dir).run;
 const dropAsk = dir => rmSync(join(stateDir(dir), `${ASK}.json`), { force: true });
 /** The styles that were seen, for a page with no design system on it yet, and whether to offer one. Nothing for an app whose styles were not read. */
@@ -90,7 +90,6 @@ export const acceptDesign = (dir, { hash, keep = [], answers = {}, note = '' }) 
   delete shown.after;
   const kinds = choicesOf(shown.design).map(c => c.id);
   writeState(dir, ANSWER, { run: loadMemory(dir).run, shown, keep: keep.filter(k => kinds.includes(k)), answers, note, sentAt: new Date().toISOString(), state: 'waiting', ...(before ? { before } : {}) });
-  dropAsk(dir);
 });
 /** A new audit starts, and nobody is working on what was sent before it. */
 export const forgetYes = dir => { dropAsk(dir); let a = null; try { a = readState(dir, ANSWER); } catch {} if (a?.state !== 'done') restore(dir, a?.before); };
@@ -114,5 +113,5 @@ export const takeDesign = dir => alone(dir, () => {
 export const finishDesign = dir => alone(dir, () => {
   const answer = answered(dir);
   if (answer?.state !== 'working') throw new Error('There is no design system to finish. "uxmate review" hands you one once the person says yes to it.');
-  const done = { ...answer, state: 'done' }; delete done.before; writeState(dir, ANSWER, done);
+  const done = { ...answer, state: 'done' }; delete done.before; writeState(dir, ANSWER, done); dropAsk(dir);
 });

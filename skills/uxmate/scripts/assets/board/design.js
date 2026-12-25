@@ -44,7 +44,7 @@ function designTurn() {
   const s = B.styles, sent = B.design?.sent?.state, finish = plain('Finish the review', finishReview);
   if (sent === 'waiting' || sent === 'working') return turn(false, 'Your agent is writing your design system into the project', 'No screen of your app changes.', finish);
   if (sent === 'done' && !WF.length) return turn(true, 'Your design system is in the project', 'No screen of your app changed.', go('Finish the review', finishReview));
-  if (B.design && !sent && (s?.asked || !WF.length)) return turn(true, 'Your design system is ready to look at', 'Nothing is written into the project before you say yes.', finish, go('Take a look', openDesign));
+  if (B.design && !sent) return turn(true, 'Your design system is ready to look at', 'Nothing is written into the project before you say yes.', finish, go('Take a look', openDesign));
   if (s?.asked && !B.design) return turn(false, 'Your agent is putting your design system together', 'It comes back here. Nothing for you to do now.', plain('Finish without it', finishReview));
   if (s?.offer) return turn(true, 'Want a design system?', `${B.project} doesn’t have one, and its styles have drifted: ${s.drift.slice(0, 2).join(' and ')}.`, plain('No thanks', noDesign), go('Take a look', openDesign));
   return null;
@@ -97,7 +97,7 @@ function designBar() {
   const sent = B.design?.sent?.state, back = WF.length ? go('Back to workflows', goHome) : (sent === 'done' ? go : plain)('Finish the review', finishReview);
   if (!B.design && B.styles?.asked) return turn(false, 'Your agent is putting your design system together', 'It shows here when it is ready. Nothing in your app changes.', back);
   if (!B.design && !lastDesign) return turn(true, `Should your agent make one for ${B.project}?`, 'You see it here first. Nothing is written before you say yes.', plain('Back', goHome), go(sending ? 'Asking' : 'Yes, show me one', () => tellDesign('design-ask')));
-  if (!B.design) return turn(false, 'This design system is out of date', 'It can be answered again once your agent has updated it.', back);
+  if (!B.design) return turn(true, 'This design system is out of date', 'Your app looks different now. Your agent can make it again.', WF.length ? plain('Back', goHome) : back, go(sending ? 'Asking' : 'Make it again', () => tellDesign('design-ask')));
   if (sent === 'waiting') return turn(false, 'Sent. It is in line', 'Your agent writes it into the project. No screen changes yet.', plain('Take it back', () => sendDesign('design-back')), back);
   if (sent) return turn(sent === 'done', sent === 'done' ? 'Your design system is in the project' : 'Your agent is writing it into the project', 'No screen of your app changes.', back);
   const n = choicesOf(B.design.design).filter(c => !tidy(B.design).keep.includes(c.id)).length;
