@@ -1,6 +1,9 @@
 // Finds anything on the board that covers, crosses, or cuts off something else.
 // Runs inside the page, so it sees exactly what a person would see.
-export function collisions() {
+export async function collisions() {
+  // The board places its words in the next frame after it was built again, before anybody sees them. A look in between
+  // finds everything in one corner. This waits until the frame is ready: a resize is reported after all its callbacks.
+  await new Promise(done => requestAnimationFrame(() => { const seen = new ResizeObserver(() => { seen.disconnect(); done(); }); seen.observe(document.documentElement); }));
   const out = [], W = innerWidth, H = innerHeight, SLOP = 1.5;
   const shown = el => {
     for (let e = el; e && e !== document.documentElement; e = e.parentElement) {
