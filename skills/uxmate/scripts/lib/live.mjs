@@ -92,7 +92,7 @@ export function progress(dir, startedRun = loadMemory(dir).run) {
   // Workflows can be there already, written early or being recorded, while the app is still being explored.
   if (running.crawl && !running.crawl.stopped) return showing(1, exploring(running.crawl));
   const line = loadLine(dir), over = () => showing(5, 'The review is finished', { over: true, note: 'Nothing was tested, so there is no report. Your agent tells you what changed.' });
-  if (line.designOnly) return line.finished ? over() : showing(2, 'Putting your design system together', { note: 'You see it here first. Nothing in your app changes.' });
+  if (line.designOnly && !fresh('workflows')) return line.finished ? over() : showing(2, 'Putting your design system together', { note: 'You see it here first. Nothing in your app changes.' });
   if (fresh('workflows')) {
     const { workflows } = readState(dir, 'workflows'), approval = fresh('approval') ? readState(dir, 'approval') : null;
     if (fresh('line') && line.finished && !walks.length) return over();

@@ -8,7 +8,7 @@ import { drift } from '../skills/uxmate/scripts/lib/design.mjs';
 import { finish } from '../skills/uxmate/scripts/lib/finish.mjs';
 import { beginAudit, serveLive, serving, takeOver } from '../skills/uxmate/scripts/lib/live.mjs';
 import { launchBrowser } from '../skills/uxmate/scripts/lib/drivers/web.mjs';
-import { closeLine, dropOutdated, joinLine, openLine } from '../skills/uxmate/scripts/lib/line.mjs';
+import { closeLine, dropOutdated, joinLine, openLine, toldFinished } from '../skills/uxmate/scripts/lib/line.mjs';
 import { loadMemory } from '../skills/uxmate/scripts/lib/memory.mjs';
 import { nextStep, reviewData, roundOf, startReview } from '../skills/uxmate/scripts/lib/reviewing.mjs';
 import { readState, validate, writeState } from '../skills/uxmate/scripts/lib/state.mjs';
@@ -267,6 +267,7 @@ test('a design system can be made without an audit, also after one, and the next
   await dock.getByRole('button', { name: 'Finish the review' }).click(); await dock.getByRole('heading', { name: 'The review is finished' }).waitFor();
   assert.equal(JSON.parse(run('review', '--no-open').stdout).status, 'finished');
   assert.equal(await page.locator('.place').count(), 0); assert.deepEqual(readState(dir, 'workflows').workflows.map(w => w.id), ['old'], 'one bug of the earlier audit can still be checked again');
+  openLine(dir); assert.equal(reviewData(dir).workflows.length, 1, 'the next review shows them'); closeLine(dir); toldFinished(dir);
   await beginAudit(dir); await dock.getByRole('heading', { name: 'Exploring the app' }).or(dock.getByRole('heading', { name: 'Reading the code' })).waitFor(); assert.equal(reviewData(dir).workflows.length, 1);
 });
 
@@ -279,13 +280,15 @@ test('a design system can be asked for again, also once there is one', async t =
   await again.click(); await making.waitFor(); assert.equal((await review.done).status, 'design-wanted');
   writeState(dir, 'design', design); await dock.getByRole('button', { name: 'Yes, create it' }).waitFor(); yes(); nextStep(dir); finishDesign(dir);
   await again.click(); await making.waitFor(); assert.equal(nextStep(dir).status, 'design-wanted', 'the one in the project is no answer to this');
-  await new Promise(r => setTimeout(r, 20)); writeState(dir, 'design', design); assert.equal(nextStep(dir), null, 'the same one again is'); await dock.getByRole('heading', { name: 'Your design system is in the project' }).waitFor();
+  writeState(dir, 'design', { ...design, sizes: [{ id: 'x', name: 'x', value: '99px' }] }); assert.match(nextStep(dir).wrong.join(), /99px/, 'nor is one that does not fit');
+  writeState(dir, 'design', design); assert.equal(nextStep(dir), null, 'the same one again is'); await dock.getByRole('heading', { name: 'Your design system is in the project' }).waitFor();
 });
 
 test('a project that never had an audit can finish a review of only a design system', () => {
   const dir = projectWith([]); rmSync(join(dir, '.uxmate', 'workflows.json')); designFor(dir); writeState(dir, 'exploration', { pages: [], skipped: [], limitHit: false, marks: [] });
   const run = (...args) => spawnSync(process.execPath, [CLI, ...args], { cwd: dir, encoding: 'utf8' });
   assert.equal(run('design', '--start').status, 0); openLine(dir); assert.equal(reviewData(dir).designOnly, true); assert.equal(nextStep(dir), null);
+  writeState(dir, 'workflows', { workflows: [flow('b')] }); assert.equal(reviewData(dir).workflows.length, 1, 'an audit that goes on shows its workflows'); rmSync(join(dir, '.uxmate', 'workflows.json'));
   acceptDesign(dir, { hash: designData(dir).hash }); assert.equal(JSON.parse(run('review', '--no-open').stdout).status, 'design'); assert.equal(run('design', '--done').status, 0);
   dropOutdated(dir); closeLine(dir); assert.deepEqual(JSON.parse(run('review', '--no-open').stdout).notSent, []);
 });

@@ -81,7 +81,7 @@ async function take(data, isCurrent) {
   // Workflows take over from screens when they first appear, and a review always starts from the whole board.
   if (had.live !== !!B.live) following = true;
   if (WF.length && !had.flows && (following || !had.pages) || had.live !== !!B.live || at.wf && !byId.has(at.wf)) Object.assign(at, { mode: 'home', wf: null, key: null });
-  if (!WF.length && at.mode === 'home' && pages.length) at.mode = 'map';
+  if (!WF.length && !B.designOnly && at.mode === 'home' && pages.length) at.mode = 'map';
   if (at.mode === 'map' && !pages.length) at.mode = 'home';
   build();
   if (at.key && !cards.has(at.key)) { at.key = null; if (at.mode === 'step') at.mode = 'route'; }

@@ -108,7 +108,7 @@ function pop(from, label, items) {
 const opener = (cls, label, k, act, ...kids) => h('button', { class: cls, 'aria-haspopup': 'true', 'aria-expanded': 'false', 'aria-label': label, 'data-k': k, onclick: e => act(e.currentTarget) }, kids);
 function renderTop() {
   const group = (cls, ...kids) => h('div', { class: `glass ${cls}` }, kids), w = byId.get(at.wf), list = w ? [w] : WF;
-  const main = w || page ? group('', h('button', { 'data-k': 'back', onclick: goHome }, icon('prev'), 'All workflows'))
+  const main = w || page ? group('', h('button', { 'data-k': 'back', onclick: goHome }, icon('prev'), B.designOnly ? 'Back' : 'All workflows'))
     : group('', h('button', { 'data-k': 'home', 'aria-current': String(at.mode === 'home'), onclick: goHome }, 'Workflows'), pages.length ? h('button', { 'data-k': 'map', 'aria-current': String(at.mode === 'map'), onclick: goMap }, 'All screens') : null);
   // Undo sits here, where it covers nothing, for as long as there is something to undo.
   const last = shut() ? null : past.at(-1), back = last ? h('div', { class: 'glass' }, h('button', { 'data-k': 'undo', class: 'undo', title: `Undo: ${last.what}`, 'aria-label': `Undo: ${last.what}`, onclick: undo }, icon('undo'), h('span', {}, 'Undo'))) : null;

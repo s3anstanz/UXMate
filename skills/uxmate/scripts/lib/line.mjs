@@ -1,6 +1,7 @@
 import { existsSync, mkdirSync, renameSync, rmdirSync, rmSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
+import { isFresh } from './audit.mjs';
 import { loadMemory } from './memory.mjs';
 import { asOfNow, isNew, listed, isAbout, pathOf, samePath, wasSkipped } from './standing.mjs';
 import { testing } from './testing.mjs';
@@ -34,11 +35,13 @@ const change = (dir, fn) => alone(dir, () => { const line = loadLine(dir), was =
 
 /** Makes this a review of nothing but a design system. */
 export const onlyDesign = dir => change(dir, line => { line.designOnly = true; });
+/** Whether it still is one. It ends once the agent knows the person is finished, and an audit that has its own workflows is never one. */
+export const isDesignOnly = dir => { const { designOnly, told } = loadLine(dir); return !!designOnly && !told && !isFresh(dir, 'workflows'); };
 /** The workflows this review is about. */
-export const workflowsNow = dir => loadLine(dir).designOnly ? [] : readState(dir, 'workflows').workflows;
+export const workflowsNow = dir => isDesignOnly(dir) ? [] : readState(dir, 'workflows').workflows;
 
 /** Opens the line for the person. One they finished stays closed until the agent was told, or it would wait for them forever. */
-export const openLine = dir => { if (!loadLine(dir).open && !isFinished(dir)) change(dir, line => { if (line.finished && !line.told) return; line.open = true; delete line.finished; delete line.told; }); };
+export const openLine = dir => { if (!loadLine(dir).open && !isFinished(dir)) change(dir, line => { if (line.finished && !line.told) return; if (line.told) delete line.designOnly; line.open = true; delete line.finished; delete line.told; }); };
 /** The person has nothing more to send. */
 export const closeLine = dir => change(dir, line => {
   if (line.items.some(i => i.state !== 'done')) throw new Error('Your agent is still working on what you sent.');
@@ -141,6 +144,7 @@ export function settleLine(dir, decisions) {
 }
 /** Work on one workflow can change the steps of another. What testing found there is about steps that are gone, so it no longer counts. */
 export function dropOutdated(dir) {
+  if (!loadLine(dir).items.length) return;
   const { workflows } = readState(dir, 'workflows'), old = [];
   for (const item of loadLine(dir).items.filter(i => i.state === 'done' && i.assigned)) {
     const w = workflows.find(w => w.id === item.id);

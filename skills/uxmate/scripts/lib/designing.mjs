@@ -78,12 +78,12 @@ export const stopAsking = dir => alone(dir, () => dropAsk(dir));
 export const designWanted = dir => {
   if (!hasAsked(dir)) return false; const d = designData(dir); if (d?.sent?.state !== 'done') return !d;
   // The one that is in the project is no answer to a later request, unless the agent came up with the same one again.
-  return !hasState(dir, 'design') || statSync(join(stateDir(dir), 'design.json')).mtime < new Date(readState(dir, ASK).askedAt);
+  return !proposed(dir) || statSync(join(stateDir(dir), 'design.json')).mtime < new Date(readState(dir, ASK).askedAt);
 };
 /** Tells the agent to propose one, until there is one that fits. */
 const proposeStep = dir => {
   let wrong = []; try { if (hasState(dir, 'design')) wrong = checkDesign(readState(dir, 'design'), inventory(dir)).wrong; } catch (e) { wrong = [e.message]; }
-  return { status: 'design-wanted', ...(wrong.length ? { wrong } : {}), todo: ['The person asked for a design system. Read references/design.md and do "Propose it": name what "uxmate design" lists in .uxmate/design.json, and check it with "uxmate validate design". Change nothing in the project.', 'Then run "uxmate review". The proposal shows on the board, and the person says if it is right.'] };
+  return { status: 'design-wanted', ...(wrong.length ? { wrong } : {}), todo: ['The person asked for a design system. Read references/design.md and do "Propose it": name what "uxmate design" lists in .uxmate/design.json, save it again even if nothing has to change, and check it with "uxmate validate design". Change nothing in the project.', 'Then run "uxmate review". The proposal shows on the board, and the person says if it is right.'] };
 };
 
 /** Records the person's go-ahead, for the agent to pick up. */
