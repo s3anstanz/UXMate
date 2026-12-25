@@ -8,9 +8,9 @@ import { drift } from '../skills/uxmate/scripts/lib/design.mjs';
 import { finish } from '../skills/uxmate/scripts/lib/finish.mjs';
 import { beginAudit, serveLive, serving, takeOver } from '../skills/uxmate/scripts/lib/live.mjs';
 import { launchBrowser } from '../skills/uxmate/scripts/lib/drivers/web.mjs';
-import { closeLine, joinLine, openLine } from '../skills/uxmate/scripts/lib/line.mjs';
+import { closeLine, dropOutdated, joinLine, openLine } from '../skills/uxmate/scripts/lib/line.mjs';
 import { loadMemory } from '../skills/uxmate/scripts/lib/memory.mjs';
-import { nextStep, roundOf, startReview } from '../skills/uxmate/scripts/lib/reviewing.mjs';
+import { nextStep, reviewData, roundOf, startReview } from '../skills/uxmate/scripts/lib/reviewing.mjs';
 import { readState, validate, writeState } from '../skills/uxmate/scripts/lib/state.mjs';
 import { choicesOf, tidied } from '../skills/uxmate/scripts/lib/tidy.mjs';
 import { allDone, designFor, driftedIn, flow, projectWith } from './helpers.mjs';
@@ -232,7 +232,7 @@ test('the person takes the offer, waits for it and says yes', async t => {
   await page.goto(review.url); await dock.getByText('its styles have drifted: 10 text sizes and 7 kinds of corner').waitFor();
   await press('No thanks'); await dock.getByRole('heading', { name: 'Nothing left to decide' }).waitFor(); assert.equal(loadMemory(dir).noDesign, true);
   await page.getByRole('button', { name: 'More' }).click(); await page.getByRole('button', { name: /^Design system/ }).click();
-  await page.getByText('Seen on 3 screens').waitFor(); await press('Yes, show me one');
+  await page.getByText('Seen on 3 screens').waitFor(); await dock.getByRole('button', { name: 'Back' }).waitFor(); await press('Yes, show me one');
   await dock.getByRole('heading', { name: /putting your design system together/ }).waitFor(); assert.equal((await review.done).status, 'design-wanted');
   await press('Back to workflows'); await dock.getByRole('button', { name: 'Finish without it' }).waitFor();
   designFor(dir); await press('Take a look'); await page.getByRole('heading', { name: /^What .* looks like$/ }).waitFor();
@@ -258,7 +258,7 @@ test('a design system can be made without an audit, also after one, and the next
   const design = designFor(dir); writeState(dir, 'exploration', { pages: [], skipped: [], limitHit: false, marks: [] }); rmSync(join(dir, '.uxmate', 'design.json'));
   const browser = await launchBrowser(dir), page = await browser.newPage({ reducedMotion: 'reduce' }), dock = page.locator('#dock'); t.after(() => browser.close());
   await page.goto(`http://127.0.0.1:${up.port}/?t=${up.token}`);
-  assert.match(run('design', '--start').stdout, /#1f6b52/); assert.deepEqual(readState(dir, 'workflows').workflows, []); await dock.getByRole('heading', { name: 'Putting your design system together' }).waitFor();
+  assert.match(run('design', '--start').stdout, /#1f6b52/); await dock.getByRole('heading', { name: 'Putting your design system together' }).waitFor();
   writeState(dir, 'design', design);
   const agent = spawn(process.execPath, [CLI, 'review', '--no-open'], { cwd: dir }); let said = ''; agent.stdout.on('data', d => { said += d; }); t.after(() => agent.kill());
   const step = new Promise(r => agent.once('close', () => r(JSON.parse(said.slice(said.indexOf('{'))))));
@@ -266,13 +266,26 @@ test('a design system can be made without an audit, also after one, and the next
   finishDesign(dir); await dock.getByRole('heading', { name: 'Your design system is in the project' }).waitFor();
   await dock.getByRole('button', { name: 'Finish the review' }).click(); await dock.getByRole('heading', { name: 'The review is finished' }).waitFor();
   assert.equal(JSON.parse(run('review', '--no-open').stdout).status, 'finished');
-  await beginAudit(dir); await dock.getByRole('heading', { name: 'Reading the code' }).waitFor();
+  assert.equal(await page.locator('.place').count(), 0); assert.deepEqual(readState(dir, 'workflows').workflows.map(w => w.id), ['old'], 'one bug of the earlier audit can still be checked again');
+  await beginAudit(dir); await dock.getByRole('heading', { name: 'Exploring the app' }).or(dock.getByRole('heading', { name: 'Reading the code' })).waitFor(); assert.equal(reviewData(dir).workflows.length, 1);
 });
 
-test('a proposal that no longer fits can be asked for again', async t => {
-  const { dir, design } = project(); allDone(dir); const review = await startReview(dir), browser = await launchBrowser(dir), page = await browser.newPage({ reducedMotion: 'reduce' }), dock = page.locator('#dock');
+test('a design system can be asked for again, also once there is one', async t => {
+  const { dir, design, yes } = project(); allDone(dir); const review = await startReview(dir), browser = await launchBrowser(dir), page = await browser.newPage({ reducedMotion: 'reduce' }), dock = page.locator('#dock');
   t.after(async () => { await browser.close(); await review.close(); });
-  await page.goto(review.url); await dock.getByRole('heading', { name: 'Your design system is ready to look at' }).waitFor(); await dock.getByRole('button', { name: 'Take a look' }).click();
-  writeState(dir, 'design', { ...design, sizes: [{ id: 'x', name: 'x', value: '99px' }] });
-  await dock.getByRole('button', { name: 'Make it again' }).click(); await dock.getByRole('heading', { name: /putting your design system together/ }).waitFor(); assert.equal((await review.done).status, 'design-wanted');
+  await page.goto(review.url); await dock.getByRole('heading', { name: 'Nothing left to decide' }).waitFor(); // one that was passed over before does not come back by itself
+  await page.getByRole('button', { name: 'More' }).click(); await page.getByRole('button', { name: /^Design system/ }).click(); await dock.getByRole('button', { name: 'Yes, create it' }).waitFor();
+  writeState(dir, 'design', { ...design, sizes: [{ id: 'x', name: 'x', value: '99px' }] }); const again = dock.getByRole('button', { name: 'Make it again' }), making = dock.getByRole('heading', { name: /putting your design system together/ });
+  await again.click(); await making.waitFor(); assert.equal((await review.done).status, 'design-wanted');
+  writeState(dir, 'design', design); await dock.getByRole('button', { name: 'Yes, create it' }).waitFor(); yes(); nextStep(dir); finishDesign(dir);
+  await again.click(); await making.waitFor(); assert.equal(nextStep(dir).status, 'design-wanted', 'the one in the project is no answer to this');
+  await new Promise(r => setTimeout(r, 20)); writeState(dir, 'design', design); assert.equal(nextStep(dir), null, 'the same one again is'); await dock.getByRole('heading', { name: 'Your design system is in the project' }).waitFor();
+});
+
+test('a project that never had an audit can finish a review of only a design system', () => {
+  const dir = projectWith([]); rmSync(join(dir, '.uxmate', 'workflows.json')); designFor(dir); writeState(dir, 'exploration', { pages: [], skipped: [], limitHit: false, marks: [] });
+  const run = (...args) => spawnSync(process.execPath, [CLI, ...args], { cwd: dir, encoding: 'utf8' });
+  assert.equal(run('design', '--start').status, 0); openLine(dir); assert.equal(reviewData(dir).designOnly, true); assert.equal(nextStep(dir), null);
+  acceptDesign(dir, { hash: designData(dir).hash }); assert.equal(JSON.parse(run('review', '--no-open').stdout).status, 'design'); assert.equal(run('design', '--done').status, 0);
+  dropOutdated(dir); closeLine(dir); assert.deepEqual(JSON.parse(run('review', '--no-open').stdout).notSent, []);
 });

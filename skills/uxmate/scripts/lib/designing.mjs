@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { rmSync } from 'node:fs';
+import { rmSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { checkDesign, contrast, drift } from './design.mjs';
 import { alone } from './line.mjs';
@@ -63,7 +63,7 @@ export function stylesData(dir) {
     // Only an app that surely has none gets the offer. The person can still ask for one.
     const none = hasState(dir, 'inventory') && readState(dir, 'inventory').designSystem?.has === 'none', much = drift(found);
     return { screens: found.screens, colors: [...used].sort((a, b) => b[1] - a[1]).slice(0, 12).map(([value]) => value), counts: Object.fromEntries(['sizes', 'weights', 'fonts', 'corners'].map(k => [k, found[k].length])),
-      drift: much, offer: none && !!much.length && !loadMemory(dir).noDesign && !hasAsked(dir) && !designData(dir), asked: hasAsked(dir) };
+      drift: much, offer: none && !!much.length && !loadMemory(dir).noDesign && !hasAsked(dir) && !designData(dir), asked: hasAsked(dir), wanted: designWanted(dir) };
   } catch { return null; }
 }
 export const askDesign = dir => alone(dir, () => {
@@ -75,7 +75,11 @@ export const declineDesign = dir => alone(dir, () => writeState(dir, 'memory', {
 /** The person finished the review. A proposal they did not wait for is not needed any more. */
 export const stopAsking = dir => alone(dir, () => dropAsk(dir));
 /** Whether the agent has to make a design system, or make it again because the app looks different now. */
-export const designWanted = dir => hasAsked(dir) && !designData(dir);
+export const designWanted = dir => {
+  if (!hasAsked(dir)) return false; const d = designData(dir); if (d?.sent?.state !== 'done') return !d;
+  // The one that is in the project is no answer to a later request, unless the agent came up with the same one again.
+  return !hasState(dir, 'design') || statSync(join(stateDir(dir), 'design.json')).mtime < new Date(readState(dir, ASK).askedAt);
+};
 /** Tells the agent to propose one, until there is one that fits. */
 const proposeStep = dir => {
   let wrong = []; try { if (hasState(dir, 'design')) wrong = checkDesign(readState(dir, 'design'), inventory(dir)).wrong; } catch (e) { wrong = [e.message]; }

@@ -1,7 +1,7 @@
 import { readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { acceptDesign, askDesign, declineDesign, designData, designWaits, designWanted, stopAsking, stylesData, takeDesign, withdrawDesign } from './designing.mjs';
-import { closeLine, dropOutdated, forget, isFinished, lineNow, loadLine, openLine, takeBack, takeNext, testedSoFar } from './line.mjs';
+import { closeLine, dropOutdated, forget, isFinished, lineNow, loadLine, openLine, takeBack, takeNext, testedSoFar, workflowsNow } from './line.mjs';
 import { loadMemory } from './memory.mjs';
 import { accepted, boardData, decisionsNow, describeItem, send, serveBoard, withdraw } from './review.mjs';
 import { hasState, readState, stateDir, writeState } from './state.mjs';
@@ -18,7 +18,7 @@ export function roundOf(dir) {
 }
 export function reviewData(dir) {
   const board = boardData(dir);
-  return { ...board, live: null, follow: true, round: roundOf(dir), line: lineNow(dir, board.workflows), testing: testedSoFar(dir), design: designData(dir), styles: stylesData(dir) };
+  return { ...board, live: null, follow: true, round: roundOf(dir), line: lineNow(dir, board.workflows), testing: testedSoFar(dir), design: designData(dir), styles: stylesData(dir), designOnly: !!loadLine(dir).designOnly };
 }
 
 /** The answers the board can give. Each comes back with a reason when it cannot be taken. */
@@ -58,11 +58,13 @@ export function nextStep(dir) {
   // The line can be empty, or the person finished, with a design system still waiting to be written.
   const design = isFinished(dir) || !loadLine(dir).items.some(i => i.state !== 'done') ? takeDesign(dir) : null; if (design) return design;
   if (isFinished(dir)) {
+    const nothing = { status: 'finished', notSent: [], todo: ['Nothing was tested, so there is no report to write. Tell the person what changed.'] };
+    if (loadLine(dir).designOnly) return nothing;
     const done = new Set([...loadLine(dir).items.map(i => i.id), ...hasState(dir, 'assignments') ? readState(dir, 'assignments').assignments.map(a => a.workflowId) : []]), decisions = decisionsNow(dir);
     const left = readState(dir, 'workflows').workflows.map(w => w.id).filter(id => !done.has(id) && decisions[id]?.verdict !== 'not_real');
-    return { status: 'finished', notSent: left, todo: [hasState(dir, 'assignments') ? 'Run "uxmate report", then "uxmate finish", and tell the person what was fixed and found.' : 'Nothing was tested, so there is no report to write. Tell the person what changed.'] };
+    return hasState(dir, 'assignments') ? { status: 'finished', notSent: left, todo: ['Run "uxmate report", then "uxmate finish", and tell the person what was fixed and found.'] } : { ...nothing, notSent: left };
   }
-  const known = new Set(readState(dir, 'workflows').workflows.map(w => w.id));
+  const known = new Set(workflowsNow(dir).map(w => w.id));
   let item = takeNext(dir);
   while (item && !known.has(item.id)) { forget(dir, item.id); item = takeNext(dir); }
   return item && { status: 'sent', ...describeItem(dir, item) };

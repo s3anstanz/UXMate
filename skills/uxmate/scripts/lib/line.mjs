@@ -32,6 +32,11 @@ export function alone(dir, act) {
 /** Changes the line. It is written only when something changed, because the board draws itself again when this file does. */
 const change = (dir, fn) => alone(dir, () => { const line = loadLine(dir), was = JSON.stringify(line), out = fn(line); if (JSON.stringify(line) !== was) writeState(dir, 'line', line); return out; });
 
+/** Makes this a review of nothing but a design system. */
+export const onlyDesign = dir => change(dir, line => { line.designOnly = true; });
+/** The workflows this review is about. */
+export const workflowsNow = dir => loadLine(dir).designOnly ? [] : readState(dir, 'workflows').workflows;
+
 /** Opens the line for the person. One they finished stays closed until the agent was told, or it would wait for them forever. */
 export const openLine = dir => { if (!loadLine(dir).open && !isFinished(dir)) change(dir, line => { if (line.finished && !line.told) return; line.open = true; delete line.finished; delete line.told; }); };
 /** The person has nothing more to send. */

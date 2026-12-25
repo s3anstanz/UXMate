@@ -17,7 +17,7 @@ import { describeMemory, ignoreIssue, loadMemory } from './lib/memory.mjs';
 import { nameProblems } from './lib/names.mjs';
 import { report } from './lib/report.mjs';
 import { agreements, boardData, decisionsNow, submit, walkedUrls, writeReviewMarkdown } from './lib/review.mjs';
-import { finishItem, loadLine, openLine, toldFinished } from './lib/line.mjs';
+import { finishItem, loadLine, openLine, toldFinished, onlyDesign } from './lib/line.mjs';
 import { nextStep, startReview } from './lib/reviewing.mjs';
 import { isSignInAddress } from './lib/safety.mjs';
 import { confirmSignIn, forgetSession, readSession, setSignInUrl, signInStatus, startSignIn } from './lib/session.mjs';
@@ -212,8 +212,8 @@ const commands = {
     const seen = stylesSeen();
     if (opt.start) {
       explored(); askDesign(dir);
-      // Without an audit there are no workflows. Those of an earlier one are saved with it.
-      if (!isFresh(dir, 'workflows')) writeState(dir, 'workflows', { workflows: [] });
+      // An audit that already has its workflows goes on, and gets a design system besides.
+      if (!isFresh(dir, 'workflows')) onlyDesign(dir);
     }
     say(describeStyles(seen));
   },

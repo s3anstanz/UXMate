@@ -36,8 +36,9 @@ export const firstShot = dir => join(stateDir(dir), 'live-first.png');
  */
 export async function beginAudit(dir) {
   const { run } = loadMemory(dir), live = hasState(dir, 'live') ? readState(dir, 'live') : {};
-  // Running init again partway through does not start over while the page is up. A review that ended without tests is over, though its run never was.
-  const ended = loadLine(dir).told && !isFresh(dir, 'assignments');
+  // Running init again partway through does not start over while the page is up. A review that ended without tests is over, though its run never was,
+  // and one of only a design system never becomes an audit.
+  const line = loadLine(dir), ended = line.designOnly || line.told && !isFresh(dir, 'assignments');
   if (!ended && live.run === run && await serving(dir)) return 0;
   // What an earlier audit left may be damaged. That never stops a new one.
   let kept = 0; try { kept = keepUnfinished(dir); } catch {}
@@ -90,10 +91,11 @@ export function progress(dir, startedRun = loadMemory(dir).run) {
   const showing = (stage, doing, more) => at(stage, doing, { shows, running, ...more });
   // Workflows can be there already, written early or being recorded, while the app is still being explored.
   if (running.crawl && !running.crawl.stopped) return showing(1, exploring(running.crawl));
+  const line = loadLine(dir), over = () => showing(5, 'The review is finished', { over: true, note: 'Nothing was tested, so there is no report. Your agent tells you what changed.' });
+  if (line.designOnly) return line.finished ? over() : showing(2, 'Putting your design system together', { note: 'You see it here first. Nothing in your app changes.' });
   if (fresh('workflows')) {
     const { workflows } = readState(dir, 'workflows'), approval = fresh('approval') ? readState(dir, 'approval') : null;
-    if (fresh('line') && loadLine(dir).finished && !walks.length) return showing(5, 'The review is finished', { over: true, note: 'Nothing was tested, so there is no report. Your agent tells you what changed.' });
-    if (!workflows.length && fresh('design-ask')) return showing(2, 'Putting your design system together', { note: 'You see it here first. Nothing in your app changes.' });
+    if (fresh('line') && line.finished && !walks.length) return over();
     if (approval?.status === 'changes_requested') return showing(4, walks.length ? recording(walks) : 'Working on your feedback');
     if (approval?.hash === workflowHash(workflows)) return showing(5, 'Handing out the tests');
     const n = workflows.filter(w => w.steps.some(s => s.screenshot || s.missed) && !walks.some(r => r.workflow.id === w.id)).length;
