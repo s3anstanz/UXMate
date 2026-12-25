@@ -48,6 +48,8 @@ export async function beginAudit(dir) {
   rmSync(join(stateDir(dir), 'looks.json'), { force: true }); // what an earlier audit looked at proves nothing about this one
   await forgetSession(dir); // a sign-in lasts for one audit
   saveLive(dir, { ...live, since: Date.now(), run: loadMemory(dir).run, skipSignIn: false });
+  // Files are dated by a clock that can run a few milliseconds behind, so without this, something saved right away could look older than the audit.
+  await new Promise(done => setTimeout(done, 10));
   return kept;
 }
 
