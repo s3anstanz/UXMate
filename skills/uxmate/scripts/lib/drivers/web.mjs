@@ -34,6 +34,11 @@ export async function launchBrowser(dir, { window = false } = {}) {
   catch { throw new Error('No browser found. Run: npx playwright install chromium'); }
 }
 
+/** How large the page is, and how much its main part hides when that scrolls by itself. */
+const SCROLLS = () => {
+  const main = [...document.querySelectorAll('body, body *')].filter(el => el.clientHeight > innerHeight / 2 && el.clientWidth > innerWidth / 2 && /auto|scroll/.test(getComputedStyle(el).overflowY) && el !== document.scrollingElement);
+  return { hidden: Math.max(0, ...main.map(el => el.scrollHeight - el.clientHeight)), width: innerWidth, height: document.documentElement.scrollHeight };
+};
 const PAGE_CONTROLS = () => {
   const roleOf = el => {
     if (el.getAttribute('role')) return el.getAttribute('role');
@@ -474,16 +479,24 @@ export async function openWeb(dir, config, { phone = false, signedOut = false, v
     /**
      * Waits until two pictures in a row match, so drawers have arrived and totals have finished counting.
      * With `whole` it goes on below the window, for up to six windows, since a page can load more without end.
+     * Where a part of the page scrolls instead of the page itself, the window grows until that part fits.
      */
     async screenshot(path, { whole = false } = {}) {
-      const all = whole && await page.evaluate(() => ({ x: 0, y: 0, width: innerWidth, height: Math.min(document.documentElement.scrollHeight, innerHeight * 6) }));
+      const most = viewport.height * 6; let tall = viewport.height;
+      const measure = async () => {
+        const { hidden, ...clip } = await page.evaluate(SCROLLS);
+        if (hidden > 1 && tall < most) { tall = Math.min(tall + hidden, most); await page.setViewportSize({ width: viewport.width, height: tall }); return measure(); }
+        return { x: 0, y: 0, width: clip.width, height: Math.min(clip.height, most) };
+      };
       const end = Date.now() + STILL_MS;
       let last, shot;
       do {
         if (last) await page.waitForTimeout(150);
         last = shot;
+        const all = whole && await measure();
         shot = await page.screenshot({ animations: 'disabled', timeout: 30000, ...(all ? { fullPage: true, clip: all } : {}) }); // a busy computer can be slow to draw
       } while (!last?.equals(shot) && Date.now() < end);
+      if (tall !== viewport.height) await page.setViewportSize({ width: viewport.width, height: viewport.height });
       writeFileSync(path, shot);
     },
     size,

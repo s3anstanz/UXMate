@@ -5,7 +5,7 @@ import { closeLine, dropOutdated, forget, isDesignOnly, isFinished, lineNow, loa
 import { loadMemory } from './memory.mjs';
 import { accepted, boardData, decisionsNow, describeItem, send, serveBoard, withdraw } from './review.mjs';
 import { hasState, readState, stateDir, writeState } from './state.mjs';
-import { answerUse, takeUse, useData, useDesign, useWaits, withdrawUse } from './using.mjs';
+import { answerUse, takeUse, useData, useDesign, useIsUnsettled, useWaits, withdrawUse } from './using.mjs';
 
 // The review: the board while a person can answer on it, and the agent works on what they sent.
 
@@ -45,7 +45,7 @@ export function reviewRoutes(dir) {
     'POST /settle': take(({ id, skipped, hash, sentAt }) => accepted(dir, id, skipped, { hash, sentAt })),
     'POST /design-ask': take(() => askDesign(dir)),
     'POST /design-no': take(() => declineDesign(dir)),
-    'POST /design': take(data => acceptDesign(dir, data)),
+    'POST /design': take(data => { if (useIsUnsettled(dir)) throw new Error('Your screens are changing to the design system you have. Look at them first.'); acceptDesign(dir, data); }),
     'POST /design-back': take(data => ({ back: withdrawDesign(dir, data) })),
     'POST /design-use': take(data => useDesign(dir, data)),
     'POST /design-look': take(data => answerUse(dir, data)),

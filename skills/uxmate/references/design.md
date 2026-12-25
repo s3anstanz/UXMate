@@ -54,9 +54,9 @@ When someone asks for `/uxmate design`, or for a design system and nothing else:
 
 To change the screens:
 
-1. **Run `uxmate design --before` first**, while the app still runs the old code. It takes a picture of every screen.
+1. **Run `uxmate design --before` first**, while the app still runs the old code. It takes a picture of every screen the crawl opened. It also lists old values that are on none of them, such as those of a dialog, so you can find these in the code.
 2. **Use the names that change nothing.** Replace each value in the project's own code with the name that has the same value. Look at all of it, also dark corners such as narrow screens, hover and error messages. Leave out library files, what comes with the content, and one-off measurements such as the width of a sidebar.
 3. **Replace the values under `change`**, one kind at a time: colors, text, corners, then spacing. Look at what each place is for before you change it. The same value can do two jobs, and the empty part of a progress bar is not a calendar day because both are pale purple. Spacing moves everything after it, so look at a phone too.
-4. **Run `uxmate design --after`**, with the app running the new code. It takes the pictures again and lists every old value that is still on a screen. Change those too, or say why one stays with `--note "..."`. The person reads that note, so keep it to one plain sentence.
-5. **Look at the pictures yourself**, in the newest two folders in `.uxmate/shots/design/`. Fix words that wrap badly, things that no longer line up and anything too pale to see, then run `uxmate design --after` again.
+4. **Run `uxmate design --after`**, with the app running the new code. It takes the pictures again and lists old values that are still on those screens. It does not check dialogs, hover or other phone sizes, so search the code for these. Change what is left too, or say why something stays with `--note "..."`. The person reads that note, so keep it to one plain sentence.
+5. **Look at the pictures yourself**, in the newest two folders in `.uxmate/shots/_design/`. Fix words that wrap badly, things that no longer line up and anything too pale to see, then run `uxmate design --after` again.
 6. Bring the end of `DESIGN.md` up to date: what still uses old values. Then run `uxmate review`. The person sees each screen before and after, and keeps it, says what is off, or has it put back.

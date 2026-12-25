@@ -214,12 +214,15 @@ const commands = {
     if (opt.before || opt.after) {
       await awaitSignIn(dir, say);
       if (opt.before) {
-        const { screens, again, missed } = await photographBefore(dir);
-        for (const m of missed) say(`  not pictured on ${m.on}: ${m.url}, ${m.why}`);
-        return say(again ? 'The pictures from before were taken already, and they stay as they are.' : `Took pictures of ${screens} screen${screens === 1 ? '' : 's'}. Now change the code, then run "uxmate design --after".`);
+        const { screens, again, missed, elsewhere } = await photographBefore(dir, opt.note);
+        if (again) return say('The pictures from before were taken already, and they stay as they are.');
+        for (const m of missed) say(`  not pictured: ${m}`);
+        for (const v of elsewhere) say(`  not on these screens, so look for it in the code yourself: ${v}`);
+        return say(`Took pictures of ${screens} screen${screens === 1 ? '' : 's'}. Now change the code, then run "uxmate design --after".`);
       }
-      const { screens, different } = await photographAfter(dir, opt.note);
-      return say(`${different} of ${screens} screen${screens === 1 ? ' looks' : 's look'} different. The person sees them before and after on the board. Run "uxmate review" for what is next.`);
+      const { screens, different, left } = await photographAfter(dir, opt.note);
+      for (const l of left) say(`  left as it is, with your note: ${l}`);
+      return say(`${different} of ${screens} screen${screens === 1 ? ' looks' : 's look'} different from before. Run "uxmate review" for what is next.`);
     }
     const seen = stylesSeen();
     if (opt.start) {
