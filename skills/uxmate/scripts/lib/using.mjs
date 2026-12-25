@@ -54,7 +54,7 @@ export const withdrawUse = (dir, { sentAt }) => alone(dir, () => {
 });
 
 /** Every value that has to go, with the one that takes its place. */
-const movesOf = design => choicesOf(design).flatMap(({ id, moves }) => moves.flatMap(m => m.from.map(from => ({ kind: id, from, to: m.to, name: m.name }))));
+const movesOf = design => choicesOf(design).flatMap(({ id, one, moves }) => moves.flatMap(m => m.from.map(from => ({ kind: id, what: one, from, to: m.to, name: m.name }))));
 /** Hands the agent what the person asked for, again and again until it is done. */
 export const takeUse = dir => alone(dir, () => {
   const use = current(dir); if (!isOpen(use)) return null;
@@ -103,10 +103,10 @@ export async function photographBefore(dir) {
 /** Values that had to go and are still on a screen. A value that another style has kept is fine. */
 function leftOver(design, styles) {
   const colors = ['text', 'fill', 'line'], stays = new Set(design.colors.map(c => c.value)), found = [];
-  for (const { kind, from, to, name } of movesOf(design)) {
+  for (const { kind, what, from, to, name } of movesOf(design)) {
     const color = colors.includes(kind); if (color && stays.has(from)) continue;
     const on = [...new Set(styles.filter(s => s.values.some(v => v.value === from && (color ? colors.includes(v.kind) : v.kind === kind) && v.n > (v.inline ?? 0))).map(s => s.screen.split('?')[0]))];
-    if (on.length) found.push(`${from} is still on ${on.join(', ')}. It becomes ${to}, "${name}".`);
+    if (on.length) found.push(`The ${what} ${from} is still on ${on.join(', ')}. It becomes ${to}, "${name}".`);
   }
   return found;
 }

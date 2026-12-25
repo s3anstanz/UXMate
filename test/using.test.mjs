@@ -33,7 +33,7 @@ test('the agent is asked to use the design system only after the person said yes
   useDesign(dir, { of }); assert.notEqual(JSON.stringify(roundOf(dir)), was, 'the board hears of it');
   assert.throws(() => useDesign(dir, { of }), /already sent/);
   const step = nextStep(dir); assert.equal(step.status, 'design-use'); assert.equal(step.ask, 'use'); assert.match(step.todo[0], /--before/);
-  assert.deepEqual(step.change.filter(c => c.kind === 'size'), [{ kind: 'size', from: '14.5px', to: '15px', name: 'body' }, { kind: 'size', from: '14px', to: '15px', name: 'body' }]);
+  assert.deepEqual(step.change.filter(c => c.kind === 'size'), [{ kind: 'size', what: 'text size', from: '14.5px', to: '15px', name: 'body' }, { kind: 'size', what: 'text size', from: '14px', to: '15px', name: 'body' }]);
   assert.deepEqual(nextStep(dir), step, 'a session that was cut off gets it again');
   assert.throws(() => withdrawUse(dir, useData(dir)), /already started/);
 });
@@ -103,7 +103,7 @@ test('every screen is pictured before and after, and old values left behind are 
   const before = useData(dir).screens; assert.deepEqual(before.map(s => Object.keys(s.before)), [['desktop', 'phone'], ['desktop', 'phone']]);
   assert.match((await run(dir, 'design', '--before')).out, /as they are/); assert.deepEqual(useData(dir).screens, before);
   const folders = () => readdirSync(join(dir, '.uxmate', 'shots', 'design')).length;
-  css.low = '#ff0000'; assert.match((await run(dir, 'design', '--after')).out, /14px is still on \/\. It becomes 15px, "body"/); assert.equal(folders(), 1); assert.equal(useData(dir).state, 'working');
+  css.low = '#ff0000'; assert.match((await run(dir, 'design', '--after')).out, /The text size 14px is still on \/\. It becomes 15px, "body"/); assert.equal(folders(), 1); assert.equal(useData(dir).state, 'working');
   css.size = '15px'; lost = true; await assert.rejects(photographAfter(dir), /\/two opened before on desktop, and not now/); lost = false;
   assert.deepEqual(await photographAfter(dir), { screens: 2, different: 2 }); assert.equal(folders(), 2);
   const [home, two] = useData(dir).screens; assert.ok(home.changed.desktop > 0 && two.changed.desktop > 0 && two.changed.phone > 0, 'also below the window'); for (const s of [home, two]) for (const f of [...Object.values(s.before), ...Object.values(s.after)]) assert.ok(existsSync(join(dir, '.uxmate', f)), f);
