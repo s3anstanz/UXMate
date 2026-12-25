@@ -119,6 +119,8 @@ const finding = obj({
 const styleKind = one('text', 'fill', 'line', 'size', 'weight', 'font', 'corner', 'space', 'shadow'), part = one('button', 'field', 'label', 'card');
 /** One named style. "merge" holds values that would become this one. "ask" is a question for the person, when its use is unclear. */
 const named = { id, name: text, value: text, 'merge?': list(text), 'use?': text, 'ask?': text };
+/** Something for each size of screen. */
+const sized = item => obj({ 'desktop?': item, 'phone?': item });
 const STYLES = ['sizes', 'weights', 'fonts', 'corners', 'spaces', 'shadows'];
 const schemas = {
   config: obj({
@@ -162,6 +164,9 @@ const schemas = {
   'design-ask': obj({ run: count, askedAt: text }),
   // What the person said yes to on the board. "shown" is what they saw, and "keep" the kinds of style they did not want tidied up.
   'design-answer': obj({ run: count, shown: obj({ hash: text, made: text, design: any }),  keep: list(text), answers: map(str), note: str, sentAt: text, state: one('waiting', 'working', 'done'), 'before?': any }),
+  // Using that design system on the app's screens. "of" says which one, and "ask" what the agent has to do. Each screen has its picture from before and after.
+  'design-use': obj({ run: count, of: text, sentAt: text, ask: one('use', 'fix', 'undo'), state: one('waiting', 'working', 'ready', 'done', 'back'), notes: map(text), 'note?': str, 'device?': text, 'missing?': list(text), 'last?': any,
+    'screens?': list(obj({ url: text, title: str, before: sized(text), 'answers?': sized(num), 'after?': sized(text), 'changed?': sized(num) })) }),
   // "ranBy" says who did this research. "separate" is true only for an agent that saw no other researcher's work.
   proposals: obj({ persona: text, ranBy: obj({ agent: text, separate: bool }), workflows: list(workflow) }),
   workflows: obj({ workflows: list(workflow) }),

@@ -2,6 +2,7 @@ import { mkdirSync, readdirSync, rmSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import { openWeb, phonesFor } from './drivers/web.mjs';
 import { currentMarks } from './audit.mjs';
+import { reopen } from './pictures.mjs';
 import { stateDir, writeState } from './state.mjs';
 import { normalise, shapeOf } from './shape.mjs';
 import { readStyles, saveStyles } from './styles.mjs';
@@ -22,30 +23,16 @@ export const brief = pages => pages.map(p => ({ ...p, controls: [] }));
 
 /** Opens the same pages again at a phone's size. The main phone fills "phone"; others fill "otherPhones". */
 async function photographOnPhone(dir, config, pages, device, main, shots, onPage, styles) {
-  const driver = await openWeb(dir, config, { phone: true, viewport: { width: device.width, height: device.height } });
   const at = main ? `${shots}/phone` : `${shots}/phones/${device.id}`, folder = join(stateDir(dir), at);
   const keep = (p, shot) => { if (main) p.phone = shot; else (p.otherPhones ??= {})[device.id] = shot; };
   mkdirSync(folder, { recursive: true });
-  try {
-    await driver.start();
-    if (!driver.signedIn) for (const action of config.login ?? []) await driver.act(action);
-    await driver.stayed();
-    for (const [n, p] of pages.entries()) {
-      onPage(n);
-      const file = p.screenshot.split('/').at(-1);
-      try { await driver.goto(p.url); } catch (e) {
-        if (!e.walled) await driver.stayed(p.url);
-        keep(p, { device: device.id, missed: e.message });
-        continue;
-      }
-      await driver.screenshot(join(folder, file));
-      if (main) styles.push(await readStyles(driver, p.url, 'phone'));
-      const wide = await driver.wide();
-      keep(p, { device: device.id, screenshot: `${at}/${file}`, ...(wide ? { wide } : {}) });
-    }
-    // Phones often hide the workspace, and asking the first page after every screen is slow, so it is asked once at the end.
-    await driver.stayed(`opening the pages on ${device.name}`);
-  } finally { await driver.close(); }
+  await reopen(dir, config, device, pages, async (driver, p) => {
+    const file = p.screenshot.split('/').at(-1);
+    await driver.screenshot(join(folder, file));
+    if (main) styles.push(await readStyles(driver, p.url, 'phone'));
+    const wide = await driver.wide();
+    keep(p, { device: device.id, screenshot: `${at}/${file}`, ...(wide ? { wide } : {}) });
+  }, (p, e) => keep(p, { device: device.id, missed: e.message }), onPage);
 }
 
 /** Explores the app and saves what it found. The live page can follow each screen as it is reached. */

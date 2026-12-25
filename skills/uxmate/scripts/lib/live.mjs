@@ -17,6 +17,7 @@ import { reviewData, reviewRoutes, roundOf, TAB } from './reviewing.mjs';
 import { hasState, readState, stateDir, workflowHash, writeState } from './state.mjs';
 import { foundSoFar, testing } from './testing.mjs';
 import { underway } from './underway.mjs';
+import { forgetUse } from './using.mjs';
 
 const CLI = fileURLToPath(new URL('../uxmate.mjs', import.meta.url));
 const MINUTE = 60000;
@@ -44,7 +45,7 @@ export async function beginAudit(dir) {
   let kept = 0; try { kept = keepUnfinished(dir); } catch {}
   try { clearOldRecordings(dir); } catch {}
   rmSync(firstShot(dir), { force: true });
-  rmSync(join(stateDir(dir), 'line.json'), { force: true }); forgetYes(dir); // nobody is working on what was sent then
+  rmSync(join(stateDir(dir), 'line.json'), { force: true }); forgetYes(dir); forgetUse(dir); // nobody is working on what was sent then
   rmSync(join(stateDir(dir), 'looks.json'), { force: true }); // what an earlier audit looked at proves nothing about this one
   await forgetSession(dir); // a sign-in lasts for one audit
   saveLive(dir, { ...live, since: Date.now(), run: loadMemory(dir).run, skipSignIn: false });
