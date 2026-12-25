@@ -43,7 +43,8 @@ export function closeColors(colors) {
   return groups.filter(g => g.length > 1);
 }
 
-const LISTS = { size: 'sizes', weight: 'weights', font: 'fonts', corner: 'corners', space: 'spaces', shadow: 'shadows' };
+/** The kinds of style other than colors, each with the name of its list. */
+export const LISTS = { size: 'sizes', weight: 'weights', font: 'fonts', corner: 'corners', space: 'spaces', shadow: 'shadows' };
 const COLORS = ['text', 'fill', 'line'];
 
 /**
@@ -57,7 +58,9 @@ export function inventory(dir) {
   // "Only on phones" is only worth saying when the same crawl or walk also read that screen on a desktop.
   const screens = new Set(), unread = new Set(), seen = new Map();
   const add = (key, item, { screen, on, both }) => {
-    const { n, inline = 0, ...what } = item, e = seen.get(key) ?? { ...what, on: new Map(), sizes: new Set(), both: false, inline: true };
+    const { n, inline = 0, ...what } = item, e = seen.get(key) ?? { ...what, on: new Map(), sizes: new Set(), codes: new Set(), both: false, inline: true };
+    // Things that look the same can be written differently in the code, and each way is kept.
+    if (what.code) e.codes.add(what.code);
     e.sizes.add(on); e.both ||= both;
     e.on.set(screen, Math.max(e.on.get(screen) ?? 0, n));
     e.inline &&= inline === n;
@@ -70,7 +73,7 @@ export function inventory(dir) {
     for (const v of s.values) add(`${v.kind} ${v.value}`, v, s);
     for (const c of s.components) add(`${c.kind} ${JSON.stringify(c.look)}`, c, s);
   }
-  const all = [...seen.values()].map(({ on, sizes, both, inline, ...what }) => ({ ...what, uses: [...on.values()].reduce((a, b) => a + b, 0), screens: on.size, ...(both && sizes.size === 1 ? { only: [...sizes][0] } : {}), ...(inline ? { content: true } : {}) }))
+  const all = [...seen.values()].map(({ on, sizes, codes, both, inline, ...what }) => ({ ...what, ...(codes.size ? { codes: [...codes].sort() } : {}), uses: [...on.values()].reduce((a, b) => a + b, 0), screens: on.size, ...(both && sizes.size === 1 ? { only: [...sizes][0] } : {}), ...(inline ? { content: true } : {}) }))
     .sort((a, b) => b.uses - a.uses || b.screens - a.screens || (a.value ?? a.code).localeCompare(b.value ?? b.code));
   const of = kind => all.filter(v => v.kind === kind && !v.look);
   const colors = Object.fromEntries(COLORS.map(k => [k, of(k)]));
@@ -97,7 +100,7 @@ export function describeStyles(x) {
     `Read the styles of ${plural(x.screens, 'screen')}.${x.unread ? ` ${plural(x.unread, 'screen')} could not be read.` : ''} Hover, focus, dark mode, icons and embedded pages were not checked.`,
     ...Object.entries(JOBS).flatMap(([job, name]) => block(name, x.colors[job])),
     ...Object.entries(NAMES).flatMap(([key, name]) => block(name, x[key])),
-    ...(x.components.length ? [`Components: ${x.components.length}`, ...x.components.map(c => `  ${c.kind} <${c.code}>, ${often(c)}: ${look(c.look)}`)] : []),
+    ...(x.components.length ? [`Components: ${x.components.length}`, ...x.components.map(c => `  ${c.kind} ${c.codes.map(code => `<${code}>`).join(' or ')}, ${often(c)}: ${look(c.look)}`)] : []),
     ...(x.close.length ? ['Nearly the same color, doing the same job:', ...x.close.map(c => `  ${c.job}: ${c.values.join(', ')}`)] : []),
   ].join('\n');
 }

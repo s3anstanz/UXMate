@@ -6,8 +6,9 @@ import { isFresh } from './lib/audit.mjs';
 import { auto } from './lib/auto.mjs';
 import { coverage } from './lib/coverage.mjs';
 import { crawl } from './lib/crawl.mjs';
+import { checkDesign, hardToRead } from './lib/design.mjs';
 import { launchBrowser, phonesFor } from './lib/drivers/web.mjs';
-import { codeProblems, findingCodeProblems } from './lib/code.mjs';
+import { codeProblems, findFile, findingCodeProblems } from './lib/code.mjs';
 import { evidenceProblems } from './lib/evidence.mjs';
 import { completeFinish, finish } from './lib/finish.mjs';
 import { askOnPage, awaitSignIn, beginAudit, noBrowser, openBrowser, serveLive, serving, showSignIn, startLive, wasSeen } from './lib/live.mjs';
@@ -87,6 +88,13 @@ const explored = () => {
   const x = readState(dir, 'exploration');
   if (!isFresh(dir, 'exploration')) throw new Error('This audit has not explored the app yet, and exploration.json is from an earlier one. Run "uxmate crawl" first.');
   return x;
+};
+/** What the last crawl and the walks since saw of the app's looks. */
+const stylesSeen = () => {
+  if (readState(dir, 'config').platform === 'ios') throw new Error('Styles can only be read from web apps.');
+  const found = inventory(dir);
+  if (!found.screens) throw new Error(found.unread ? 'No screen could be read. Run "uxmate crawl" again.' : 'No styles have been read yet. Run "uxmate crawl" first.');
+  return found;
 };
 const sayKept = n => { if (n) say(`Kept ${n} workflow${n === 1 ? '' : 's'} from the last run, which was never finished, to compare with.`); };
 
@@ -197,10 +205,7 @@ const commands = {
     }
   },
   design() {
-    if (readState(dir, 'config').platform === 'ios') throw new Error('Styles can only be read from web apps.');
-    const found = inventory(dir);
-    if (!found.screens) throw new Error(found.unread ? 'No screen could be read. Run "uxmate crawl" again.' : 'No styles have been read yet. Run "uxmate crawl" first.');
-    say(describeStyles(found));
+    say(describeStyles(stylesSeen()));
   },
   mark() {
     const itemId = need(args[0], 'item id'), status = need(args[1], 'status');
@@ -218,6 +223,15 @@ const commands = {
   },
   validate() {
     const data = readState(dir, need(args[0], 'state file name'));
+    if (args[0] === 'design') {
+      const found = stylesSeen(), { wrong, doubts } = checkDesign(data, found);
+      if (wrong.length) throw new Error(`design.json does not match what was on screen:\n- ${wrong.join('\n- ')}\nA new crawl starts over, so if you crawled again, walk the workflows again too.`);
+      say('design.json is valid');
+      const files = data.components.filter(c => c.file).flatMap(c => { const { wrong: no } = findFile(dir, c.file); return no ? [`"${c.name}": ${no}`] : []; });
+      for (const d of [...doubts, ...files]) say(`  check again: ${d}`);
+      for (const h of hardToRead(found)) say(`  hard to read: ${h.kind} <${h.code}> has ${h.text} on ${h.fill}, a contrast of ${h.has} where ${h.needs} is needed`);
+      return;
+    }
     say(`${args[0]}.json is valid`);
     if (args[0] === 'workflows') for (const p of nameProblems(data.workflows)) say(`  name to fix: ${p}`);
     if (args[0] === 'workflows') for (const p of [...evidenceProblems(data.workflows), ...codeProblems(dir, data.workflows)]) say(`  check again: ${p}`);

@@ -109,3 +109,23 @@ Element types are `heading`, `text`, `input`, `button`, `list`, `image`, `nav`, 
 ```
 
 `outcome` is `passed`, `issues`, or `blocked`. Every assignment needs one, even when it has findings. A passed `recheck` needs an observation in `notes` to close the issue. For a `verify` assignment add `"checks": [ { "text": "<copied exactly>", "passed": true, "evidence": "<what you saw>" } ]`.
+
+## design.json
+
+A design system for a web app that has none, made from what `uxmate design` lists. Every value must be one it lists, written the same way.
+
+```json
+{ "colors": [ { "id": "brand", "name": "Brand", "value": "#1f6b52", "jobs": ["fill", "text"], "use": "The main button and links" },
+    { "id": "divider", "name": "Divider", "value": "#e4e8e4", "jobs": ["line"], "merge": ["#eef1ed"], "ask": "Are the lighter lines in tables meant to be different?" } ],
+  "sizes": [ { "id": "body", "name": "Body", "value": "15px", "merge": ["14.5px"] } ],
+  "weights": [], "fonts": [], "corners": [], "spaces": [], "shadows": [],
+  "components": [ { "id": "main-button", "name": "Main button", "kind": "button", "seen": ["a.btn.primary"], "file": "src/Button.jsx" } ],
+  "left": [ { "kind": "fill", "value": "#e8e2f6", "why": "The color of one person's avatar" } ] }
+```
+
+- Name a style by its job, such as "Divider", never by its look, such as "Light gray".
+- A color's `jobs` are `text`, `fill` for backgrounds, and `line`. `merge` lists the values that would become this one. Only merge values that do the same job and that nobody would miss.
+- `kind` is `button`, `field`, `label` or `card`, and `seen` holds what `uxmate design` shows between `<` and `>`. Components that look different can share the same one, such as two plain `button`s.
+- `left` holds what is not part of the design system, with the reason. Its `kind` is `text`, `fill`, `line`, `size`, `weight`, `font`, `corner`, `space` or `shadow`, or a component's kind with what is between `<` and `>` as `value`.
+- When you are not sure what something is for, say so with a question in `ask`. A wrong name does more harm than a missing one.
+- `uxmate validate design` refuses values that were never on screen and styles with two names. It also lists what has no name yet, and words that are hard to read on their background.
