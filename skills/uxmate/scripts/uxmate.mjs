@@ -8,6 +8,7 @@ import { coverage } from './lib/coverage.mjs';
 import { crawl } from './lib/crawl.mjs';
 import { checkDesign, hardToRead } from './lib/design.mjs';
 import { askDesign, finishDesign } from './lib/designing.mjs';
+import { photographAfter, photographBefore } from './lib/using.mjs';
 import { launchBrowser, phonesFor } from './lib/drivers/web.mjs';
 import { codeProblems, findFile, findingCodeProblems } from './lib/code.mjs';
 import { evidenceProblems } from './lib/evidence.mjs';
@@ -47,6 +48,7 @@ const HELP = `UXMate ${VERSION}
   uxmate design                          List the colors, text styles, spacing and components seen on screen
   uxmate design --start                  The same, to make a design system without an audit
        [--done]                          The design system the person said yes to is written
+       [--before | --after]              Take pictures of every screen before and after using it there
   uxmate mark <item> <status> [--reason] Record an item as reached, blocked, or unreached
   uxmate coverage                        Compare the code with what was reached
   uxmate validate <name>                 Check a state file, such as workflows
@@ -78,7 +80,7 @@ const { values: opt, positionals: [command = 'help', ...args] } = parseArgs({
     dir: { type: 'string' }, 'sign-in': { type: 'string' }, url: { type: 'string' }, seed: { type: 'string', multiple: true }, reason: { type: 'string' }, all: { type: 'boolean' }, only: { type: 'string' },
     'no-open': { type: 'boolean' }, serve: { type: 'boolean' }, comment: { type: 'string' }, proposal: { type: 'string' }, note: { type: 'string' }, 'test-current': { type: 'boolean' }, help: { type: 'boolean' },
     ios: {type:'boolean'}, app: {type:'string'}, bundle: {type:'string'}, device: {type:'string'}, 'approve-actions': {type:'boolean'},
-    fix: { type: 'boolean' }, done: { type: 'boolean' }, start: { type: 'boolean' }, yes: { type: 'boolean' }, version: { type: 'boolean' },
+    fix: { type: 'boolean' }, done: { type: 'boolean' }, start: { type: 'boolean' }, before: { type: 'boolean' }, after: { type: 'boolean' }, yes: { type: 'boolean' }, version: { type: 'boolean' },
   },
 });
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -207,8 +209,18 @@ const commands = {
       say(`  problem on ${[...urls].join(', ')}: ${error}`);
     }
   },
-  design() {
+  async design() {
     if (opt.done) { finishDesign(dir); return say('The design system is marked as written. Run "uxmate review" for what is next.'); }
+    if (opt.before || opt.after) {
+      await awaitSignIn(dir, say);
+      if (opt.before) {
+        const { screens, again, missed } = await photographBefore(dir);
+        for (const m of missed) say(`  not pictured on ${m.on}: ${m.url}, ${m.why}`);
+        return say(again ? 'The pictures from before were taken already, and they stay as they are.' : `Took pictures of ${screens} screen${screens === 1 ? '' : 's'}. Now change the code, then run "uxmate design --after".`);
+      }
+      const { screens, different } = await photographAfter(dir, opt.note);
+      return say(`${different} of ${screens} screen${screens === 1 ? ' looks' : 's look'} different. The person sees them before and after on the board. Run "uxmate review" for what is next.`);
+    }
     const seen = stylesSeen();
     if (opt.start) {
       explored(); askDesign(dir);

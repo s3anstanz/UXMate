@@ -471,14 +471,18 @@ export async function openWeb(dir, config, { phone = false, signedOut = false, v
         if (b) return [b.x, b.y, b.width, b.height];
       }
     },
-    /** Waits until two pictures in a row match, so drawers have arrived and totals have finished counting. */
-    async screenshot(path) {
+    /**
+     * Waits until two pictures in a row match, so drawers have arrived and totals have finished counting.
+     * With `whole` it goes on below the window, for up to six windows, since a page can load more without end.
+     */
+    async screenshot(path, { whole = false } = {}) {
+      const all = whole && await page.evaluate(() => ({ x: 0, y: 0, width: innerWidth, height: Math.min(document.documentElement.scrollHeight, innerHeight * 6) }));
       const end = Date.now() + STILL_MS;
       let last, shot;
       do {
         if (last) await page.waitForTimeout(150);
         last = shot;
-        shot = await page.screenshot({ animations: 'disabled', timeout: 30000 }); // a busy computer can be slow to draw
+        shot = await page.screenshot({ animations: 'disabled', timeout: 30000, ...(all ? { fullPage: true, clip: all } : {}) }); // a busy computer can be slow to draw
       } while (!last?.equals(shot) && Date.now() < end);
       writeFileSync(path, shot);
     },

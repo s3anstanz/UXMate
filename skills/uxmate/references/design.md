@@ -42,4 +42,21 @@ When someone asks for `/uxmate design`, or for a design system and nothing else:
 2. **Change no screen.** Add names and values only. Do not replace values in components, delete styles, or override what the framework ships with: under Tailwind, a name that already exists changes every screen that uses it. Build or start the app and compare a few screens with their pictures in `.uxmate/shots/` to make sure.
 3. **Write `DESIGN.md`** beside the README, or in the folder the project keeps its docs in. If there is one already, add to it. Give each name with its value and what it is for, then each component with its file and when to use it. End with what was merged and what still uses the old values, the questions nobody answered, and what was not checked: hover, focus, dark mode, and the screens that could not be read.
 4. If the project has instructions for agents, such as `AGENTS.md` or `CLAUDE.md`, suggest one line that points to `DESIGN.md`. Add it only if the person agrees.
-5. Run `uxmate design --done`, then `uxmate review` for what is next. Tell the person which files you added or changed. Replacing old values in the screens is a separate job, for when they ask.
+5. Run `uxmate design --done`, then `uxmate review` for what is next. Tell the person which files you added or changed. No screen uses the names yet. The board asks them about that.
+
+## Use it on the screens
+
+`uxmate review` returns `"status": "design-use"` when the person wants the design system on their screens. `ask` says which of these it is:
+
+- **`use`**: change the screens, as below.
+- **`fix`**: they looked at the pictures from before and after. `off` has what they wrote about each screen. Fix that and keep the rest.
+- **`undo`**: they want their screens as they were. Undo what you changed here, and nothing else. The names and `DESIGN.md` stay.
+
+To change the screens:
+
+1. **Run `uxmate design --before` first**, while the app still runs the old code. It takes a picture of every screen.
+2. **Use the names that change nothing.** Replace each value in the project's own code with the name that has the same value. Look at all of it, also dark corners such as narrow screens, hover and error messages. Leave out library files, what comes with the content, and one-off measurements such as the width of a sidebar.
+3. **Replace the values under `change`**, one kind at a time: colors, text, corners, then spacing. Look at what each place is for before you change it. The same value can do two jobs, and the empty part of a progress bar is not a calendar day because both are pale purple. Spacing moves everything after it, so look at a phone too.
+4. **Run `uxmate design --after`**, with the app running the new code. It takes the pictures again and lists every old value that is still on a screen. Change those too, or say why one stays with `--note "..."`. The person reads that note, so keep it to one plain sentence.
+5. **Look at the pictures yourself**, in the newest two folders in `.uxmate/shots/design/`. Fix words that wrap badly, things that no longer line up and anything too pale to see, then run `uxmate design --after` again.
+6. Bring the end of `DESIGN.md` up to date: what still uses old values. Then run `uxmate review`. The person sees each screen before and after, and keeps it, says what is off, or has it put back.

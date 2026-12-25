@@ -108,14 +108,20 @@ export const withdrawDesign = (dir, { sentAt }) => alone(dir, () => {
   if (answer.sentAt !== sentAt) throw new Error('It was sent again in the meantime. This is the new one.');
   restore(dir, answer.before); return true;
 });
+/** What the person said yes to, with their choices made and what they wrote. */
+export function agreed({ shown, keep, answers, note }) {
+  const out = tidied(shown.design, keep, shown.jobs);
+  return { design: { ...out, components: out.components.map(c => { const plain = { ...c }; delete plain.looks; delete plain.screens; return plain; }) },
+    answers: asked(shown.design).flatMap(({ key, name, ask }) => answers[key]?.trim() ? [{ about: name, question: ask, answer: answers[key].trim() }] : []), notes: note };
+}
+/** The design system that is in the project now, or nothing. While a later one waits for an answer or is written, that one comes first. */
+export const inProject = dir => { try { const a = answered(dir); return a?.state === 'done' ? a : null; } catch { return null; } };
 /** Hands the agent exactly what the person said yes to, or else that they want a proposal. Each is handed out again until it is done. */
 export const takeDesign = dir => alone(dir, () => {
   const answer = answered(dir); if (!isOpen(answer)) return designWanted(dir) ? proposeStep(dir) : null;
   if (answer.state === 'waiting') writeState(dir, ANSWER, { ...answer, state: 'working' });
-  const { shown, keep, answers, note } = answer, out = tidied(shown.design, keep, shown.jobs);
-  return { status: 'design', design: { ...out, components: out.components.map(c => { const plain = { ...c }; delete plain.looks; delete plain.screens; return plain; }) },
-    answers: asked(shown.design).flatMap(({ key, name, ask }) => answers[key]?.trim() ? [{ about: name, question: ask, answer: answers[key].trim() }] : []), notes: note,
-    todo: ['Read references/design.md and do "Write it into the project": add the names and values in the format the project already uses, and change no screen.', 'Values under "merge" are listed so you know what they become later. Do not replace them yet.', '"answers" and "notes" are what the person wrote. Use them to get the names and uses right. Leave .uxmate/design.json as it is, or the person is asked again.', 'Then run "uxmate design --done", and "uxmate review" for what is next.'] };
+  return { status: 'design', ...agreed(answer),
+    todo: ['Read references/design.md and do "Write it into the project": add the names and values in the format the project already uses, and change no screen.', 'Values under "merge" are listed so you know what they become if the person wants it on their screens. Do not replace them yet.', '"answers" and "notes" are what the person wrote. Use them to get the names and uses right. Leave .uxmate/design.json as it is, or the person is asked again.', 'Then run "uxmate design --done", and "uxmate review" for what is next.'] };
 });
 /** The agent has written the design system into the project. */
 export const finishDesign = dir => alone(dir, () => {

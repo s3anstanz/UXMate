@@ -5,6 +5,7 @@ import { closeLine, dropOutdated, forget, isDesignOnly, isFinished, lineNow, loa
 import { loadMemory } from './memory.mjs';
 import { accepted, boardData, decisionsNow, describeItem, send, serveBoard, withdraw } from './review.mjs';
 import { hasState, readState, stateDir, writeState } from './state.mjs';
+import { answerUse, takeUse, useData, useDesign, useWaits, withdrawUse } from './using.mjs';
 
 // The review: the board while a person can answer on it, and the agent works on what they sent.
 
@@ -14,11 +15,11 @@ const changedAt = path => { try { return statSync(path).mtimeMs; } catch { retur
 /** Changes whenever the agent, or another tab, has put something new on the board. */
 export function roundOf(dir) {
   const root = stateDir(dir), inside = f => { try { return readdirSync(join(root, f)).map(n => `${n}${changedAt(join(root, f, n))}`); } catch { return []; } };
-  return [...['line', 'workflows', 'exploration', 'assignments', 'memory', 'approval', 'design', 'design-answer', 'design-ask'].map(n => changedAt(join(root, `${n}.json`))), ...inside('results'), ...inside('findings'), ...inside('pending'), ...inside('styles')].join();
+  return [...['line', 'workflows', 'exploration', 'assignments', 'memory', 'approval', 'design', 'design-answer', 'design-ask', 'design-use'].map(n => changedAt(join(root, `${n}.json`))), ...inside('results'), ...inside('findings'), ...inside('pending'), ...inside('styles')].join();
 }
 export function reviewData(dir) {
   const board = boardData(dir);
-  return { ...board, live: null, follow: true, round: roundOf(dir), line: lineNow(dir, board.workflows), testing: testedSoFar(dir), design: designData(dir), styles: stylesData(dir), designOnly: isDesignOnly(dir) };
+  return { ...board, live: null, follow: true, round: roundOf(dir), line: lineNow(dir, board.workflows), testing: testedSoFar(dir), design: designData(dir), use: useData(dir), styles: stylesData(dir), designOnly: isDesignOnly(dir) };
 }
 
 /** The answers the board can give. Each comes back with a reason when it cannot be taken. */
@@ -46,7 +47,10 @@ export function reviewRoutes(dir) {
     'POST /design-no': take(() => declineDesign(dir)),
     'POST /design': take(data => acceptDesign(dir, data)),
     'POST /design-back': take(data => ({ back: withdrawDesign(dir, data) })),
-    'POST /finish': take(data => { if (data.workflows?.length) send(dir, data); dropOutdated(dir); closeLine(dir); stopAsking(dir); }),
+    'POST /design-use': take(data => useDesign(dir, data)),
+    'POST /design-look': take(data => answerUse(dir, data)),
+    'POST /design-use-back': take(data => withdrawUse(dir, data)),
+    'POST /finish': take(data => { if (useWaits(dir)) throw new Error('Your agent is still changing your screens. Look at them first.'); if (data.workflows?.length) send(dir, data); dropOutdated(dir); closeLine(dir); stopAsking(dir); }),
     'POST /save': take(({ run, state, savedAt = new Date().toISOString() }) => {
       writeState(dir, 'review-draft', { run, savedAt, state }); return { savedAt };
     }),
@@ -55,8 +59,8 @@ export function reviewRoutes(dir) {
 
 /** What the agent does next: a workflow from the line, or nothing because the person is finished. Null means keep waiting. */
 export function nextStep(dir) {
-  // The line can be empty, or the person finished, with a design system still waiting to be written.
-  const design = isFinished(dir) || !loadLine(dir).items.some(i => i.state !== 'done') ? takeDesign(dir) : null; if (design) return design;
+  // The line can be empty, or the person finished, with a design system still waiting to be written or used.
+  const design = isFinished(dir) || !loadLine(dir).items.some(i => i.state !== 'done') ? takeDesign(dir) ?? takeUse(dir) : null; if (design) return design;
   if (isFinished(dir)) {
     const nothing = { status: 'finished', notSent: [], todo: ['Nothing was tested, so there is no report to write. Tell the person what changed.'] };
     if (isDesignOnly(dir)) return nothing;
@@ -76,9 +80,9 @@ export async function startReview(dir, at = {}) {
   openLine(dir);
   let finish, asked = 0;
   const done = new Promise(r => { finish = r; }); if (isFinished(dir)) finish();
-  const after = route => async (req, reply) => { const out = await route(req, reply); const next = loadLine(dir); if (next.finished || next.items.some(i => i.state === 'waiting') || designWaits(dir) || designWanted(dir)) setImmediate(finish); return out; };
-  const { 'POST /send': sent, 'POST /finish': finished, 'POST /design': design, 'POST /design-ask': wanted, ...rest } = reviewRoutes(dir);
-  const options = { data: () => reviewData(dir), routes: { ...rest, 'POST /send': after(sent), 'POST /finish': after(finished), 'POST /design': after(design), 'POST /design-ask': after(wanted),
+  const after = route => async (req, reply) => { const out = await route(req, reply); const next = loadLine(dir); if (next.finished || next.items.some(i => i.state === 'waiting') || designWaits(dir) || designWanted(dir) || useWaits(dir)) setImmediate(finish); return out; };
+  const { 'POST /send': sent, 'POST /finish': finished, 'POST /design': design, 'POST /design-ask': wanted, 'POST /design-use': used, 'POST /design-look': looked, ...rest } = reviewRoutes(dir);
+  const options = { data: () => reviewData(dir), routes: { ...rest, 'POST /send': after(sent), 'POST /finish': after(finished), 'POST /design': after(design), 'POST /design-ask': after(wanted), 'POST /design-use': after(used), 'POST /design-look': after(looked),
     'GET /pulse': () => { asked = Date.now(); return { live: null, round: roundOf(dir) }; }, 'GET /live': () => ({ live: null, watching: Date.now() - asked < 5000, open: Date.now() - asked < TAB }) } };
   // The address may be taken. A new one still lets the person answer.
   const server = await serveBoard(dir, { port: at.port, token: at.token, ...options }).catch(e => { if (!at.port) throw e; return serveBoard(dir, options); });

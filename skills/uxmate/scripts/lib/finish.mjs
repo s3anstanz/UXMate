@@ -1,6 +1,7 @@
 import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmdirSync, rmSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { designWaits } from './designing.mjs';
+import { useWaits } from './using.mjs';
 import { loadLine } from './line.mjs';
 import { loadMemory } from './memory.mjs';
 import { clearOldRecordings } from './recordings.mjs';
@@ -73,6 +74,7 @@ export function finish(dir) {
   const open = loadLine(dir).items.filter(i => i.state !== 'done').map(i => i.id);
   if (open.length) throw new Error(`The person sent ${open.join(', ')}, and that is not done yet. Run "uxmate review" to take the next one.`);
   if (designWaits(dir)) throw new Error('The person said yes to the design system, and that is not done yet. Run "uxmate review" to get it, or "uxmate design --done" once it is written.');
+  if (useWaits(dir)) throw new Error('The person wants the design system on their screens, and that is not done yet. Run "uxmate review" to get it.');
   const issueIds = new Map();
   const r = report(dir, { issueIds }), memory = loadMemory(dir), { run } = memory;
   const { assignments } = readState(dir, 'assignments');
