@@ -15,8 +15,8 @@ export function loadLine(dir) {
   return line?.run === run ? line : { run, open: false, items: [] };
 }
 
-/** The board's server and the agent's commands both change the line, so each waits for the other. */
-function change(dir, fn) {
+/** The board's server and the agent's commands both change the line and what is sent with it, so each waits for the other. */
+export function alone(dir, act) {
   const lock = join(stateDir(dir), 'line.lock');
   for (const end = Date.now() + 5000; ;) {
     try { mkdirSync(lock); break; } catch (e) {
@@ -27,9 +27,10 @@ function change(dir, fn) {
       Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20);
     }
   }
-  // Written only when something changed, because the board draws itself again when this file does.
-  try { const line = loadLine(dir), was = JSON.stringify(line), out = fn(line); if (JSON.stringify(line) !== was) writeState(dir, 'line', line); return out; } finally { try { rmdirSync(lock); } catch {} }
+  try { return act(); } finally { try { rmdirSync(lock); } catch {} }
 }
+/** Changes the line. It is written only when something changed, because the board draws itself again when this file does. */
+const change = (dir, fn) => alone(dir, () => { const line = loadLine(dir), was = JSON.stringify(line), out = fn(line); if (JSON.stringify(line) !== was) writeState(dir, 'line', line); return out; });
 
 /** Opens the line for the person. One they finished stays closed until the agent was told, or it would wait for them forever. */
 export const openLine = dir => { if (!loadLine(dir).open && !isFinished(dir)) change(dir, line => { if (line.finished && !line.told) return; line.open = true; delete line.finished; delete line.told; }); };

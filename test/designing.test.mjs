@@ -1,0 +1,168 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { acceptDesign, designData, finishDesign, withdrawDesign } from '../skills/uxmate/scripts/lib/designing.mjs';
+import { finish } from '../skills/uxmate/scripts/lib/finish.mjs';
+import { beginAudit } from '../skills/uxmate/scripts/lib/live.mjs';
+import { launchBrowser } from '../skills/uxmate/scripts/lib/drivers/web.mjs';
+import { closeLine, joinLine, openLine } from '../skills/uxmate/scripts/lib/line.mjs';
+import { loadMemory } from '../skills/uxmate/scripts/lib/memory.mjs';
+import { nextStep, roundOf, startReview } from '../skills/uxmate/scripts/lib/reviewing.mjs';
+import { readState, validate, writeState } from '../skills/uxmate/scripts/lib/state.mjs';
+import { choicesOf, tidied } from '../skills/uxmate/scripts/lib/tidy.mjs';
+import { designFor, flow, projectWith } from './helpers.mjs';
+
+const CLI = new URL('../skills/uxmate/scripts/uxmate.mjs', import.meta.url).pathname;
+const project = () => { const dir = projectWith([flow('a')]), design = designFor(dir); openLine(dir); return { dir, design, yes: more => acceptDesign(dir, { hash: designData(dir).hash, ...more }) }; };
+
+test('there is one choice for each kind of style that has something to merge', () => {
+  const { design } = project();
+  assert.deepEqual(choicesOf(design).map(c => [c.id, c.now, c.then]), [['fill', 4, 3], ['line', 2, 1], ['size', 4, 2]]);
+  assert.deepEqual(choicesOf(design)[2].moves, [{ name: 'body', to: '15px', from: ['14.5px', '14px'] }]);
+});
+
+test('keeping a kind gives every value its own name, and leaves the other kinds tidied up', () => {
+  const { design } = project();
+  design.sizes.push({ id: 'body-2', name: 'Other', value: '13px' }); design.sizes[1].merge.push('15px', '14px');
+  const out = tidied(design, ['size']);
+  assert.deepEqual(out.sizes.map(s => [s.id, s.value]), [['big', '64px'], ['body', '15px'], ['body-3', '14.5px'], ['body-4', '14px'], ['body-2', '13px']]);
+  assert.deepEqual(out.colors, design.colors); assert.deepEqual(validate('design', out), []);
+  assert.deepEqual(tidied(design), design);
+  design.colors[0] = { ...design.colors[0], jobs: ['fill', 'text'], merge: ['#1f6b53'] }; design.colors[1].name = 'brand 2';
+  const [first, second] = tidied(design, ['fill'], { '#1f6b52': ['fill', 'text'], '#1f6b53': ['fill'] }).colors;
+  assert.deepEqual([first.jobs, second.jobs, second.name], [['fill', 'text'], ['fill'], 'brand 3'], 'a color only does what it was seen doing, under a name of its own');
+});
+
+test('the page has nothing to show without a design system that matches the screens', () => {
+  const { dir, design } = project();
+  assert.equal(designData(dir).screens, 1); assert.deepEqual(designData(dir).design.components.map(c => c.looks[0].pale), [false, true, false, false, false], 'white words need a dark background');
+  const button = (text, fill) => ({ kind: 'button', code: 'a.ghost', look: { text, ...(fill ? { fill } : {}) }, n: 1 });
+  writeState(dir, 'styles/a-first', { from: 'a-first', screens: [{ screen: '/b', on: 'desktop', values: [], components: [button('#17211d'), button('#ffffff', '#ffffff1a'), button('#ffffff', '#000000cc')] }] });
+  const ghost = designData(dir).design.components[1]; assert.equal(ghost.screens, 2); assert.deepEqual(ghost.looks.map(l => [l.text, l.fill, l.pale]).sort(), [['#17211d', undefined, false], ['#ffffff', '#000000cc', false], ['#ffffff', '#ffffff1a', true], ['#ffffff', undefined, true]].sort());
+  const card = (id, look) => ({ kind: 'card', code: id, look, n: 1 }), cards = { clear: { fill: '#ffffff0d', line: '#ffffff1a' }, solid: { fill: '#ffffff', shadow: '0px 1px 2px 0px #000000' }, lined: { line: '#e4e8e4' }, tinted: { fill: '#1f6b5233' } };
+  writeState(dir, 'styles/a-first', { from: 'a-first', screens: [{ screen: '/b', on: 'desktop', values: [], components: Object.entries(cards).map(([id, look]) => card(id, look)) }] });
+  writeState(dir, 'design', { ...design, components: Object.keys(cards).map(id => ({ id, name: id, kind: 'card', seen: [id] })) });
+  assert.deepEqual(designData(dir).design.components.map(c => c.looks[0].pale), [true, false, false, false], 'a clear white card needs one too');
+  writeState(dir, 'design', { ...design, sizes: [{ id: 'x', name: 'x', value: '99px' }] }); assert.equal(designData(dir), null);
+  writeFileSync(join(dir, '.uxmate', 'design.json'), '{ "colors": ['); assert.equal(designData(dir), null, 'half written');
+  assert.equal(designData(projectWith([flow('a')])), null);
+});
+
+test('the agent gets what the person said yes to, until it says it is done', () => {
+  const { dir, yes } = project();
+  assert.equal(nextStep(dir), null);
+  const was = JSON.stringify(roundOf(dir));
+  yes({ keep: ['size', 'gone'], answers: { 'colors/quiet/Is this the main text?': ' For hints ', 'colors/words/What was this?': 'x' }, note: 'Nice' });
+  assert.notEqual(JSON.stringify(roundOf(dir)), was, 'the board hears of it');
+  assert.throws(() => yes(), /already sent/);
+  const step = nextStep(dir);
+  assert.equal(step.status, 'design'); assert.equal(step.design.sizes.length, 4); assert.equal(step.notes, 'Nice');
+  assert.deepEqual(step.answers, [{ about: 'quiet', question: 'Is this the main text?', answer: 'For hints' }], 'two styles with the same question have their own answers');
+  assert.deepEqual(nextStep(dir), step, 'a session that was cut off gets it again');
+  assert.throws(() => withdrawDesign(dir), /already started/);
+  finishDesign(dir); assert.equal(designData(dir).sent.state, 'done'); assert.equal(nextStep(dir), null);
+  writeState(dir, 'design', { ...readState(dir, 'design'), spaces: [] }); assert.equal(designData(dir).sent, undefined, 'a new proposal is asked about again');
+});
+
+test('a yes can be taken back, and is only for what was on the page', () => {
+  const { dir, design, yes } = project(), { hash } = designData(dir);
+  assert.throws(() => finishDesign(dir), /no design system to finish/);
+  yes(); withdrawDesign(dir); assert.equal(designData(dir).sent, undefined); assert.equal(nextStep(dir), null);
+  yes(); writeState(dir, 'design', { ...design, spaces: [] });
+  assert.equal(nextStep(dir).design.spaces.length, 1, 'the agent gets what the person saw, not what it became');
+  finishDesign(dir); assert.throws(() => acceptDesign(dir, { hash }), /changed the design system/);
+});
+
+test('the audit cannot be closed while a design system waits to be written', () => {
+  const { dir, yes } = project(); yes(); writeState(dir, 'assignments', { assignments: [] });
+  assert.throws(() => finish(dir), /said yes to the design system/);
+});
+
+test('a yes is refused when the screens look different from what the page showed', () => {
+  const { dir } = project(), { hash } = designData(dir), styles = readState(dir, 'styles/crawl');
+  styles.screens[0].components[0].look.fill = '#17211d'; writeState(dir, 'styles/crawl', styles);
+  assert.throws(() => acceptDesign(dir, { hash }), /changed the design system/);
+});
+
+test('what was sent stays on the page after the app looks different', () => {
+  const { dir, yes } = project(), was = JSON.stringify(roundOf(dir)); yes(); const shown = designData(dir);
+  const styles = readState(dir, 'styles/crawl'); styles.screens[0].values = styles.screens[0].values.filter(v => v.value !== '#eef1ed'); writeState(dir, 'styles/crawl', styles);
+  assert.deepEqual(designData(dir), shown); assert.notEqual(JSON.stringify(roundOf(dir)), was);
+  nextStep(dir); finishDesign(dir); assert.equal(designData(dir).sent.state, 'done');
+});
+
+test('a yes from an audit that was cut off does not count in the next one', async () => {
+  for (const started of [false, true]) for (const next of [beginAudit, d => writeState(d, 'memory', { ...loadMemory(d), run: loadMemory(d).run + 1 })]) {
+    const { dir, yes } = project(); yes(); if (started) nextStep(dir);
+    await next(dir); openLine(dir);
+    assert.equal(designData(dir).sent, undefined); assert.equal(nextStep(dir), null); yes(); assert.equal(nextStep(dir).status, 'design');
+    finishDesign(dir); await next(dir); assert.equal(designData(dir).sent.state, 'done', 'one that was written is still in the project');
+  }
+});
+
+test('workflows go first, and a finished review still hands over the design system before it ends', () => {
+  const { dir, yes } = project(), run = (...args) => spawnSync(process.execPath, [CLI, ...args], { cwd: dir, encoding: 'utf8' });
+  yes(); joinLine(dir, [{ id: 'a', test: false, steps: [], notes: '', fixes: [], skipped: [] }]);
+  assert.equal(nextStep(dir).status, 'sent');
+  const line = readState(dir, 'line'); line.items[0].state = 'done'; writeState(dir, 'line', line); closeLine(dir);
+  assert.equal(JSON.parse(run('review', '--no-open').stdout).status, 'design');
+  assert.match(run('design', '--done').stdout, /marked as written/);
+  assert.equal(JSON.parse(run('review', '--no-open').stdout).status, 'finished', 'still told that the person is finished');
+});
+
+test('the person looks at the design system, keeps what they like and says yes', async t => {
+  const { dir } = project(), review = await startReview(dir), browser = await launchBrowser(dir), page = await browser.newPage({ reducedMotion: 'reduce' });
+  t.after(async () => { await browser.close(); await review.close(); });
+  const open = async () => { await page.goto(review.url); await page.locator('html[data-ready]').waitFor(); await page.getByRole('button', { name: 'More' }).click(); await page.getByRole('button', { name: /^Design system/ }).click(); };
+  await open(); const dock = page.locator('#dock'), sizes = page.getByRole('group', { name: 'text sizes' });
+  await dock.getByText('with 3 things tidied up').waitFor();
+  assert.equal(await page.locator('.sizes li').count(), 2);
+  await sizes.getByRole('button', { name: 'Keep all' }).click();
+  await dock.getByText('with 2 things tidied up').waitFor(); assert.equal(await page.locator('.sizes li').count(), 4);
+  await page.getByRole('textbox', { name: /^quiet: Is this/ }).fill('For hints');
+  assert.equal(await page.getByRole('textbox', { name: /^words: Is this/ }).inputValue(), '');
+  await open(); assert.equal(await page.getByRole('textbox', { name: /^quiet: Is this/ }).inputValue(), 'For hints', 'answers survive a reload');
+  // The agent changes it while the person looks at it: they hear of it, and keep what they wrote.
+  await page.route('**/pulse*', r => r.abort()); writeState(dir, 'design', { ...readState(dir, 'design'), spaces: [] });
+  await dock.getByRole('button', { name: 'Yes, create it' }).click(); await dock.getByText(/changed the design system in the meantime/).waitFor();
+  assert.equal(await page.getByRole('textbox', { name: /^quiet: Is this/ }).inputValue(), 'For hints');
+  // Choosing something, or leaving, ends what the bar said about the last try.
+  await sizes.getByRole('button', { name: 'Keep all' }).click(); await dock.getByText('with 2 things tidied up').waitFor();
+  // Nothing can be changed while it is on its way.
+  await page.route('**/design?*', async r => { await new Promise(go => setTimeout(go, 1000)); await r.continue(); });
+  await dock.getByRole('button', { name: 'Yes, create it' }).click(); await dock.getByRole('button', { name: 'Sending' }).waitFor();
+  assert.equal(await page.getByRole('textbox', { name: /^quiet: Is this/ }).isDisabled(), true); await dock.getByRole('heading', { name: /is writing it into the project/ }).waitFor();
+  await page.getByText('You kept all of them.').waitFor();
+  const step = await review.done; assert.equal(step.design.sizes.length, 4); assert.equal(step.answers[0].answer, 'For hints');
+  // Had the agent been busy, it could still be taken back, with every answer kept.
+  await page.unroute('**/pulse*'); writeState(dir, 'design-answer', { ...readState(dir, 'design-answer'), state: 'waiting' });
+  await dock.getByRole('button', { name: 'Take it back' }).click(); await dock.getByText('with 2 things tidied up').waitFor();
+  const field = page.getByRole('textbox', { name: /^quiet: Is this/ }); assert.equal(await field.inputValue(), 'For hints');
+  // What is typed while new pictures load is kept.
+  await page.route('**/shots/**', async r => { await new Promise(go => setTimeout(go, 1500)); await r.continue(); });
+  const asked = page.waitForRequest('**/shots/**'), all = readState(dir, 'workflows'); all.workflows[0].steps[0].screenshot = 'shots/x/three.png'; writeState(dir, 'workflows', all);
+  await asked; await field.fill('While it loads'); await page.waitForResponse('**/shots/**'); await page.waitForTimeout(500);
+  assert.equal(await field.inputValue(), 'While it loads');
+  // The next proposal starts without the answers to this one.
+  await dock.getByRole('button', { name: 'Yes, create it' }).click(); await dock.getByRole('button', { name: 'Take it back' }).waitFor();
+  nextStep(dir); finishDesign(dir); await dock.getByRole('heading', { name: /is in the project/ }).waitFor();
+  writeState(dir, 'design', { ...readState(dir, 'design'), weights: [] }); await dock.getByText('with 3 things tidied up').waitFor();
+  assert.equal(await field.inputValue(), '');
+});
+
+test('the keyboard never lands behind the bar, and two names for the same code share one sample', async t => {
+  const { dir, design } = project(); writeState(dir, 'styles/a-first', { from: 'a-first', screens: [{ screen: '/b', on: 'desktop', values: [], components: [{ kind: 'button', code: 'a.btn', look: { fill: '#c0392b', text: '#ffffff' }, n: 1 }] }] });
+  writeState(dir, 'design', { ...design, components: [...design.components, { ...design.components[0], id: 'other', name: 'Other button' }] });
+  const review = await startReview(dir), browser = await launchBrowser(dir), page = await browser.newPage({ viewport: { width: 375, height: 667 }, reducedMotion: 'reduce' });
+  t.after(async () => { await browser.close(); await review.close(); });
+  await page.goto(review.url); await page.locator('html[data-ready]').waitFor(); await page.getByRole('button', { name: 'More' }).click(); await page.getByRole('button', { name: /^Design system/ }).click();
+  await page.getByText('a.btn, Other button').waitFor(); assert.equal(await page.locator('.parts li').count(), 5);
+  await page.locator('#page .seg button').first().focus(); let seen = 0;
+  for (let i = 0; i < 10; i++, await page.keyboard.press('Tab')) {
+    const hidden = await page.evaluate(() => { const el = document.activeElement; return el.closest('#page') ? el.getBoundingClientRect().bottom > document.querySelector('#dock').getBoundingClientRect().top && (el.dataset.k || el.textContent) : null; });
+    if (hidden !== null) { seen++; assert.equal(hidden, false); }
+  }
+  assert.ok(seen >= 9, `${seen} controls`);
+});

@@ -1,6 +1,7 @@
 import { spawn } from 'node:child_process';
 import { chmodSync, existsSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { join } from 'node:path';
+import { forgetYes } from './designing.mjs';
 import { fileURLToPath } from 'node:url';
 import { auditStart } from './audit.mjs';
 import { SIGN_IN_PHONE } from './drivers/simulator.mjs';
@@ -41,7 +42,7 @@ export async function beginAudit(dir) {
   let kept = 0; try { kept = keepUnfinished(dir); } catch {}
   try { clearOldRecordings(dir); } catch {}
   rmSync(firstShot(dir), { force: true });
-  rmSync(join(stateDir(dir), 'line.json'), { force: true }); // nobody is working on what was sent then
+  rmSync(join(stateDir(dir), 'line.json'), { force: true }); forgetYes(dir); // nobody is working on what was sent then
   rmSync(join(stateDir(dir), 'looks.json'), { force: true }); // what an earlier audit looked at proves nothing about this one
   await forgetSession(dir); // a sign-in lasts for one audit
   saveLive(dir, { ...live, since: Date.now(), run: loadMemory(dir).run, skipSignIn: false });

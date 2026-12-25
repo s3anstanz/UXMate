@@ -7,6 +7,7 @@ import { auto } from './lib/auto.mjs';
 import { coverage } from './lib/coverage.mjs';
 import { crawl } from './lib/crawl.mjs';
 import { checkDesign, hardToRead } from './lib/design.mjs';
+import { finishDesign } from './lib/designing.mjs';
 import { launchBrowser, phonesFor } from './lib/drivers/web.mjs';
 import { codeProblems, findFile, findingCodeProblems } from './lib/code.mjs';
 import { evidenceProblems } from './lib/evidence.mjs';
@@ -44,6 +45,7 @@ const HELP = `UXMate ${VERSION}
        [--done]                          They say they are in, on the simulator of an iPhone app
   uxmate crawl [--seed <path>]           Explore the app (repeat --seed for pages nothing links to)
   uxmate design                          List the colors, text styles, spacing and components seen on screen
+       [--done]                          The design system the person said yes to is written
   uxmate mark <item> <status> [--reason] Record an item as reached, blocked, or unreached
   uxmate coverage                        Compare the code with what was reached
   uxmate validate <name>                 Check a state file, such as workflows
@@ -205,6 +207,7 @@ const commands = {
     }
   },
   design() {
+    if (opt.done) { finishDesign(dir); return say('The design system is marked as written. Run "uxmate review" for what is next.'); }
     say(describeStyles(stylesSeen()));
   },
   mark() {
@@ -282,7 +285,7 @@ const commands = {
     writeReviewMarkdown(dir);
     // Something may be waiting already, sent while the agent was busy.
     let step = nextStep(dir);
-    if (step) { if (loadLine(dir).open) await startLive(dir).catch(() => {}); say(JSON.stringify(step, null, 2)); return toldFinished(dir); }
+    if (step) { if (loadLine(dir).open) await startLive(dir).catch(() => {}); say(JSON.stringify(step, null, 2)); if (step.status === 'finished') toldFinished(dir); return; }
     openLine(dir);
     if (weak.length) say(`Weak agreement: in ${weak.length} workflow${weak.length === 1 ? '' : 's'}, the researchers who found it were not all separate agents. The board says so. ${weak[0][1].note}`);
     // The page stays up in the background, so the person can go on while the agent works. Without that, it is up only while this waits.
@@ -292,7 +295,7 @@ const commands = {
     if (!opt['no-open'] && !(await serving(dir))?.open) openBrowser(url);
     if (review) { step = await review.done; await review.close(); }
     for (let n = 1; !step; n++) { await sleep(500); step = nextStep(dir); if (n % 20 === 0) await startLive(dir).catch(() => {}); }
-    say(JSON.stringify(step, null, 2)); toldFinished(dir);
+    say(JSON.stringify(step, null, 2)); if (step.status === 'finished') toldFinished(dir);
   },
   done() {
     const { fixed, left, back } = finishItem(dir, need(args[0], 'workflow id'), opt.note);

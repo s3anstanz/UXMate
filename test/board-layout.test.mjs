@@ -1,13 +1,13 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { writeFileSync } from 'node:fs';
+import { rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { crc32, deflateSync } from 'node:zlib';
 import { loadLine } from '../skills/uxmate/scripts/lib/line.mjs';
 import { startReview } from '../skills/uxmate/scripts/lib/reviewing.mjs';
 import { launchBrowser } from '../skills/uxmate/scripts/lib/drivers/web.mjs';
-import { writeState } from '../skills/uxmate/scripts/lib/state.mjs';
-import { flow, step, projectWith } from './helpers.mjs';
+import { readState, writeState } from '../skills/uxmate/scripts/lib/state.mjs';
+import { designFor, flow, step, projectWith } from './helpers.mjs';
 import { collisions } from './collisions.mjs';
 
 let browser;
@@ -57,6 +57,7 @@ const calm = page => page.evaluate(() => new Promise(r => requestAnimationFrame(
 const sized = async page => { await calm(page); await page.locator('html:not([data-busy])').waitFor(); await calm(page); };
 const clickNth = (page, css, n) => page.evaluate(([css, n]) => [...document.querySelectorAll(css)].filter(e => getComputedStyle(e).display !== 'none' && !e.inert)[n].click(), [css, n]);
 const phoneSize = async (page, name) => { await page.locator('#top').getByRole('button', { name: /^Phone/ }).click(); await page.getByRole('group', { name: 'Phone size' }).getByRole('button', { name }).click(); await page.locator('html[data-device=phone]').waitFor(); await sized(page); };
+const openDesign = async page => { await page.keyboard.press('h'); await page.waitForFunction(() => { const more = document.querySelector('[data-k=more]'); more.click(); const has = document.body.innerText.includes('Colors, text and components'); if (!has) more.click(); return has; }, null, { polling: 300 }); await page.getByRole('button', { name: /^Design system/ }).click(); await page.locator('#page .system').waitFor(); };
 const count = (page, css) => page.evaluate(css => [...document.querySelectorAll(css)].filter(e => getComputedStyle(e).display !== 'none' && !e.inert).length, css);
 async function sweep(page, label, dir) {
   const found = [], look = async where => { await calm(page); found.push(...(await page.evaluate(collisions)).filter(f => where !== 'the better way' || !/top bar covers/.test(f)).map(f => `${label} ${where}: ${f}`)); };
@@ -73,6 +74,13 @@ async function sweep(page, label, dir) {
   await page.keyboard.press('h'); await calm(page); await clickNth(page, '.place', 0); await calm(page); await page.keyboard.press('y'); await look('after saving one');
   await page.keyboard.press('h'); await look('one saved'); await page.locator('#dock').getByRole('button', { name: 'Send it' }).click(); await look('what is sent');
   await page.keyboard.press('Escape'); await page.keyboard.press('z'); await page.keyboard.press('m'); await look('all screens');
+  designFor(dir, true); await openDesign(page); await look('the design system');
+  for (let y = 0; await page.evaluate(() => { const p = document.querySelector('#page'), was = p.scrollTop; p.scrollTop += p.clientHeight / 2; return p.scrollTop > was; }); y++) await look(`the design system, scrolled ${y + 1}`);
+  await page.locator('#dock').getByRole('button', { name: 'Yes, create it' }).click(); await page.locator('#dock').getByRole('heading', { name: /writing it|in line/ }).waitFor();
+  const answer = state => writeState(dir, 'design-answer', { ...readState(dir, 'design-answer'), state });
+  answer('working'); await page.locator('#dock').getByRole('heading', { name: /writing it/ }).waitFor(); await look('the design system, being written');
+  answer('waiting'); await page.locator('#dock').getByRole('button', { name: 'Take it back' }).waitFor(); await look('the design system, sent');
+  rmSync(join(dir, '.uxmate', 'design-answer.json'));
   // One workflow is being worked on, one waits, and two came back, with something fixed and something not.
   const item = (id, state, more = {}) => ({ id, sentAt: new Date().toISOString(), state, test: true, steps: [], notes: '', fixes: [], skipped: [], ...more });
   const problem = 'Problem 1 has an unusually long name that keeps going well past what anyone would call short', back = { back: true, assigned: true, fixed: [problem, 'Problem 2'], left: [problem], note: 'The list comes from another service, which this project cannot change. '.repeat(2).trim() };
