@@ -133,6 +133,15 @@ test('screens that break are never excused, and the rest only with a note that t
   assert.equal((await photographAfter(dir, 'It fits only this way.')).left.length, 1); assert.equal(useData(dir).note, 'It fits only this way.'); size = '15px';
 });
 
+test('a screen that is not there any more needs a note, and one that always answered 404 is a screen like any other', async t => {
+  let gone = false; const app = createServer((q, r) => r.writeHead(q.url === '/spa' || gone && q.url === '/two' ? 404 : 200, { 'content-type': 'text/html' }).end('<!doctype html><title>x</title><p style="font:15px Arial">x<a href="/two">a</a><a href="/spa">b</a>'));
+  await new Promise(r => app.listen(0, '127.0.0.1', r)); t.after(() => app.close());
+  const dir = tempProject(`http://127.0.0.1:${app.address().port}`, { phone: false }); await crawl(dir, readState(dir, 'config'));
+  designFor(dir); onlyDesign(dir); openLine(dir); accepted(dir); useDesign(dir, { of: designData(dir).sent.sentAt }); nextStep(dir);
+  assert.equal((await photographBefore(dir)).screens, 3); gone = true; await assert.rejects(photographAfter(dir), /\/two on a desktop: it is not there any more \(404\)/);
+  assert.equal((await photographAfter(dir, 'Another fix removed it.')).left.length, 1); const two = useData(dir).screens.find(s => s.url.endsWith('/two')); assert.deepEqual([two.after, two.changed], [{}, {}]);
+});
+
 test('every screen is pictured before and after, and old values left behind are caught', async t => {
   let css = { size: '14px', low: '#111111' }, lost = false;
   const app = createServer((q, r) => { if (lost && q.url === '/two') return void q.socket.destroy(); r.writeHead(200, { 'content-type': 'text/html' }).end(`<!doctype html><title>${q.url}</title><meta name="viewport" content="width=device-width"><style>body{margin:0;font:15px Arial;color:#17211d}</style>${q.url === '/two' ? `<h1>Two</h1><p style="margin-top:1500px;background:${css.low}">Far below</p>` : `<style>b{font-size:${css.size}}</style><b>Home</b><a href="/two">Two</a>`}`); });

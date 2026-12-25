@@ -85,25 +85,28 @@ const working = dir => {
   throw new Error('There is nothing to change on the screens now. "uxmate review" says when the person asks for the design system there.');
 };
 /**
- * Takes a picture of each screen, on a desktop and on one phone, in a folder of its own. A page that shows an error, or
- * leads somewhere else, was not the screen that was asked for.
+ * Takes a picture of each screen, on a desktop and on one phone, in a folder of its own. A page that leads somewhere else,
+ * or that is not there any more, is not the screen that was asked for. Some servers answer 404 for a page that is fine, so
+ * only one that did not do so before is gone.
  */
 async function photograph(dir, screens, device) {
-  const config = readState(dir, 'config'), folder = `${FOLDER}/${Date.now()}`, shots = new Map(screens.map(s => [s.url, {}])), styles = [], missed = [];
+  const config = readState(dir, 'config'), folder = `${FOLDER}/${Date.now()}`, shots = new Map(screens.map(s => [s.url, {}])), answers = new Map(screens.map(s => [s.url, {}])), styles = [], missed = [];
   try {
     for (const [on, size] of [['desktop'], ...device ? [['phone', device]] : []]) {
       mkdirSync(join(stateDir(dir), folder, on), { recursive: true });
-      const miss = (url, why, broken = false) => missed.push({ url, on, why, broken });
-      await reopen(dir, config, size, screens, async (driver, { url }, n) => {
+      const miss = (url, why, state) => missed.push({ url, on, why, state });
+      await reopen(dir, config, size, screens, async (driver, { url, before, answers: was }, n) => {
         const landed = normalise(driver.location(), config.baseUrl), status = driver.status();
-        if (status >= 400) return miss(url, `it answered with an error (${status})`, true);
-        if (landed !== normalise(url, config.baseUrl)) return miss(url, `it leads to ${landed}`);
+        if (status >= 500) return miss(url, `it answered with an error (${status})`, 'broken');
+        if (status >= 400 && before && !was?.[on]) return miss(url, `it is not there any more (${status})`, 'gone');
+        if (landed !== normalise(url, config.baseUrl)) return miss(url, `it leads to ${landed}`, 'gone');
+        if (status >= 400) answers.get(url)[on] = status;
         const file = `${folder}/${on}/${String(n + 1).padStart(3, '0')}.png`; await driver.screenshot(join(stateDir(dir), file), { whole: true });
         shots.get(url)[on] = file; styles.push(await readStyles(driver, url, on));
-      }, ({ url }, e) => miss(url, e.message), () => {});
+      }, ({ url }, e) => miss(url, e.message, 'closed'));
     }
   } catch (e) { rmSync(join(stateDir(dir), folder), { recursive: true, force: true }); throw e; }
-  return { folder, shots, styles, missed };
+  return { folder, shots, answers, styles, missed };
 }
 /** Deletes the pictures of earlier rounds, once the new ones are saved. */
 const onlyKeep = (dir, { screens, last }) => {
@@ -119,8 +122,8 @@ const lost = m => `${m.url} on ${m.on === 'phone' ? 'a phone' : 'a desktop'}: ${
  */
 export async function photographBefore(dir, note = '') {
   const use = working(dir); if (use.screens) return { screens: use.screens.length, again: true };
-  const pages = [...new Map(readState(dir, 'exploration').pages.map(p => [p.url, p])).values()], [device] = phonesFor(readState(dir, 'config')), { folder, shots, styles, missed } = await photograph(dir, pages, device);
-  const screens = pages.flatMap(({ url, title }) => Object.keys(shots.get(url)).length ? [{ url, title, before: shots.get(url) }] : []), closed = missed.filter(m => !m.broken);
+  const pages = [...new Map(readState(dir, 'exploration').pages.map(p => [p.url, p])).values()], [device] = phonesFor(readState(dir, 'config')), { folder, shots, answers, styles, missed } = await photograph(dir, pages, device);
+  const screens = pages.flatMap(({ url, title }) => Object.keys(shots.get(url)).length ? [{ url, title, before: shots.get(url), answers: answers.get(url) }] : []), closed = missed.filter(m => m.state !== 'broken');
   if (!screens.length || closed.length && !note.trim()) {
     rmSync(join(stateDir(dir), folder), { recursive: true, force: true });
     throw new Error(`These screens could not be pictured, and that cannot be done later:\n- ${missed.map(lost).join('\n- ')}\nRun this again once they open. To go on without them, say why with --note "...".`);
@@ -132,26 +135,26 @@ export async function photographBefore(dir, note = '') {
 
 /**
  * Takes the pictures again and gives them to the person. What was missed stops it, unless `note` says why that is right.
- * The person sees that note. No note excuses a screen that is gone.
+ * The person sees that note. No note excuses a screen that is broken.
  */
 export async function photographAfter(dir, note = '') {
   const use = working(dir); if (!use.screens) throw new Error('There are no pictures from before. Undo your changes to the screens, run "uxmate design --before", and make them again.');
   const undo = use.ask === 'undo', path = f => join(stateDir(dir), f), { folder, shots, styles, missed } = await photograph(dir, use.screens, PHONES.find(p => p.id === use.device));
   try {
-    const gone = missed.filter(m => use.screens.find(s => s.url === m.url).before[m.on]);
-    if (gone.length) throw new Error(`These screens opened before, and not now:\n- ${gone.map(lost).join('\n- ')}\nCheck that the app runs, and what your changes did to them.`);
+    const known = missed.filter(m => use.screens.find(s => s.url === m.url).before[m.on]), broken = known.filter(m => m.state !== 'gone');
+    if (broken.length) throw new Error(`These screens opened before, and not now:\n- ${broken.map(lost).join('\n- ')}\nCheck that the app runs, and what your changes did to them.`);
     const browser = await launchBrowser(dir), page = await browser.newPage(), screens = [];
     try {
       for (const s of use.screens) {
         const after = shots.get(s.url), changed = {};
-        for (const on of Object.keys(s.before)) changed[on] = await differ(page, path(s.before[on]), path(after[on]));
+        for (const on of Object.keys(s.before).filter(x => after[x])) changed[on] = await differ(page, path(s.before[on]), path(after[on]));
         screens.push({ ...s, after, changed });
       }
     } finally { await browser.close(); }
     const different = screens.filter(s => Object.values(s.changed).some(Boolean));
-    const left = undo ? different.map(s => `${s.url} still looks different from before.`)
+    const left = [...known.map(lost), ...undo ? different.map(s => `${s.url} still looks different from before.`)
       : [...styles.filter(s => s.unread).map(s => `The styles of ${s.screen.split('?')[0]} could not be read on ${s.on === 'phone' ? 'a phone' : 'a desktop'}, so look for old values there yourself.`),
-        ...movesOf(inProject(dir)).flatMap(m => { const on = seenIn(m, styles); return on.length ? [`The ${m.what} ${m.from} is still on ${on.join(', ')}. It becomes ${m.to}, "${m.name}".`] : []; })];
+        ...movesOf(inProject(dir)).flatMap(m => { const on = seenIn(m, styles); return on.length ? [`The ${m.what} ${m.from} is still on ${on.join(', ')}. It becomes ${m.to}, "${m.name}".`] : []; })]];
     const why = undo ? 'If something else changed them, such as another fix or new data, leave that alone and' : 'If one is right as it is,';
     if (left.length && !note.trim()) throw new Error(`${undo ? 'Not everything is back' : 'Not everything is done'}:\n- ${left.join('\n- ')}\nCheck that the app runs your new code, change these and run this again. ${why} say why with --note "...". The person sees that.`);
     // Pictures that replace others the person may be looking at are a round of their own.
