@@ -108,6 +108,12 @@ test('the stage follows the files, and ignores what an earlier audit left', asyn
   assert.deepEqual([at().stage, at().shows], [0, []]);
 });
 
+test('what is saved right after an audit starts counts, though files are dated by a clock that runs a little behind', async t => {
+  const now = Date.now; t.mock.method(Date, 'now', () => now() + 4);
+  const dir = await project(); writeState(dir, 'inventory', inventory);
+  assert.equal(progress(dir).stage, 1);
+});
+
 test('screens and workflows arrive in the open page, and nothing can be judged yet', async t => {
   const dir = await project(), { url } = await live(t, dir), { page, errors, loads } = await watch(t, url);
   await page.locator('#dock').getByText('Reading the code').waitFor();
