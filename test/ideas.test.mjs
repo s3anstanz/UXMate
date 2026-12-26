@@ -38,6 +38,20 @@ test('each idea is drawn on the running app, and only ones that show are kept', 
   write(); await drawIdeas(dir); assert.equal(ideasData(dir), null); assert.ok(files.every(f => !existsSync(join(dir, '.uxmate', f))));
 });
 
+test('an idea drawn on one screen is gone before the next, where both are one document', async t => {
+  const html = `<!doctype html><title>App</title><style>body{background:#ffe0c0}</style><h1></h1><a href="#/one">One</a> <a href="#/two">Two</a><script>const show=()=>{document.querySelector('h1').textContent=location.hash||'Start';document.querySelector('h1').className=location.hash.slice(2)};let at;const look=()=>{if(at!==location.hash){at=location.hash;show()}setTimeout(look,30)};look()</script>`;
+  const app = createServer((q, r) => r.writeHead(200, { 'content-type': 'text/html' }).end(html)); await new Promise(r => app.listen(0, '127.0.0.1', r)); t.after(() => app.close());
+  const dir = tempProject(`http://127.0.0.1:${app.address().port}`, { phones: [] }); await crawl(dir, readState(dir, 'config')); const seen = readState(dir, 'styles/crawl'); designFor(dir); openLine(dir); acceptDesign(dir, { hash: designData(dir).hash }); nextStep(dir); writeState(dir, 'styles/crawl', seen);
+  writeState(dir, 'design-ideas', { ideas: [idea('two', '.two{padding:40px}', { screen: '/#/two' }), idea('page', 'body{background:#fff}', { screen: '/#/two' })] }); const { ideas, all } = await drawIdeas(dir); assert.equal(all, 3); assert.deepEqual(ideas.map(i => i.screens), [1, 3]);
+});
+
+test('a chart, a moving drawing and a note about JavaScript are no part of an idea', async t => {
+  const html = `<!doctype html><title>App</title><style>body{margin:20px}</style><noscript>Please turn on JavaScript.</noscript><svg width="100" height="30"><rect width="20" height="20"><animate attributeName="x" from="0" to="80" dur="1.3s" repeatCount="indefinite"/></rect></svg><div class="chart"><canvas width="300" height="150">No chart</canvas></div><script>const c=document.querySelector('canvas').getContext('2d');c.fillStyle='green';c.fillRect(0,0,300,150)</script>`;
+  const app = createServer((q, r) => r.writeHead(200, { 'content-type': 'text/html' }).end(html)); await new Promise(r => app.listen(0, '127.0.0.1', r)); t.after(() => app.close());
+  const dir = tempProject(`http://127.0.0.1:${app.address().port}`, { phones: [] }); await crawl(dir, readState(dir, 'config')); const seen = readState(dir, 'styles/crawl'); designFor(dir); openLine(dir); acceptDesign(dir, { hash: designData(dir).hash }); nextStep(dir); writeState(dir, 'styles/crawl', seen);
+  writeState(dir, 'design-ideas', { ideas: [idea('none', '.none{color:red}'), idea('chart', '.chart{display:flex}'), idea('note', 'body{display:flow-root}')] }); await assert.rejects(drawIdeas(dir), /"A none" changes nothing[^]*"A chart" changes nothing[^]*"A note" changes nothing/);
+});
+
 /** A project whose design system is written, with two ideas drawn for it. */
 function project() {
   const dir = projectWith([flow('a')]); designFor(dir); openLine(dir); allDone(dir); acceptDesign(dir, { hash: designData(dir).hash }); nextStep(dir); finishDesign(dir);

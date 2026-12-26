@@ -50,6 +50,8 @@ export async function drawIdeas(dir) {
           }
           shots.push({ page, on, before, after });
         } finally { await driver.freeze(false); }
+        // Two screens can be one document. The next one must start without this idea, and with the timers that stopping its scripts ended.
+        if (n < pages.length - 1) await driver.leave();
       }, ({ url }, e) => miss(url, e.message));
     }
     const browser = await launchBrowser(dir), tab = await browser.newPage();
