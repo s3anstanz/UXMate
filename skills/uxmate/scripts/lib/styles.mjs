@@ -58,9 +58,8 @@ export function inventory(dir) {
   // "Only on phones" is only worth saying when the same crawl or walk also read that screen on a desktop.
   const screens = new Set(), unread = new Set(), seen = new Map();
   const add = (key, item, { screen, on, both }) => {
-    const { n, inline = 0, ...what } = item, e = seen.get(key) ?? { ...what, on: new Map(), sizes: new Set(), codes: new Set(), both: false, inline: true };
-    // Things that look the same can be written differently in the code, and each way is kept.
-    if (what.code) e.codes.add(what.code);
+    const { n, inline = 0, codes = [], ...what } = item, e = seen.get(key) ?? { ...what, on: new Map(), sizes: new Set(), codes: new Set(), both: false, inline: true };
+    for (const code of codes) e.codes.add(code);
     e.sizes.add(on); e.both ||= both;
     e.on.set(screen, Math.max(e.on.get(screen) ?? 0, n));
     e.inline &&= inline === n;
@@ -71,7 +70,14 @@ export function inventory(dir) {
     if (s.unread) { unread.add(screen); continue; }
     screens.add(screen);
     for (const v of s.values) add(`${v.kind} ${v.value}`, v, s);
-    for (const c of s.components) add(`${c.kind} ${JSON.stringify(c.look)}`, c, s);
+    // Things that look the same can be written differently in the code. They are one component, and each way is kept.
+    const looks = new Map();
+    for (const c of s.components) {
+      const key = `${c.kind} ${JSON.stringify(c.look)}`, same = looks.get(key) ?? { ...c, n: 0, codes: [] };
+      same.n += c.n; same.codes.push(c.code);
+      looks.set(key, same);
+    }
+    for (const [key, c] of looks) add(key, c, s);
   }
   const all = [...seen.values()].map(({ on, sizes, codes, both, inline, ...what }) => ({ ...what, ...(codes.size ? { codes: [...codes].sort(), where: [...on.keys()] } : {}), uses: [...on.values()].reduce((a, b) => a + b, 0), screens: on.size, ...(both && sizes.size === 1 ? { only: [...sizes][0] } : {}), ...(inline ? { content: true } : {}) }))
     .sort((a, b) => b.uses - a.uses || b.screens - a.screens || (a.value ?? a.code).localeCompare(b.value ?? b.code));

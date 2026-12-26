@@ -1,7 +1,7 @@
 /**
  * Reads how the current screen looks: its colors, text, corners, spacing and components, each with how often it shows.
  * It runs inside the page and takes no words from it.
- * With `each`, every component is one of its own, with an id that it keeps for as long as the page is open. Without it, those that look the same are one.
+ * With `each`, every component is one of its own, with an id that it keeps for as long as the page is open. Without it, those that look the same and are written the same are one.
  * A label is one at any height then, since an idea can change its height.
  */
 export const PAGE_STYLES = each => {
@@ -117,7 +117,8 @@ export const PAGE_STYLES = each => {
       fill, line: lines[0], corner: corners[0], shadow, padding: [s.paddingTop, s.paddingRight].map(v => `${px(v)}px`).join(' '),
       ...(w ? { text: hex(w.color), size: `${px(w.fontSize)}px`, weight: w.fontWeight } : {}),
     }).filter(([, v]) => v !== undefined));
-    const id = each ? idOf(el) : undefined, key = JSON.stringify([kind, look, id]), seen = components.get(key) ?? { ...each ? { id } : {}, kind, look, n: 0, code: `${el.tagName.toLowerCase()}${[...el.classList].map(c => `.${c}`).join('')}`.slice(0, 200) };
+    const id = each ? idOf(el) : undefined, code = `${el.tagName.toLowerCase()}${[...el.classList].map(c => `.${c}`).join('')}`.slice(0, 200);
+    const key = JSON.stringify([kind, look, code, id]), seen = components.get(key) ?? { ...each ? { id } : {}, kind, look, n: 0, code };
     seen.n++;
     components.set(key, seen);
   };
