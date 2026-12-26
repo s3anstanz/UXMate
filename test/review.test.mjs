@@ -771,11 +771,11 @@ test('a better way in the text list opens on its own workflow', async t => {
 test('a workflow that comes back keeps what was skipped, and says what is left', async t => {
   const small = { problem: 'Gray text', why: 'Hard to read', severity: 'low' };
   const line = { run: 1, open: true, items: [{ id: 'a', sentAt: new Date().toISOString(), state: 'done', test: true, assigned: true, steps: ['Step one'], notes: '', fixes: [{ stepId: 'one', problem: 'Extra screen' }], skipped: [{ stepId: 'one', problem: 'Gray text' }], fixed: ['Wrong total'], left: ['Extra screen'], back: true, note: 'It comes from another service.' }] };
-  const { page, dir } = await board(t, [flow('a', { steps: [step('one', [], { ...shot('one'), friction: [...friction, small] })] }), flow('b')], { setup: dir => writeState(dir, 'line', line) }), list = listOf(page);
+  const { page, dir } = await board(t, [flow('a', { steps: [step('one', [], { ...shot('one'), friction: [...friction, small], expect: { name: 'Saved' }, checked: [{ passed: false, saw: 'Nothing' }] })] }), flow('b')], { setup: dir => writeState(dir, 'line', line) }), list = listOf(page);
   const picked = async problem => list.getByRole('group', { name: `What to do about: ${problem}` }).locator('[aria-pressed=true]').innerText();
   await page.locator('#labels .place').getByText('Back from your agent, 2 problems left').waitFor();
   await visit(page, /Flow a/);
-  await list.getByText('Wrong total').waitFor(); await list.getByText('It comes from another service.').waitFor(); await list.getByText('Medium · not fixed yet').waitFor();
+  await list.getByText('Wrong total').waitFor(); await list.getByText('It comes from another service.').waitFor(); await list.getByText('In the latest recording, “Step one” did not work.').waitFor(); await list.getByText('Medium · not fixed yet').waitFor();
   assert.deepEqual([await picked('Extra screen'), await picked('Gray text')], ['Skip', 'Skip'], 'what the agent could not fix is not sent again by itself');
   await list.getByRole('group', { name: 'What to do about: Extra screen' }).getByRole('button', { name: 'Fix it' }).click();
   await page.locator('#dock').getByRole('heading', { name: 'What next for “Flow a”?' }).waitFor();

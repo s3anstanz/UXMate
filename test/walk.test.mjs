@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { startSampleApp } from '../sample-app/server.mjs';
 import { walk } from '../skills/uxmate/scripts/lib/walk.mjs';
 import { readState, workflowHash, writeState } from '../skills/uxmate/scripts/lib/state.mjs';
+import { failing } from '../skills/uxmate/scripts/lib/standing.mjs';
 import { tempProject } from './helpers.mjs';
 
 const step = (id, label, action, next = []) => ({ id, label, ...(action ? { action } : {}), friction: [], next: next.map(to => ({ to, label: 'go' })) });
@@ -297,6 +298,18 @@ test('a project that is not meant for phones can leave them out', async t => {
   const { dir, saved } = await setup(t, [step('home', 'Open tasks', { type: 'goto', url: '/tasks' })], { phone: false });
   assert.equal((await walk(dir, 'w')).phone, undefined);
   assert.equal(saved()[0].phone, undefined);
+});
+
+test('a failure on a phone is gone once phones are turned off, and a step the audit may not take never counts as one', async t => {
+  const { dir, saved } = await setup(t, [step('open', 'Open', { type: 'goto', url: '/login' }, ['off']), step('off', 'Open sign in', { type: 'goto', url: '/new' })], { offLimits: ['/new'], phones: ['iphone-se'] });
+  const state = readState(dir, 'workflows'), broken = { device: 'iphone-se', missed: 'Could not be performed. No link "Menu"' };
+  Object.assign(state.workflows[0].steps[0], { phone: broken, otherPhones: { 'iphone-air': broken } }); writeState(dir, 'workflows', state);
+  writeState(dir, 'config', { ...readState(dir, 'config'), phone: false });
+  assert.deepEqual(failing(state.workflows[0]), ['open on iphone-se', 'open on iphone-se']);
+  await walk(dir, 'w');
+  assert.match(saved()[1].missed, /^Not performed\..*off limits/); assert.deepEqual(failing({ steps: saved() }), []);
+  const away = readState(dir, 'workflows'); away.workflows[0].steps[1].action.url = 'https://example.com/'; writeState(dir, 'workflows', away); await walk(dir, 'w');
+  assert.match(saved()[1].missed, /^Not performed\..*another site/);
 });
 
 test('expected outcomes are checked after each step, and one that is not seen is reported', async t => {

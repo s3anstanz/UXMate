@@ -63,7 +63,9 @@ export function outcomes(steps, results) {
 
 /** Why a step has no screenshot, for the person looking at the board. */
 function whyMissed({ error }) {
-  if (/^Refused /.test(error)) return 'Not performed. It could delete, buy, or sign out, and that is turned off for this run.';
+  if (/ is off limits for this audit/.test(error)) return 'Not performed. It opens a part of the app that is off limits for this audit.';
+  if (/ is not an allowed host$/.test(error)) return 'Not performed. It leads to another site, and this audit stays in the app.';
+  if (/^(Refused|Blocked risky) /.test(error)) return 'Not performed. It could delete, buy, or sign out, and that is turned off for this run.';
   if (/^Not reached: an earlier check/.test(error)) return 'Not reached, because an earlier check failed.';
   if (/^Not reached/.test(error)) return 'Not reached, because an earlier step was not performed.';
   return `Could not be performed. ${error}`;
@@ -294,10 +296,13 @@ async function record(dir, workflowId, { screens = ['desktop', 'phone'], from = 
   }
   const phones = screens.includes('phone') ? phonesFor(config) : [];
   if (screens.includes('phone')) tried.push('phone');
-  if (phones.length) {
+  // Phones that were turned off leave nothing behind, or their old recordings would count forever.
+  if (screens.includes('phone')) {
     rmSync(join(root, 'phone'), { recursive: true, force: true });
     rmSync(join(root, 'phones'), { recursive: true, force: true });
     workflow.steps.forEach(step => { delete step.phone; delete step.otherPhones; });
+  }
+  if (phones.length) {
     out.otherPhones = [];
     for (const [i, device] of phones.entries()) {
       // The main phone keeps its old place, so researchers and earlier runs find it. Other phones sit beside it.

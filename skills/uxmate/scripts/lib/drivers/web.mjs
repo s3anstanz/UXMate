@@ -414,7 +414,8 @@ export async function openWeb(dir, config, { phone = false, signedOut = false, v
     asksToSignIn: () => walled,
     async start() {
       const before = refused.length;
-      try { await goto(config.baseUrl); walled = await asksToSignIn(page, config); if (session && walled) throw askedAgain(); }
+      // With a sign-in, goto() has already stopped at a wall. A login form it let through is only part of the app's first page.
+      try { await goto(config.baseUrl); walled = !session && await asksToSignIn(page, config); }
       catch (e) { walled ||= Boolean(e.walled) || refused.length > before && !isOffLimits(refused.at(-1), config); expired = Boolean(session) && walled; throw e; }
     },
     goto,

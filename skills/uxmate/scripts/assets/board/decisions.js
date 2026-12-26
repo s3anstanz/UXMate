@@ -227,10 +227,11 @@ function heading(w, { list, ideas, better, onIdeas, held }) {
 const restepped = w => { const i = lineOf(w); return !!i && !w.added && i.state === 'done' && i.back && i.test && !i.assigned && !X.ok[w.id]; };
 /** What came of the fixes the person sent. */
 function becameOf(w, { fixed = [], left = [], note }) {
-  const checks = lineOf(w).assigned ? testsOn(w.id)?.checks ?? [] : [], missed = checks.filter(c => c.outcome === 'blocked').length;
-  if (!fixed.length && !left.length && !note && !checks.length && !restepped(w)) return null;
+  const checks = lineOf(w).assigned ? testsOn(w.id)?.checks ?? [] : [], missed = checks.filter(c => c.outcome === 'blocked').length, broken = failingSteps({ steps: w.all });
+  if (!broken.length && !fixed.length && !left.length && !note && !checks.length && !restepped(w)) return null;
   return h('section', { class: 'became' }, fixed.length ? [h('h3', {}, 'Your agent fixed'), h('ul', {}, fixed.map(t => h('li', {}, icon('right'), t)))] : null,
     note || left.length ? [h('h3', {}, left.length ? `${plural(left.length, 'problem')} not fixed` : 'Your agent says'), note ? h('p', {}, note) : null] : null,
+    broken.length ? h('p', {}, `In the latest recording, ${broken.map(s => `“${s.label}”`).join(' and ')} did not work.`) : null,
     restepped(w) ? h('p', {}, 'Not tested yet. The fix changed the steps, so check them first.') : null,
     checks.length ? h('p', { class: 'soft' }, `Tested with ${plural(checks.length, 'check')}${missed ? `. ${missed} could not be done` : ''}.`) : null);
 }
