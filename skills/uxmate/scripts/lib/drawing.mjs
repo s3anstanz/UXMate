@@ -38,19 +38,17 @@ export async function drawIdeas(dir) {
       await reopen(dir, config, size, pages, async (driver, page, n) => {
         if (driver.status() >= 500 || normalise(driver.location(), config.baseUrl) !== normalise(page.url, config.baseUrl)) return miss(page.url, 'it did not open as before');
         const draw = async name => { const file = `${folder}/${on}/${n}-${name}.png`; await driver.screenshot(root(file), { whole: true }); return file; };
-        const unread = async () => (await readStyles(driver, page.url, on)).components.flatMap(c => hardToRead({ components: [c] }).map(h => ({ ...h, n: c.n }))), worse = (list, h) => list.filter(o => o.kind === h.kind && o.code === h.code && o.has <= h.has).reduce((n, o) => n + o.n, 0), after = {};
-        // The first picture only waits until the page has settled. From then on nothing but an idea can change it.
-        await draw('before'); await driver.freeze(true);
-        try {
-          const before = await draw('before'), was = await unread();
-          for (const i of ideas) {
-            await driver.restyle(i.css); after[i.id] = await draw(`idea-${i.id}`);
-            // What was as hard to read before is a problem of the app, and not of the idea.
-            const now = await unread(); for (const h of now.filter(h => worse(now, h) > worse(was, h))) hard.push(`"${i.title}" on ${page.url}: ${h.kind} text ${h.text} on ${h.fill} has a contrast of ${h.has}, and needs ${h.needs}`);
-          }
-          shots.push({ page, on, before, after });
-        } finally { await driver.freeze(false); }
-        // Two screens can be one document. The next one must start without this idea, and with the timers that stopping its scripts ended.
+        const unread = async () => (await readStyles(driver, page.url, on, { each: true })).components.flatMap(c => hardToRead({ components: [c] }).map(h => ({ ...h, id: c.id }))), after = {};
+        // The first picture only waits until the page has settled. From then on hardly anything but an idea can change it.
+        await draw('before'); await driver.freeze();
+        const before = await draw('before'), was = await unread();
+        for (const i of ideas) {
+          await driver.restyle(i.css); after[i.id] = await draw(`idea-${i.id}`);
+          // What was as hard to read before is a problem of the app, and not of the idea.
+          const now = await unread(); for (const h of now.filter(h => !was.some(o => o.id === h.id && o.has <= h.has))) hard.push(`"${i.title}" on ${page.url}: ${h.kind} text ${h.text} on ${h.fill} has a contrast of ${h.has}, and needs ${h.needs}`);
+        }
+        shots.push({ page, on, before, after });
+        // Two screens can be one document. The next one must start without this idea, and with timers of its own.
         if (n < pages.length - 1) await driver.leave();
       }, ({ url }, e) => miss(url, e.message));
     }

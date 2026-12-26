@@ -186,7 +186,6 @@ export async function openWeb(dir, config, { phone = false, signedOut = false, v
   // It happens once for each page that loads, so it says nothing about data a click asks for later on the same page.
   // Follow those requests here, by when they started.
   const net = await context.newCDPSession(page), asking = new Map();
-  const scripts = on => net.send('Emulation.setScriptExecutionDisabled', { value: !on });
   net.on('Network.requestWillBeSent', e => { if (['XHR', 'Fetch'].includes(e.type)) asking.set(e.requestId, Date.now()); });
   for (const over of ['Network.loadingFinished', 'Network.loadingFailed']) net.on(over, e => asking.delete(e.requestId));
   // A stream of events stays open for good, so it is never waited for.
@@ -480,19 +479,19 @@ export async function openWeb(dir, config, { phone = false, signedOut = false, v
       return passed ? { passed } : { passed, saw: `The page was ${page.url()}` };
     },
     tree: () => page.evaluate(PAGE_CONTROLS),
-    styles: () => page.evaluate(PAGE_STYLES),
+    styles: ({ each = false } = {}) => page.evaluate(PAGE_STYLES, each),
+    /** Puts CSS on top of the page's own, in place of what was put there before. It works where the app forbids styles from elsewhere. */
+    restyle: css => page.evaluate(text => { const s = window.__uxmateStyle ??= new CSSStyleSheet(); s.replaceSync(text); document.adoptedStyleSheets = [...document.adoptedStyleSheets.filter(x => x !== s), s]; }, css),
     /**
-     * Puts CSS on top of the page's own, in place of what was put there before, and leaves the page's scripts stopped. It works where the app forbids styles from elsewhere.
-     * The new layout is made while scripts are on, because without them a chart turns into its fallback text and "Please turn on JavaScript" shows.
+     * Ends the timers of the page and pauses its moving drawings, so nothing moves between two pictures. They never come back, so leave the page after.
+     * Its scripts stay on, because a chart draws itself again when its size changes.
      */
-    async restyle(css) {
-      await scripts(true);
-      try { await page.evaluate(text => { const s = window.__uxmateStyle ??= new CSSStyleSheet(); s.replaceSync(text); document.adoptedStyleSheets = [...document.adoptedStyleSheets.filter(x => x !== s), s]; document.documentElement.getBoundingClientRect(); }, css); } finally { await scripts(false); }
-    },
-    /** Stops the page's own scripts and moving drawings, so nothing moves or loads between two pictures. The next page needs scripts back on. */
-    async freeze(on) {
-      if (on) await page.evaluate(() => { for (const s of document.querySelectorAll('svg')) if (!s.ownerSVGElement) s.pauseAnimations(); });
-      await scripts(!on);
+    async freeze() {
+      const still = () => {
+        const pause = root => { for (const el of root.querySelectorAll('*')) { if (el.localName === 'svg' && !el.ownerSVGElement) el.pauseAnimations(); if (el.shadowRoot) pause(el.shadowRoot); } }; pause(document);
+        for (const [start, stop] of [[setTimeout, clearTimeout], [requestAnimationFrame, cancelAnimationFrame], [requestIdleCallback, cancelIdleCallback]]) for (let id = start(() => {}); id > 0; id--) stop(id);
+      };
+      await Promise.all(page.frames().map(f => f.evaluate(still).catch(() => {}))); // a frame can go away meanwhile
     },
     /** Leaves the page, so the next one starts afresh even where the app keeps all its screens in one document. */
     leave: () => page.goto('about:blank'),

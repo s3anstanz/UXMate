@@ -45,11 +45,22 @@ test('an idea drawn on one screen is gone before the next, where both are one do
   writeState(dir, 'design-ideas', { ideas: [idea('two', '.two{padding:40px}', { screen: '/#/two' }), idea('page', 'body{background:#fff}', { screen: '/#/two' })] }); const { ideas, all } = await drawIdeas(dir); assert.equal(all, 3); assert.deepEqual(ideas.map(i => i.screens), [1, 3]);
 });
 
+test('an idea that makes one button easier to read is not blamed for the others', async t => {
+  const html = `<!doctype html><title>App</title><style>button{background:#eee;color:#aaa}</style><button class="one">One</button> <button class="two">Two</button> <button class="two">Three</button>`;
+  const app = createServer((q, r) => r.writeHead(200, { 'content-type': 'text/html' }).end(html)); await new Promise(r => app.listen(0, '127.0.0.1', r)); t.after(() => app.close());
+  const dir = tempProject(`http://127.0.0.1:${app.address().port}`, { phones: [] }); await crawl(dir, readState(dir, 'config')); const seen = readState(dir, 'styles/crawl'); designFor(dir); openLine(dir); acceptDesign(dir, { hash: designData(dir).hash }); nextStep(dir); writeState(dir, 'styles/crawl', seen);
+  const write = css => writeState(dir, 'design-ideas', { ideas: [idea('one', css)] }); write('.one{color:#111}'); assert.equal((await drawIdeas(dir)).ideas[0].screens, 1);
+  write('.one{color:#111}.two:last-child{color:#bbb}'); await assert.rejects(drawIdeas(dir), /"A one" on [^]*text #bbbbbb on #eeeeee/, 'though another is easier to read now');
+});
+
 test('a chart, a moving drawing and a note about JavaScript are no part of an idea', async t => {
-  const html = `<!doctype html><title>App</title><style>body{margin:20px}</style><noscript>Please turn on JavaScript.</noscript><svg width="100" height="30"><rect width="20" height="20"><animate attributeName="x" from="0" to="80" dur="1.3s" repeatCount="indefinite"/></rect></svg><div class="chart"><canvas width="300" height="150">No chart</canvas></div><script>const c=document.querySelector('canvas').getContext('2d');c.fillStyle='green';c.fillRect(0,0,300,150)</script>`;
+  const html = `<!doctype html><title>App</title><style>body{margin:20px}.chart{width:300px}.tag{padding:14px;margin:0;background:#eee;color:#aaa}</style><noscript>Please turn on JavaScript.</noscript><svg width="100" height="30"><rect width="20" height="20"><animate attributeName="x" from="0" to="80" dur="1.3s" repeatCount="indefinite"/></rect></svg><p class="tag">Draft</p><x-spin></x-spin><div class="chart"><canvas width="300" height="150">No chart</canvas></div><script>document.querySelector('x-spin').attachShadow({mode:'open'}).append(document.querySelector('svg').cloneNode(true));const box=document.querySelector('.chart'),c=box.firstChild,draw=()=>{const x=c.getContext('2d');x.fillStyle='green';x.fillRect(0,0,c.width,c.height)};draw();new ResizeObserver(()=>{if(c.width!==box.clientWidth){c.width=box.clientWidth;requestAnimationFrame(draw)}}).observe(box)</script>`;
   const app = createServer((q, r) => r.writeHead(200, { 'content-type': 'text/html' }).end(html)); await new Promise(r => app.listen(0, '127.0.0.1', r)); t.after(() => app.close());
   const dir = tempProject(`http://127.0.0.1:${app.address().port}`, { phones: [] }); await crawl(dir, readState(dir, 'config')); const seen = readState(dir, 'styles/crawl'); designFor(dir); openLine(dir); acceptDesign(dir, { hash: designData(dir).hash }); nextStep(dir); writeState(dir, 'styles/crawl', seen);
   writeState(dir, 'design-ideas', { ideas: [idea('none', '.none{color:red}'), idea('chart', '.chart{display:flex}'), idea('note', 'body{display:flow-root}')] }); await assert.rejects(drawIdeas(dir), /"A none" changes nothing[^]*"A chart" changes nothing[^]*"A note" changes nothing/);
+  // The chart draws itself again when it is made wider, and is back as it was for the next idea. A tag that was hard to read before stays the app's own problem, also when it gets smaller.
+  writeState(dir, 'design-ideas', { ideas: [idea('wide', '.chart{width:500px}'), idea('small', '.tag{padding:4px}')] }); const [wide] = (await drawIdeas(dir)).ideas; assert.ok(wide.changed.desktop > 200 * 150 / (1280 * 800) * 0.9, 'the wider part is drawn too');
+  writeState(dir, 'design-ideas', { ideas: [idea('wide', '.chart{width:500px}'), idea('after', '.none{color:red}')] }); await assert.rejects(drawIdeas(dir), e => /"A after" changes nothing/.test(e.message) && !/"A wide"/.test(e.message));
 });
 
 /** A project whose design system is written, with two ideas drawn for it. */

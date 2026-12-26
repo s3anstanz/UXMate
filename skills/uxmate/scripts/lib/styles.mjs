@@ -4,10 +4,10 @@ import { listState, readState, stateDir, writeState } from './state.mjs';
 import { normalise, shapeOf } from './shape.mjs';
 
 /** Reads how a screen looks. A screen that cannot be read is counted, and never stops the crawl or walk it is part of. */
-export async function readStyles(driver, url, on) {
+export async function readStyles(driver, url, on, how) {
   if (!driver.styles) return undefined;
   const screen = shapeOf(normalise(url));
-  try { return { screen, on, ...await driver.styles() }; } catch { return { screen, on, values: [], components: [], unread: true }; }
+  try { return { screen, on, ...await driver.styles(how) }; } catch { return { screen, on, values: [], components: [], unread: true }; }
 }
 
 /**
