@@ -97,7 +97,7 @@ export function describeStyles(x) {
   const block = (name, list) => list.length ? [`${name}: ${list.length}`, ...list.map(row)] : [];
   const look = l => Object.entries(l).map(([k, v]) => `${k} ${v}`).join(', ');
   return [
-    `Read the styles of ${plural(x.screens, 'screen')}.${x.unread ? ` ${plural(x.unread, 'screen')} could not be read.` : ''} Hover, focus, dark mode, icons and embedded pages were not checked.`,
+    `Read the styles of ${plural(x.screens, 'kind')} of screen. Pages that share a layout count as one.${x.unread ? ` ${plural(x.unread, 'screen')} could not be read.` : ''} Hover, focus, dark mode, icons and embedded pages were not checked.`,
     ...Object.entries(JOBS).flatMap(([job, name]) => block(name, x.colors[job])),
     ...Object.entries(NAMES).flatMap(([key, name]) => block(name, x[key])),
     ...(x.components.length ? [`Components: ${x.components.length}`, ...x.components.map(c => `  ${c.kind} ${c.codes.map(code => `<${code}>`).join(' or ')}, ${often(c)}: ${look(c.look)}`)] : []),

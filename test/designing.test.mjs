@@ -11,9 +11,11 @@ import { launchBrowser } from '../skills/uxmate/scripts/lib/drivers/web.mjs';
 import { closeLine, dropOutdated, joinLine, onlyDesign, openLine, toldFinished } from '../skills/uxmate/scripts/lib/line.mjs';
 import { loadMemory } from '../skills/uxmate/scripts/lib/memory.mjs';
 import { nextStep, reviewData, roundOf, startReview } from '../skills/uxmate/scripts/lib/reviewing.mjs';
-import { readState, validate, writeState } from '../skills/uxmate/scripts/lib/state.mjs';
+import { hasState, readState, validate, writeState } from '../skills/uxmate/scripts/lib/state.mjs';
 import { choicesOf, tidied } from '../skills/uxmate/scripts/lib/tidy.mjs';
 import { allDone, designFor, driftedIn, flow, projectWith } from './helpers.mjs';
+
+import { useDesign } from '../skills/uxmate/scripts/lib/using.mjs';
 
 const CLI = new URL('../skills/uxmate/scripts/uxmate.mjs', import.meta.url).pathname;
 const until = async what => { for (let i = 0; i < 200; i++) { const v = await what(); if (v) return v; await new Promise(r => setTimeout(r, 50)); } assert.fail('never happened'); };
@@ -88,6 +90,14 @@ test('taking back a yes to a second proposal leaves the first one finished', asy
     await undo(dir); assert.equal(designData(dir).sent, undefined); assert.equal(designData(dir).after, first);
     writeState(dir, 'design', design); assert.equal(designData(dir).sent.state, 'done');
   }
+});
+
+test('a name the person asked for shows on the board and goes along to the screens', () => {
+  const dir = projectWith([flow('a')]); designFor(dir); openLine(dir); const names = more => writeState(dir, 'design-names', { names: [{ list: 'sizes', id: 'body', name: 'Reading' }, ...more] });
+  names([]); acceptDesign(dir, { hash: designData(dir).hash, note: 'Call the normal text Reading' }); assert.equal(hasState(dir, 'design-names'), false, 'names of an earlier one are not for this one');
+  assert.match(nextStep(dir).todo.join(), /design-names\.json/); names([{ list: 'colors', id: 'nope', name: 'X' }]); assert.throws(() => finishDesign(dir), /not in this design system: colors\/nope/);
+  names([]); finishDesign(dir); assert.equal(hasState(dir, 'design-names'), false); const { sent } = designData(dir); assert.deepEqual(sent.names, [{ list: 'sizes', id: 'body', name: 'Reading' }]);
+  useDesign(dir, { of: sent.sentAt }); const step = nextStep(dir); assert.ok(step.design.sizes.some(s => s.name === 'Reading')); assert.deepEqual([...new Set(step.change.filter(c => c.kind === 'size').map(c => c.name))], ['Reading']);
 });
 
 test('the audit cannot be closed while a design system waits to be written', () => {
@@ -247,7 +257,7 @@ test('the person takes the offer, waits for it and says yes', async t => {
   await page.goto(review.url); await dock.getByText('its styles have drifted: 10 text sizes and 7 kinds of corner').waitFor();
   await press('No thanks'); await dock.getByRole('heading', { name: 'Nothing left to decide' }).waitFor(); assert.equal(loadMemory(dir).noDesign, true);
   await page.getByRole('button', { name: 'More' }).click(); await page.getByRole('button', { name: /^Design system/ }).click();
-  await page.getByText('Seen on 3 screens').waitFor(); await dock.getByRole('button', { name: 'Back' }).waitFor(); await press('Yes, show me one');
+  await page.getByText('Seen on 3 kinds of screen').waitFor(); await dock.getByRole('button', { name: 'Back' }).waitFor(); await press('Yes, show me one');
   await dock.getByRole('heading', { name: /putting your design system together/ }).waitFor(); assert.equal((await review.done).status, 'design-wanted');
   await press('Back to workflows'); await dock.getByRole('button', { name: 'Finish without it' }).waitFor();
   designFor(dir); await press('Take a look'); await page.getByRole('heading', { name: /^What .* looks like$/ }).waitFor();

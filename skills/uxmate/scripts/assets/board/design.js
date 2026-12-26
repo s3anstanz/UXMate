@@ -21,6 +21,8 @@ addEventListener('storage', e => { if (page === 'design' && e.key === tidyKey())
 function openDesign() { giveBack(); hush(); Object.assign(at, { mode: 'home', wf: null, key: null }); page = 'design'; renderPage(); settle({ ms: 0 }); $('#page').scrollTop = 0; }
 /** An element drawn in the app's own style. Each value was read from a screen, and is set as a style, never as HTML. */
 function styled(tag, cls, style, ...kids) { const el = h(tag, { class: cls }, kids); Object.assign(el.style, style); return el; }
+/** The styles are counted once for pages that share a layout, so this is fewer than the number of screens elsewhere. */
+const kinds = n => `${plural(n, 'kind')} of screen`;
 const roundness = v => v === 'round' ? '999px' : v;
 const fontOf = () => { const f = lastDesign.design.fonts[0]?.value; return f ? `${JSON.stringify(f)}, system-ui, sans-serif` : ''; };
 
@@ -63,8 +65,10 @@ function noDesignYet() {
   const names = { sizes: 'text size', weights: 'text weight', fonts: 'font', corners: 'corner' };
   return h('div', { class: 'sheet-of system-of' }, h('h2', {}, 'Design system'), h('p', {}, 'One name for each color, text style and component, so every screen uses the same ones. Your agent can make one from what it saw.'),
     h('section', {}, h('h3', {}, 'Colors used most'), h('ul', { class: 'swatches' }, s.colors.map(c => h('li', {}, styled('i', '', { background: c }), h('small', {}, c))))),
-    h('section', {}, h('h3', {}, `Seen on ${plural(s.screens, 'screen')}`), h('ul', { class: 'plain' }, Object.entries(s.counts).map(([k, n]) => h('li', {}, h('span', {}, h('b', {}, String(n)), h('small', {}, plural(n, names[k]).replace(/^\S+ /, ''))))))));
+    h('section', {}, h('h3', {}, `Seen on ${kinds(s.screens)}`), h('ul', { class: 'plain' }, Object.entries(s.counts).map(([k, n]) => h('li', {}, h('span', {}, h('b', {}, String(n)), h('small', {}, plural(n, names[k]).replace(/^\S+ /, ''))))))));
 }
+/** Which of its three pages the design system is on: the screens before and after, the ideas, or what the app looks like. */
+const designView = () => hasLooks() ? 'screens' : looksOpen() ? 'ideas' : 'system';
 function designPage() {
   if (hasLooks()) return screensPage();
   if (looksOpen()) return [looksPage(), systemPage()];
@@ -72,30 +76,34 @@ function designPage() {
 }
 function systemPage() {
   lastDesign = B.design ?? lastDesign; if (!lastDesign) return noDesignYet();
-  const d = lastDesign, mine = tidy(), locked = !B.design || !!d.sent || sending || usePending(), now = tidied(d.design, mine.keep, d.jobs), choices = choicesOf(d.design);
+  const d = lastDesign, mine = tidy(), locked = !B.design || !!d.sent || sending || usePending(), now = renamed(tidied(d.design, mine.keep, d.jobs), d.sent?.names), choices = choicesOf(renamed(d.design, d.sent?.names));
+  // Once it is written, nothing is left to do here. The page says what was done, in the names only or on the screens too.
+  const written = d.sent?.state === 'done', onScreens = written && B.use?.state === 'done', merged = choices.filter(c => !mine.keep.includes(c.id)).length;
   const part = (title, list, cls, draw) => list.length ? h('section', {}, h('h3', {}, title, ' ', h('small', {}, String(list.length))), h('ul', { class: cls }, list.map(s => h('li', {}, draw(s))))) : null;
   const words = (s, value) => h('span', {}, h('b', {}, s.name), h('small', {}, value));
   const bySize = [...now.sizes].sort((a, b) => parseFloat(b.value) - parseFloat(a.value));
   // Components that share their code cannot be told apart on screen, so what was seen shows once, under all their names.
   const alike = c => JSON.stringify([c.kind, c.looks]), parts = now.components.filter((c, i, all) => all.findIndex(o => alike(o) === alike(c)) === i).map(c => ({ ...c, name: now.components.filter(o => alike(o) === alike(c)).map(o => o.name).join(', ') }));
-  const asks = asked(d.design);
+  const asks = asked(renamed(d.design, d.sent?.names));
   const write = (label, k, value, set) => h('label', { class: 'field' }, label, h('textarea', { rows: 2, 'data-k': k, value, disabled: locked, oninput: e => adjust(t => set(t, e.target.value)) }));
   const choose = (id, on) => { at.problem = ''; adjust(t => { t.keep = t.keep.filter(k => k !== id).concat(on ? [id] : []); }); renderPage(); renderDock(); };
   const choice = c => {
     const kept = mine.keep.includes(c.id);
-    return h('section', {}, h('h3', {}, `${plural(c.now, c.one)}, ${c.then} would do`), h('ul', { class: 'moves' }, c.moves.map(m => h('li', {}, h('span', {}, `${m.from.join(', ')} ${m.from.length === 1 ? 'becomes' : 'become'} ${m.to} (${m.name})`), ['fill', 'line', 'text'].includes(c.id) ? h('span', { class: 'chips', 'aria-hidden': 'true' }, [...m.from, m.to].map(v => styled('i', '', { background: v }))) : null))),
-      d.sent ? h('p', {}, kept ? 'You kept all of them.' : 'You chose to tidy up.') : locked ? null : seg(`${c.one}s`, `tidy-${c.id}`, [['Tidy up', !kept, () => choose(c.id, false), true], ['Keep all', kept, () => choose(c.id, true)]]));
+    return h('section', {}, h('h3', {}, !written ? `${plural(c.now, c.one)}, ${c.then} would do` : kept ? plural(c.now, c.one) : `${plural(c.now, c.one)} became ${c.then}`), written && kept ? null : h('ul', { class: 'moves' }, c.moves.map(m => h('li', {}, h('span', {}, `${m.from.join(', ')} ${written ? 'became' : m.from.length === 1 ? 'becomes' : 'become'} ${m.to} (${m.name})`), ['fill', 'line', 'text'].includes(c.id) ? h('span', { class: 'chips', 'aria-hidden': 'true' }, [...m.from, m.to].map(v => styled('i', '', { background: v }))) : null))),
+      d.sent ? kept || !written ? h('p', {}, kept ? 'You kept all of them.' : 'You chose to tidy up.') : null : locked ? null : seg(`${c.one}s`, `tidy-${c.id}`, [['Tidy up', !kept, () => choose(c.id, false), true], ['Keep all', kept, () => choose(c.id, true)]]));
   };
   return h('div', { class: 'system' },
-    h('div', { class: 'sheet-of' }, h('h2', {}, `What ${B.project} looks like`), h('p', {}, `Found on ${plural(d.screens, 'screen')}.${d.unread ? ` ${plural(d.unread, 'screen')} could not be read.` : ''} Hover, focus and dark mode were not checked.`), B.use?.state === 'back' && !looksOpen() ? agentSays(B.use.note) : null, B.use?.state === 'done' && sentLooks().length ? h('p', {}, `Your screens also have the ideas you took: ${sentLooks().map(i => i.title).join(', ')}. DESIGN.md has their values.`) : null,
+    h('div', { class: 'sheet-of' }, h('h2', {}, `What ${B.project} looks like`), h('p', {}, `Found on ${kinds(d.screens)}. Pages that share a layout, such as two tasks, count as one.${d.unread ? ` ${plural(d.unread, 'screen')} could not be read.` : ''} Hover, focus and dark mode were not checked.`), B.use?.state === 'back' && !looksOpen() ? agentSays(B.use.note) : null, B.use?.state === 'done' && sentLooks().length ? h('p', {}, `Your screens also have the ideas you took: ${sentLooks().map(i => i.title).join(', ')}. DESIGN.md has their values.`) : null,
       part('Colors', now.colors, 'swatches', s => [styled('i', '', { background: s.value }), words(s, s.value)]),
       part('Text sizes', bySize, 'sizes', s => [styled('span', 'big', { fontFamily: fontOf(), fontSize: `min(${s.value}, 48px)` }, s.name), h('small', {}, s.value)]),
       part('Fonts', now.fonts, 'plain', s => words(s, s.value)), part('Text weights', now.weights, 'plain', s => words(s, s.value)),
       part('Corners', now.corners, 'swatches corners', s => [styled('i', '', { borderRadius: roundness(s.value) }), words(s, s.value)]),
       part('Spacing', now.spaces, 'plain', s => words(s, s.value)), part('Shadows', now.shadows, 'swatches', s => [styled('i', 'cast', { boxShadow: s.value }), words(s, '')]),
-      part('Components', parts, 'parts', c => [partSample(c), words(c, plural(c.screens, 'screen'))])),
-    h('div', { class: 'sheet-of tidy' }, h('h2', {}, choices.length ? `${plural(choices.length, 'thing')} to tidy up` : 'Nothing to tidy up'), choices.length ? h('p', {}, 'Each one is already set to what your agent suggests.') : null, choices.map(choice),
-      h('section', {}, asks.map(s => write(`${s.name}: ${s.ask}`, `ask:${s.key}`, mine.answers[s.key] ?? '', (t, v) => { t.answers[s.key] = v; })), write('Anything else?', 'design-note', mine.note, (t, v) => { t.note = v; }))));
+      part('Components', parts, 'parts', c => [partSample(c), words(c, kinds(c.screens))])),
+    h('div', { class: 'sheet-of tidy' }, h('h2', {}, written ? merged ? `${plural(merged, 'thing')} tidied up` : 'Nothing was tidied up' : choices.length ? `${plural(choices.length, 'thing')} to tidy up` : 'Nothing to tidy up'),
+      written ? merged && !onScreens ? h('p', {}, 'Only in the names so far. Your screens still have the old values.') : null : choices.length ? h('p', {}, 'Each one is already set to what your agent suggests.') : null, choices.map(choice),
+      h('section', {}, asks.map(s => write(`${s.name}: ${s.ask}`, `ask:${s.key}`, mine.answers[s.key] ?? '', (t, v) => { t.answers[s.key] = v; })), write('Anything else?', 'design-note', mine.note, (t, v) => { t.note = v; })),
+      narrow() && written && !usePending() && !B.styles?.wanted && WF.length ? h('section', {}, h('p', {}, 'Does your app look different now? Your agent can read it again.'), againButton()) : null));
 }
 /** Says yes, or takes it back. Taking it back gives every answer back, whichever tab it was sent from. */
 async function sendDesign(path) {

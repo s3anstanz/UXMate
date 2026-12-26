@@ -502,6 +502,17 @@ export async function openWeb(dir, config, { phone = false, signedOut = false, v
       const found = role && role !== 'text' ? page.getByRole(role, name ? { name, exact: true } : {}) : page.getByText(name, { exact: true });
       for (const el of await found.all().catch(() => [])) {
         const b = await el.isVisible() && await el.boundingBox();
+        // A heading is often as wide as the page, so its words say better where it is.
+        const words = b && (!role || ['heading', 'text'].includes(role)) ? await el.evaluate(el => {
+          const all = el.getBoundingClientRect(), range = document.createRange(), texts = document.createTreeWalker(el, NodeFilter.SHOW_TEXT), rects = [];
+          while (texts.nextNode()) { range.selectNodeContents(texts.currentNode); rects.push(...[...range.getClientRects()].filter(r => r.width && r.height)); }
+          const left = Math.max(all.left, Math.min(...rects.map(r => r.left))), top = Math.max(all.top, Math.min(...rects.map(r => r.top)));
+          const width = Math.min(all.right, Math.max(...rects.map(r => r.right))) - left, height = Math.min(all.bottom, Math.max(...rects.map(r => r.bottom))) - top;
+          // A marker needs a few pixels to point at, and a control is marked as a whole.
+          if (!rects.length || width < 8 || height < 8 || el.closest('button,a[href],input,select,textarea,label,[role=button],[role=link],[role=tab]')) return null;
+          return width > 0 && height > 0 ? [left - all.left, top - all.top, width, height] : null;
+        }).catch(() => null) : null;
+        if (words) return [b.x + words[0], b.y + words[1], words[2], words[3]];
         if (b) return [b.x, b.y, b.width, b.height];
       }
     },

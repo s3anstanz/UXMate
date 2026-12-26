@@ -602,5 +602,6 @@ addEventListener('resize', () => { sizing ||= requestAnimationFrame(() => {
   if (at.walking) { hush(); at.mode = 'route'; at.key = null; renderDock(); }
   // Drawing the panel again would steal the cursor from someone who is typing.
   renderTop(); if (document.activeElement?.matches('#panel textarea')) { sizeDock(); sizePanel(); } else { renderDock(); if (was !== narrow()) renderDock(); }
+  if (page && was !== narrow()) renderPage(); // some of it is there only in a small window
   layHome(); const open = scene(); if (open) arrange(open); islands.forEach(is => moveCards(is, 0)); Object.assign(cam, view());
 }); });

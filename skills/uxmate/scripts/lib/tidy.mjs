@@ -16,6 +16,9 @@ export const choicesOf = design => KINDS.flatMap(kind => {
   return moves.length ? [{ id: kind.id, one: kind.one, now: all.reduce((n, s) => n + 1 + mergedIn(s).length, 0), then: all.length, moves }] : [];
 });
 
+/** The design system with the names the person asked for instead, each by its list and id. */
+export const renamed = (design, names = []) => names.reduce((d, { list, id, name }) => ({ ...d, [list]: d[list].map(s => s.id === id ? { ...s, name } : s) }), design);
+
 /** What the agent has a question about, each with a key of its own: two styles can raise the same question, and an answer is only about the question it was given to. */
 export const asked = design => [...new Set(KINDS.map(k => k.list)), 'components'].flatMap(list => design[list].filter(s => s.ask).map(s => ({ key: `${list}/${s.id}/${s.ask}`, name: s.name, ask: s.ask })));
 

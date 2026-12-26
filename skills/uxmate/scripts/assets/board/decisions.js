@@ -326,11 +326,14 @@ function ideasPage() {
     flows.map(w => h('section', {}, h('h3', {}, w.title), h('ul', { class: 'ideas' }, problemsOf(w).filter(isIdea).map(p => h('li', {}, h('span', {}, h('b', {}, p.f.problem), h('span', {}, dot(p.f.why)), h('button', { class: 'text', 'data-k': `see:${p.spot}`, 'aria-label': `See the screen: ${p.f.problem}`, onclick: async () => { closePage(); await visit(w.id); openProblem(p); } }, 'See the screen')), shut(w) ? null : fixOrSkip(p)))))));
 }
 function openIdeas() { giveBack(); hush(); Object.assign(at, { mode: 'home', wf: null, key: null }); page = 'ideas'; renderPage(); settle({ ms: 0 }); $('#page').scrollTop = 0; }
+/** Which page of the design system shows. Another one that takes its place starts at the top. */
+let designAt = null;
 function renderPage() {
+  const was = designAt; designAt = page === 'design' ? designView() : null;
   const el = $('#page'); el.hidden = !page; stage.classList.toggle('paged', !!page); stage.inert = !!page; if (!page) return el.replaceChildren();
   el.setAttribute('aria-label', page === 'ideas' ? 'Ideas from testing' : page === 'design' ? 'Design system' : 'What you are sending');
   if (page === 'ideas') return swap(el, ideasPage());
-  if (page === 'design') return swap(el, designPage());
+  if (page === 'design') { swap(el, designPage()); if (was && was !== designAt) el.scrollTop = 0; return; }
   const mine = inStage('ready'), yes = mine.filter(w => !w.added && !reworded(w)), fixes = fixList(mine), way = v => yes.filter(w => wayOf(w) === v), build = way('accept'), rethink = way('retry');
   const redo = mine.filter(reworded), added = mine.filter(w => w.added), out = inStage('out'), open = inStage('check'), said = mine.flatMap(w => notesIn(w).filter(n => !n.problem).map(n => [w, n]));
   const part = (title, sub, ...kids) => h('section', {}, h('h3', {}, title), sub ? h('p', {}, sub) : null, kids);

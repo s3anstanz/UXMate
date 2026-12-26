@@ -6,11 +6,11 @@ import { alone } from './line.mjs';
 import { loadMemory } from './memory.mjs';
 import { hasState, readState, stateDir, writeState } from './state.mjs';
 import { inventory } from './styles.mjs';
-import { asked, choicesOf, tidied } from './tidy.mjs';
+import { asked, choicesOf, renamed, tidied } from './tidy.mjs';
 
 // The design system on the board: what the page shows, what the person answers, and what the agent is sent.
 
-const ANSWER = 'design-answer', ASK = 'design-ask';
+const ANSWER = 'design-answer', ASK = 'design-ask', NAMES = 'design-names';
 const hashOf = design => createHash('sha256').update(JSON.stringify(design)).digest('hex').slice(0, 16);
 /** What the person said yes to. A yes that an earlier audit left behind counts for nothing, but a design system it finished is still there. */
 const answered = dir => { const a = hasState(dir, ANSWER) ? readState(dir, ANSWER) : null; return a?.state === 'done' || a?.run === loadMemory(dir).run ? a : a?.before ?? null; };
@@ -52,11 +52,12 @@ export function designData(dir) {
   // Answers typed on the board are about the proposal after this one. Once another is finished, every tab starts fresh.
   const now = isOpen(answer) ? null : proposed(dir), after = finished(answer)?.sentAt ?? '';
   if (!answer || now && now.made !== answer.shown.made) return now && { ...now, after };
-  const { state, keep, answers, note, sentAt } = answer; return { ...answer.shown, after, sent: { state, keep, answers, note, sentAt, now: answer.run === loadMemory(dir).run } };
+  const { state, keep, answers, note, sentAt, names } = answer; return { ...answer.shown, after, sent: { state, keep, answers, note, sentAt, ...(names ? { names } : {}), now: answer.run === loadMemory(dir).run } };
 }
 
 /** Whether the person asked for a design system in this audit. It holds until one is written, or they finished the review. */
 const hasAsked = dir => hasState(dir, ASK) && readState(dir, ASK).run === loadMemory(dir).run;
+const dropNames = dir => rmSync(join(stateDir(dir), `${NAMES}.json`), { force: true });
 const dropAsk = dir => rmSync(join(stateDir(dir), `${ASK}.json`), { force: true });
 /** The styles that were seen, for a page with no design system on it yet, and whether to offer one. Nothing for an app whose styles were not read. */
 export function stylesData(dir) {
@@ -96,7 +97,7 @@ export const acceptDesign = (dir, { hash, keep = [], answers = {}, note = '' }) 
   if (sent) throw new Error('This design system was already sent to your agent.');
   if (!hash || shown.hash !== hash) throw new Error('Your agent changed the design system in the meantime. Look at it again, then press Yes.');
   delete shown.after;
-  const kinds = choicesOf(shown.design).map(c => c.id);
+  const kinds = choicesOf(shown.design).map(c => c.id); dropNames(dir); // names left from an earlier one are not for this one
   writeState(dir, ANSWER, { run: loadMemory(dir).run, shown, keep: keep.filter(k => kinds.includes(k)), answers, note, sentAt: new Date().toISOString(), state: 'waiting', ...(before ? { before } : {}) });
 });
 /** A new audit starts, and nobody is working on what was sent before it. */
@@ -109,10 +110,10 @@ export const withdrawDesign = (dir, { sentAt }) => alone(dir, () => {
   restore(dir, answer.before); return true;
 });
 /** What the person said yes to, with their choices made and what they wrote. */
-export function agreed({ shown, keep, answers, note }) {
-  const out = tidied(shown.design, keep, shown.jobs);
+export function agreed({ shown, keep, answers, note, names }) {
+  const out = renamed(tidied(shown.design, keep, shown.jobs), names);
   return { design: { ...out, components: out.components.map(c => { const plain = { ...c }; delete plain.looks; delete plain.screens; return plain; }) },
-    answers: asked(shown.design).flatMap(({ key, name, ask }) => answers[key]?.trim() ? [{ about: name, question: ask, answer: answers[key].trim() }] : []), notes: note };
+    answers: asked(renamed(shown.design, names)).flatMap(({ key, name, ask }) => answers[key]?.trim() ? [{ about: name, question: ask, answer: answers[key].trim() }] : []), notes: note };
 }
 /** The design system that is in the project now, or nothing. While a later one waits for an answer or is written, that one comes first. */
 export const inProject = dir => { try { const a = answered(dir); return a?.state === 'done' ? a : null; } catch { return null; } };
@@ -123,11 +124,13 @@ export const takeDesign = dir => alone(dir, () => {
   const answer = answered(dir); if (!isOpen(answer)) return designWanted(dir) ? proposeStep(dir) : null;
   if (answer.state === 'waiting') writeState(dir, ANSWER, { ...answer, state: 'working' });
   return { status: 'design', ...agreed(answer),
-    todo: ['Read references/design.md and do "Write it into the project": add the names and values in the format the project already uses, and change no screen.', 'Values under "merge" are listed so you know what they become if the person wants it on their screens. Do not replace them yet.', '"answers" and "notes" are what the person wrote. Use them to get the names and uses right. Leave .uxmate/design.json as it is, or the person is asked again.', 'Then do "Draw ideas for a better look" there. The person sees them before any screen changes.', 'Then run "uxmate design --done", and "uxmate review" for what is next.'] };
+    todo: ['Read references/design.md and do "Write it into the project": add the names and values in the format the project already uses, and change no screen.', 'Values under "merge" are listed so you know what they become if the person wants it on their screens. Do not replace them yet.', '"answers" and "notes" are what the person wrote. Use them to get the names and uses right. Leave .uxmate/design.json as it is, or the person is asked again. Where you gave something another name than under "design", save that in .uxmate/design-names.json, so the board shows it too.', 'Then do "Draw ideas for a better look" there. The person sees them before any screen changes.', 'Then run "uxmate design --done", and "uxmate review" for what is next.'] };
 });
 /** The agent has written the design system into the project. */
 export const finishDesign = dir => alone(dir, () => {
   const answer = answered(dir);
   if (answer?.state !== 'working') throw new Error('There is no design system to finish. "uxmate review" hands you one once the person says yes to it.');
-  const done = { ...answer, state: 'done' }; delete done.before; writeState(dir, ANSWER, done); dropAsk(dir);
+  const names = hasState(dir, NAMES) ? readState(dir, NAMES).names : [], { design } = agreed(answer), lost = names.filter(n => !design[n.list].some(s => s.id === n.id));
+  if (lost.length) throw new Error(`design-names.json names something that is not in this design system: ${lost.map(n => `${n.list}/${n.id}`).join(', ')}. Use the list and id that "uxmate review" gave you.`);
+  const done = { ...answer, state: 'done', ...(names.length ? { names } : {}) }; delete done.before; writeState(dir, ANSWER, done); dropAsk(dir); dropNames(dir);
 });

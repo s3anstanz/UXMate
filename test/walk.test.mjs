@@ -4,7 +4,7 @@ import { createServer } from 'node:http';
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { startSampleApp } from '../sample-app/server.mjs';
-import { walk } from '../skills/uxmate/scripts/lib/walk.mjs';
+import { repeatsNames, walk } from '../skills/uxmate/scripts/lib/walk.mjs';
 import { readState, workflowHash, writeState } from '../skills/uxmate/scripts/lib/state.mjs';
 import { failing } from '../skills/uxmate/scripts/lib/standing.mjs';
 import { tempProject } from './helpers.mjs';
@@ -230,6 +230,17 @@ test('a walk records where each click and field was on the screen before it', as
   assert.ok(click[1] > 0.4 && click[0] < 0.4, 'New task is low on the left');
   assert.ok(fill[2] > click[2], 'a text field is wider than a button');
   assert.equal(workflowHash(readState(dir, 'workflows').workflows), before);
+});
+
+test('typing only the same values is worth a warning, unless something tells the records apart', () => {
+  const w = (values, more = {}) => ({ ...flow('w', values.map((value, i) => step(`s${i}`, 'x', { type: 'fill', name: 'n', value }))), ...more });
+  assert.deepEqual([w(['Milk']), w(['Milk', 'Task {unique}']), w(['$PASSWORD']), w(['Milk'], { cleanup: [{ type: 'click' }] }), w([])].map(repeatsNames), [true, false, false, false, false]);
+});
+
+test('a problem with a wide heading is marked at its words', async t => {
+  const { dir, saved } = await setup(t, [step('home', 'Open tasks', { type: 'goto', url: '/tasks' })]), state = readState(dir, 'workflows');
+  state.workflows[0].steps[0].friction = [{ problem: 'It says too little', why: 'w', severity: 'low', at: { role: 'heading', name: 'Tasks' } }]; writeState(dir, 'workflows', state);
+  await walk(dir, 'w', { screens: ['desktop'] }); const [, , width, height] = saved()[0].friction[0].box; assert.ok(width > 0 && width < 0.4 && height > 0, String(width));
 });
 
 test('every step is also recorded on a phone, with the same comments found there', async t => {

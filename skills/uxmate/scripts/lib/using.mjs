@@ -5,7 +5,7 @@ import { takenIdeas } from './ideas.mjs';
 import { launchBrowser, PHONES, phonesFor } from './drivers/web.mjs';
 import { alone } from './line.mjs';
 import { loadMemory } from './memory.mjs';
-import { differ, reopen } from './pictures.mjs';
+import { compare, reopen, standOut } from './pictures.mjs';
 import { hasState, readState, stateDir, writeState } from './state.mjs';
 import { normalise } from './shape.mjs';
 import { readStyles } from './styles.mjs';
@@ -59,8 +59,8 @@ export const withdrawUse = (dir, { sentAt }) => alone(dir, () => {
 });
 
 /** Every value that has to go, with the one that takes its place. A color can go as a background and stay as text, so each job it was seen doing is one of its own. */
-function movesOf({ shown, keep }) {
-  const { design } = agreed({ shown, keep, answers: {}, note: '' });
+function movesOf({ shown, keep, names }) {
+  const { design } = agreed({ shown, keep, names, answers: {}, note: '' });
   return choicesOf(design).flatMap(({ id, moves }) => moves.flatMap(m => m.from.flatMap(from => {
     const jobs = design.colors.find(c => c.name === m.name && c.value === m.to && c.merge?.includes(from))?.jobs, isColor = KINDS.find(k => k.id === id).list === 'colors';
     const kinds = isColor ? jobs.filter(j => shown.jobs[from]?.includes(j) ?? true) : [id];
@@ -145,13 +145,14 @@ export async function photographAfter(dir, note = '') {
   try {
     const known = missed.filter(m => use.screens.find(s => s.url === m.url).before[m.on]), broken = known.filter(m => m.state !== 'gone');
     if (broken.length) throw new Error(`These screens opened before, and not now:\n- ${broken.map(lost).join('\n- ')}\nCheck that the app runs, and what your changes did to them.`);
-    const browser = await launchBrowser(dir), page = await browser.newPage(), screens = [];
+    const browser = await launchBrowser(dir), page = await browser.newPage(), screens = [], ways = {};
     try {
       for (const s of use.screens) {
         const after = shots.get(s.url), changed = {};
-        for (const on of Object.keys(s.before).filter(x => after[x])) changed[on] = await differ(page, path(s.before[on]), path(after[on]));
-        screens.push({ ...s, after, changed });
+        for (const on of Object.keys(s.before).filter(x => after[x])) { const d = await compare(page, path(s.before[on]), path(after[on])); changed[on] = d.changed; (ways[on] ??= []).push([s.url, d]); }
+        screens.push({ ...s, after, changed, own: {} });
       }
+      for (const [on, all] of Object.entries(ways)) for (const [url, own] of standOut(all)) screens.find(s => s.url === url).own[on] = own;
     } finally { await browser.close(); }
     const different = screens.filter(s => Object.values(s.changed).some(Boolean));
     const left = [...known.map(lost), ...undo ? different.map(s => `${s.url} still looks different from before.`)
@@ -160,7 +161,7 @@ export async function photographAfter(dir, note = '') {
     const why = undo ? 'If something else changed them, such as another fix or new data, leave that alone and' : 'If one is right as it is,';
     if (left.length && !note.trim()) throw new Error(`${undo ? 'Not everything is back' : 'Not everything is done'}:\n- ${left.join('\n- ')}\nCheck that the app runs your new code, change these and run this again. ${why} say why with --note "...". The person sees that.`);
     // Pictures that replace others the person may be looking at are a round of their own.
-    put(dir, use, { screens, note: note.trim(), notes: {}, state: undo ? 'back' : 'ready', sentAt: new Date().toISOString(), last: undefined });
+    put(dir, use, { screens, note: note.trim(), notes: {}, fixed: undo ? undefined : use.state === 'working' && use.ask === 'fix' ? use.notes : use.fixed, state: undo ? 'back' : 'ready', sentAt: new Date().toISOString(), last: undefined });
     return { screens: screens.length, different: different.length, left };
   } catch (e) { rmSync(path(folder), { recursive: true, force: true }); throw e; }
 }

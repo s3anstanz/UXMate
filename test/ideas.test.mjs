@@ -96,3 +96,14 @@ test('the person takes or skips each idea on the board', async t => {
   await press('Take it back'); await choose('A page', 'Take it'); await press('Use it with 1 idea'); await at('Sent. It is in line'); assert.deepEqual(nextStep(dir).ideas.map(i => i.id), ['page']);
   writeState(dir, 'design-use', { ...readState(dir, 'design-use'), state: 'done' }); await at('Your screens use your design system'); await page.getByText('the ideas you took: A page.').waitFor(); assert.equal(await page.getByText('Ideas for a better look').count(), 0); assert.deepEqual(errors, []);
 });
+
+test('another page of the design system starts at the top, and says in the past what is done', async t => {
+  const { dir, drawn } = project(); drawn('1', { of: 'another' });
+  const review = await startReview(dir), browser = await launchBrowser(dir), page = await browser.newPage({ viewport: { width: 390, height: 700 }, reducedMotion: 'reduce' }), top = () => page.locator('#page').evaluate(e => e.scrollTop); t.after(async () => { await browser.close(); await review.close(); });
+  await page.goto(review.url); await page.getByRole('button', { name: 'More' }).click(); await page.getByRole('button', { name: /^Design system/ }).click();
+  await page.getByRole('heading', { name: /things tidied up$/ }).waitFor(); await page.getByText('Only in the names so far.').waitFor(); await page.getByRole('heading', { name: /^3 text sizes became 1$|^4 text sizes became 2$/ }).waitFor(); assert.equal(await page.getByText(/to tidy up/).count(), 0);
+  await page.getByRole('button', { name: 'Make it again' }).scrollIntoViewIfNeeded(); assert.equal(await page.getByRole('button', { name: 'Make it again' }).count(), 1, 'on the page, since the bar has no room'); assert.ok(await top() > 200);
+  const again = page.getByRole('button', { name: 'Make it again' }); for (const [width, where] of [[1280, '#dock'], [390, '#page']]) { await page.setViewportSize({ width, height: 700 }); await page.locator(where).filter({ has: again }).waitFor(); assert.equal(await again.count(), 1, `at ${width}`); }
+  await again.scrollIntoViewIfNeeded(); drawn('2'); await page.getByRole('heading', { name: 'Ideas for a better look' }).waitFor(); assert.equal(await top(), 0);
+  await page.getByRole('button', { name: 'Make it again' }).click(); await page.locator('#dock').getByRole('heading', { name: /putting your design system together/ }).waitFor(); assert.equal(await page.getByRole('button', { name: 'Make it again' }).count(), 0);
+});
