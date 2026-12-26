@@ -4,6 +4,28 @@ What changed in each UXMate release. Install the latest release with `npx skills
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/). While UXMate is on 0.x, a change that breaks an existing setup or saved `.uxmate/` files raises the minor number.
 
+## 0.4.0 (2026-12-26)
+
+A design system for apps that have none, made from your own screens, and a review that remembers what you decided.
+
+### Added
+
+- Get a design system from your audit. If your web app has none and its styles have drifted, the board offers to make one from the colors, text sizes and components it saw. You choose what to tidy up, and your agent writes the names into your project without changing a screen. Ask for `/uxmate design` to get one without an audit.
+- Get ideas for a better look with it. Each one is drawn on your own screens, before and after, and you take or skip it before any code changes.
+- Use your design system on all your screens with one yes. You see every screen before and after, and can keep it, say what is off, or have it all put back.
+- `uxmate design` lists the colors, text styles, spacing and components that an audit saw in a web app.
+- The report says what was done with your design system.
+
+### Fixed
+
+- Sign-in no longer loops on apps that show a login form on their first page.
+- A workflow whose latest recording fails is no longer called done.
+- Problems you skipped stay skipped in later reviews, also after something else in that workflow was fixed.
+- An improvement that was not checked is no longer called "not built".
+- The marker of a problem with a wide heading sits at its words.
+- The warning about fixed test data shows only when nothing tells the records apart.
+- Pressing Ctrl+C twice during an iPhone audit no longer leaves its temporary simulator behind.
+
 ## 0.3.1 (2026-12-23)
 
 Clearer iPhone audits, and a board that keeps a problem in sight until it is fixed.
