@@ -20,6 +20,8 @@ export const pathOf = w => w.steps.map(s => [s.label, s.action?.type, s.action?.
 export const samePath = (item, w) => JSON.stringify(item.steps) === JSON.stringify(pathOf(w));
 /** `from` is a sent workflow, or a decision from before. Both keep the problems that were skipped. */
 export const wasSkipped = (from, p, w) => !!from.skipped?.some(s => isAbout(s, p, w));
+/** Whether the person chose to leave a problem: in what they sent, or else in an answer that still counts or in any earlier version (`skipped`). The board and the report both ask here. */
+export const isLeft = (p, w, { item, decision, skipped }) => (item ? [item] : [decision, { skipped }]).some(from => from && wasSkipped(from, p, w));
 /** Whether a finished workflow has a problem the person did not already skip. */
 export const isNew = (item, w) => listed(w).some(p => !wasSkipped(item, p, w));
 /**
@@ -49,7 +51,7 @@ export function standing(w, { item, earlier, skipped, mine, ok, open, redo, edit
   const built = stage === 'ready' && decision?.proposal === 'accept' && !w.proposal;
   const asked = p => item.fixes.some(f => isAbout(f, p, w));
   // Problems start as "Fix it" and ideas from testing as "Skip". So does a problem that was skipped before, or that the agent could not fix.
-  const usual = p => !p.idea && (item && !ok ? asked(p) ? !item.left?.includes(p.problem) : !wasSkipped(item, p, w) : !!ok || decision?.verdict !== 'right' && ![decision, { skipped }].some(d => d && wasSkipped(d, p, w)));
+  const usual = p => !p.idea && (item && !ok ? asked(p) ? !item.left?.includes(p.problem) : !isLeft(p, w, { item }) : !!ok || decision?.verdict !== 'right' && !isLeft(p, w, { decision, skipped }));
   const wants = p => held ? asked(p) : pick(p) ?? usual(p);
   // Nothing is fixed, built or tested in a workflow that is left out, or whose steps have to be recorded first.
   const goes = stage !== 'out' && !(redo && !held), choice = way ?? decision?.proposal;

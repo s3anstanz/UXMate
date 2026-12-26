@@ -2,9 +2,9 @@ import { writeResults } from './results.mjs';
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { boardCopy, decisionsNow } from './review.mjs';
-import { isAbout, isTested, listed, wasSkipped } from './standing.mjs';
+import { isAbout, isLeft, isTested, listed } from './standing.mjs';
 import { loadLine } from './line.mjs';
-import { improvementStatus, loadMemory } from './memory.mjs';
+import { improvementStatus, loadMemory, skipsOf } from './memory.mjs';
 import { hasState, listPending, listState, readState, stateDir, workflowHash } from './state.mjs';
 
 const ORDER = ['critical', 'high', 'medium', 'low'];
@@ -87,14 +87,14 @@ export function report(dir, { issueIds } = {}) {
   const repaired = target ? [] : (loadLine(dir).repaired ?? []).filter(r => !still(r));
   // Problems on the steps that nobody fixed, apart from the ones the person chose to leave. A workflow that was left out has none.
   // The line knows best what was skipped. A workflow that came back has no approval until it gets a new answer.
-  // An answer counts here exactly as on the board: also from an earlier audit, but not once its workflow has changed.
-  const said = decisionsNow(dir), answerTo = w => sent.find(i => i.id === w.id) ?? said[w.id] ?? {};
-  const left = target ? [] : workflows.filter(w => said[w.id]?.verdict !== 'not_real').flatMap(w => listed(w).map(p => ({ workflowId: w.id, ...p, chosen: wasSkipped(answerTo(w), p, w) })));
+  // It counts here exactly as on the board: an answer stops counting once its workflow has changed, but what was skipped stays skipped.
+  const said = decisionsNow(dir), leaves = (w, p) => isLeft(p, w, { item: sent.find(i => i.id === w.id), decision: said[w.id], skipped: skipsOf(memory, w.id) });
+  const left = target ? [] : workflows.filter(w => said[w.id]?.verdict !== 'not_real').flatMap(w => listed(w).map(p => ({ workflowId: w.id, ...p, chosen: leaves(w, p) })));
   const open = left.filter(p => !p.chosen), leftAlone = left.filter(p => p.chosen);
   // A bug that testing shows is in its own list already. It is named here as well when the person chose to leave it.
   for (const f of [...bugs, ...known, ...unconfirmed]) {
     const w = workflows.find(w => w.id === about(f)), p = { workflowId: w?.id, stepId: `found-${f.id}`, problem: f.title };
-    if (w && wasSkipped(answerTo(w), p, w) && !leftAlone.some(x => x.workflowId === p.workflowId && x.problem === p.problem)) leftAlone.push(p);
+    if (w && leaves(w, p) && !leftAlone.some(x => x.workflowId === p.workflowId && x.problem === p.problem)) leftAlone.push(p);
   }
   const out = { partial: target, bugs, known, fixed, repaired, open, leftAlone, ignored, ux, unconfirmed, untested, improvements };
 

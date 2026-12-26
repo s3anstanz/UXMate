@@ -533,10 +533,16 @@ test('a problem skipped in an earlier audit counts as chosen in the next one, al
   const { open, leftAlone } = report(dir); assert.deepEqual([open, leftAlone.map(p => p.problem).sort()], [[], ['Extra screen', 'Gray text']]);
 });
 
-for (const verdict of ['right', 'not_real']) test(`an answer of ${verdict} no longer counts in the report once the workflow has changed`, () => {
-  const dir = projectWith([troubled('a')]), skipped = [extra, wordy].map(p => ({ stepId: 'one', problem: p.problem })); submit(dir, { action: 'approve', decisions: { a: { ...right, verdict, skipped } } });
-  assert.deepEqual(report(dir).open, []); change(dir, 'a', w => { w.steps[0].label = 'New name'; });
-  const { open, leftAlone } = report(dir); assert.deepEqual([open.map(p => p.problem), leftAlone], [['Extra screen', 'Gray text'], []]);
+for (const verdict of ['right', 'not_real']) test(`an answer of ${verdict} no longer counts in the report once the workflow has changed, but what was skipped does`, () => {
+  const dir = projectWith([troubled('a')]), skipped = verdict === 'right' ? [{ stepId: 'one', problem: 'Gray text' }] : []; submit(dir, { action: 'approve', decisions: { a: { ...right, verdict, skipped } } });
+  assert.deepEqual(report(dir).open.map(p => p.problem), verdict === 'right' ? ['Extra screen'] : []); change(dir, 'a', w => { w.steps[0].label = 'New name'; });
+  const { open, leftAlone } = report(dir); assert.deepEqual([open.map(p => p.problem), leftAlone.map(p => p.problem)], verdict === 'right' ? [['Extra screen'], ['Gray text']] : [['Extra screen', 'Gray text'], []]);
+});
+
+test('the report agrees with the board about a problem skipped in an earlier audit when its workflow changed and was not sent again', () => {
+  const dir = projectWith([troubled('a'), flow('b')]); sendOne(dir, 'a', right, { ...fix(extra), skipped: [{ stepId: 'one', problem: wordy.problem }] }); nextStep(dir); pass(dir, assignSent(dir, 'a')); finishItem(dir, 'a', 'It comes from another service.'); finish(dir);
+  change(dir, 'a', w => { w.steps[0].label = 'New name'; }); sendOne(dir, 'b'); nextStep(dir); pass(dir, assignSent(dir, 'b')); finishItem(dir, 'b');
+  const { open, leftAlone } = report(dir); assert.deepEqual([open.map(p => p.problem), leftAlone.map(p => p.problem)], [['Extra screen'], ['Gray text']]);
 });
 
 test('the report names a bug from testing that the person chose to leave', () => {
