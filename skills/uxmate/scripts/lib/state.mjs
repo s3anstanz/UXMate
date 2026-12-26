@@ -165,8 +165,11 @@ const schemas = {
   // What the person said yes to on the board. "shown" is what they saw, and "keep" the kinds of style they did not want tidied up.
   'design-answer': obj({ run: count, shown: obj({ hash: text, made: text, design: any }),  keep: list(text), answers: map(str), note: str, sentAt: text, state: one('waiting', 'working', 'done'), 'before?': any }),
   // Using that design system on the app's screens. "of" says which one, and "ask" what the agent has to do. Each screen has its picture from before and after.
-  'design-use': obj({ run: count, of: text, sentAt: text, ask: one('use', 'fix', 'undo'), state: one('waiting', 'working', 'ready', 'done', 'back'), notes: map(text), 'note?': str, 'device?': text, 'missing?': list(text), 'last?': any,
+  'design-use': obj({ run: count, of: text, sentAt: text, ask: one('use', 'fix', 'undo'), state: one('waiting', 'working', 'ready', 'done', 'back'), notes: map(text), 'note?': str, 'device?': text, 'missing?': list(text), 'last?': any, 'ideas?': list(obj({ id, title: text, why: text, screen: text, css: text })), 'drawn?': text,
     'screens?': list(obj({ url: text, title: str, before: sized(text), 'answers?': sized(num), 'after?': sized(text), 'changed?': sized(num) })) }),
+  // Ideas for a better look, each as CSS that shows it on one screen. "design-drawn" holds them with their pictures, and "of" says for which design system.
+  'design-ideas': obj({ ideas: list(obj({ id, title: text, why: text, screen: text, css: text })) }),
+  'design-drawn': obj({ of: text, at: text, screens: num, ideas: list(obj({ id, title: text, why: text, css: text, url: text, before: sized(text), after: sized(text), changed: sized(num), screens: num })) }),
   // "ranBy" says who did this research. "separate" is true only for an agent that saw no other researcher's work.
   proposals: obj({ persona: text, ranBy: obj({ agent: text, separate: bool }), workflows: list(workflow) }),
   workflows: obj({ workflows: list(workflow) }),

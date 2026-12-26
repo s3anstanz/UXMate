@@ -1,8 +1,11 @@
 /**
  * Reads how the current screen looks: its colors, text, corners, spacing and components, each with how often it shows.
  * It runs inside the page and takes no words from it.
+ * With `each`, every component is one of its own, with an id that it keeps for as long as the page is open. Without it, those that look the same are one.
+ * A label is one at any height then, since an idea can change its height.
  */
-export const PAGE_STYLES = () => {
+export const PAGE_STYLES = each => {
+  const ids = each && (window.__uxmateIds ??= new WeakMap()), idOf = el => { if (!ids.has(el)) ids.set(el, window.__uxmateNext = (window.__uxmateNext ?? 0) + 1); return ids.get(el); };
   const values = new Map(), components = new Map(), colors = new Map();
   const canvas = document.createElement('canvas');
   canvas.width = canvas.height = 1;
@@ -106,7 +109,7 @@ export const PAGE_STYLES = () => {
     const cardlike = el.childElementCount && (corners.length || shadow || sides.length === 4) && boxed && r.width >= 80 && r.height >= 48;
     const link = boxed && el.matches('a[href]');
     const kind = typed ? 'field' : el.matches(PRESSED) || link && !(cardlike && !words && isStack(el)) ? 'button'
-      : fill && words && !el.childElementCount && r.height <= 36 ? 'label'
+      : fill && words && !el.childElementCount && (each || r.height <= 36) ? 'label'
         : cardlike ? 'card' : undefined;
     if (!kind) return;
     const inside = kind === 'button' && el.tagName !== 'INPUT' ? wordsIn(el) : kind !== 'card' && words ? el : undefined, w = inside && getComputedStyle(inside);
@@ -114,7 +117,7 @@ export const PAGE_STYLES = () => {
       fill, line: lines[0], corner: corners[0], shadow, padding: [s.paddingTop, s.paddingRight].map(v => `${px(v)}px`).join(' '),
       ...(w ? { text: hex(w.color), size: `${px(w.fontSize)}px`, weight: w.fontWeight } : {}),
     }).filter(([, v]) => v !== undefined));
-    const key = JSON.stringify([kind, look]), seen = components.get(key) ?? { kind, look, n: 0, code: `${el.tagName.toLowerCase()}${[...el.classList].map(c => `.${c}`).join('')}`.slice(0, 200) };
+    const id = each ? idOf(el) : undefined, key = JSON.stringify([kind, look, id]), seen = components.get(key) ?? { ...each ? { id } : {}, kind, look, n: 0, code: `${el.tagName.toLowerCase()}${[...el.classList].map(c => `.${c}`).join('')}`.slice(0, 200) };
     seen.n++;
     components.set(key, seen);
   };

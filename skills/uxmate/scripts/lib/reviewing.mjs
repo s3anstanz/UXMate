@@ -1,6 +1,7 @@
 import { readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { acceptDesign, askDesign, declineDesign, designData, designWaits, designWanted, stopAsking, stylesData, takeDesign, withdrawDesign } from './designing.mjs';
+import { ideasData } from './ideas.mjs';
 import { closeLine, dropOutdated, forget, isDesignOnly, isFinished, lineNow, loadLine, openLine, takeBack, takeNext, testedSoFar, workflowsNow } from './line.mjs';
 import { loadMemory } from './memory.mjs';
 import { accepted, boardData, decisionsNow, describeItem, send, serveBoard, withdraw } from './review.mjs';
@@ -15,11 +16,11 @@ const changedAt = path => { try { return statSync(path).mtimeMs; } catch { retur
 /** Changes whenever the agent, or another tab, has put something new on the board. */
 export function roundOf(dir) {
   const root = stateDir(dir), inside = f => { try { return readdirSync(join(root, f)).map(n => `${n}${changedAt(join(root, f, n))}`); } catch { return []; } };
-  return [...['line', 'workflows', 'exploration', 'assignments', 'memory', 'approval', 'design', 'design-answer', 'design-ask', 'design-use'].map(n => changedAt(join(root, `${n}.json`))), ...inside('results'), ...inside('findings'), ...inside('pending'), ...inside('styles')].join();
+  return [...['line', 'workflows', 'exploration', 'assignments', 'memory', 'approval', 'design', 'design-answer', 'design-ask', 'design-use', 'design-drawn'].map(n => changedAt(join(root, `${n}.json`))), ...inside('results'), ...inside('findings'), ...inside('pending'), ...inside('styles')].join();
 }
 export function reviewData(dir) {
   const board = boardData(dir);
-  return { ...board, live: null, follow: true, round: roundOf(dir), line: lineNow(dir, board.workflows), testing: testedSoFar(dir), design: designData(dir), use: useData(dir), styles: stylesData(dir), designOnly: isDesignOnly(dir) };
+  return { ...board, live: null, follow: true, round: roundOf(dir), line: lineNow(dir, board.workflows), testing: testedSoFar(dir), design: designData(dir), use: useData(dir), looks: ideasData(dir), styles: stylesData(dir), designOnly: isDesignOnly(dir) };
 }
 
 /** The answers the board can give. Each comes back with a reason when it cannot be taken. */

@@ -479,7 +479,22 @@ export async function openWeb(dir, config, { phone = false, signedOut = false, v
       return passed ? { passed } : { passed, saw: `The page was ${page.url()}` };
     },
     tree: () => page.evaluate(PAGE_CONTROLS),
-    styles: () => page.evaluate(PAGE_STYLES),
+    styles: ({ each = false } = {}) => page.evaluate(PAGE_STYLES, each),
+    /** Puts CSS on top of the page's own, in place of what was put there before. It works where the app forbids styles from elsewhere. */
+    restyle: css => page.evaluate(text => { const s = window.__uxmateStyle ??= new CSSStyleSheet(); s.replaceSync(text); document.adoptedStyleSheets = [...document.adoptedStyleSheets.filter(x => x !== s), s]; }, css),
+    /**
+     * Ends the timers of the page and pauses its moving drawings, so nothing moves between two pictures. They never come back, so leave the page after.
+     * Its scripts stay on, because a chart draws itself again when its size changes.
+     */
+    async freeze() {
+      const still = () => {
+        const pause = root => { for (const el of root.querySelectorAll('*')) { if (el.localName === 'svg' && !el.ownerSVGElement) el.pauseAnimations(); if (el.shadowRoot) pause(el.shadowRoot); } }; pause(document);
+        for (const [start, stop] of [[setTimeout, clearTimeout], [requestAnimationFrame, cancelAnimationFrame], [requestIdleCallback, cancelIdleCallback]]) for (let id = start(() => {}); id > 0; id--) stop(id);
+      };
+      await Promise.all(page.frames().map(f => f.evaluate(still).catch(() => {}))); // a frame can go away meanwhile
+    },
+    /** Leaves the page, so the next one starts afresh even where the app keeps all its screens in one document. */
+    leave: () => page.goto('about:blank'),
     /** Where a heading, message, or piece of text is, as [x, y, width, height]. Controls are in tree(). */
     async where({ role, name }) {
       if (!name && (!role || role === 'text')) return undefined;
