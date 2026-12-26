@@ -51,11 +51,11 @@ export const answerUse = (dir, { ask, notes = {}, sentAt }) => alone(dir, () => 
   if (ask === 'fix' && !Object.keys(said).length) throw new Error('Say what is off first.');
   save(dir, { ...use, ask, notes: ask === 'fix' ? said : {}, state: 'waiting', sentAt: new Date().toISOString() });
 });
-/** Takes the last request back, while the agent has not started on it. Gives back the notes, to change them. */
+/** Takes the last request back, while the agent has not started on it. Gives back the notes and the ideas that were taken, to change them. */
 export const withdrawUse = (dir, { sentAt }) => alone(dir, () => {
   const use = current(dir); if (!isOpen(use) || use.sentAt !== sentAt) return {};
   if (use.state !== 'waiting') throw new Error('Your agent has already started on it.');
-  save(dir, use.screens ? { ...use, ask: 'use', notes: {}, state: 'ready' } : use.last); return { back: true, notes: use.notes, ideas: use.screens ? [] : (use.ideas ?? []).map(i => i.id), drawn: use.drawn };
+  save(dir, use.screens ? { ...use, ask: 'use', notes: {}, state: 'ready' } : use.last); return { back: true, notes: use.notes, ...!use.screens && use.ideas?.length ? { ideas: use.ideas.map(i => i.id), drawn: use.drawn } : {} };
 });
 
 /** Every value that has to go, with the one that takes its place. A color can go as a background and stay as text, so each job it was seen doing is one of its own. */
