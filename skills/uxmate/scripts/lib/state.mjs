@@ -106,10 +106,10 @@ const sent = {
   // What the person chose and wrote on the board, so taking it back brings that back too.
   'marks?': obj({ picks: map(bool), comments: map(str) }),
   // What the memory held about it before it was sent, for the same reason.
-  'had?': obj({ 'verdict?': verdict, 'accurate?': text, improvements: list(improvement) }),
+  'had?': obj({ 'verdict?': verdict, 'accurate?': text, 'skips?': list(problemAt), improvements: list(improvement) }),
   // The workflow before the person changed its steps or name, with what they changed, or the one they added.
   'was?': workflow, 'became?': workflow, 'edit?': edit, 'added?': addition,
-  'fixed?': list(text), 'left?': list(text), 'back?': bool,
+  'fixed?': list(text), 'left?': list(text), 'failed?': list(text), 'back?': bool,
   'note?': str,
 };
 const finding = obj({
@@ -208,6 +208,8 @@ const schemas = {
     'accurate?': map(text),
     // They said no thanks to a design system, so nobody offers one again.
     'noDesign?': bool,
+    // The problems the person chose to leave in each workflow. This outlives their verdicts, which count for one version only.
+    'skips?': map(list(problemAt)),
     verdicts: map(verdict),
     issues: list(obj({ id, kind: one('bug', 'ux'), 'device?': one('Phone', 'Desktop', 'Both'), title: text, workflowId: id, severity, steps: list(str), expected: text, actual: text, 'findingId?': id, status: one('open', 'fixed', 'ignored'), 'reason?': str, firstRun: count, lastRun: count })),
     improvements: list(improvement),

@@ -24,7 +24,7 @@ const until = async (what, ms = 20000) => { for (const end = Date.now() + ms; Da
  * An app that sends people to a sign-in site on another host, like a hosted single sign-on page.
  * Its token works once: every page replaces it and refuses the old one.
  */
-async function startApp(t, { sticks = true, open = false } = {}) {
+async function startApp(t, { sticks = true, open = false, form = false } = {}) {
   const live = new Set(), app = { opened: [], revoke: () => live.clear() };
   let n = 0;
   const issue = () => { const token = `token-${++n}`; live.add(token); return token; };
@@ -37,6 +37,7 @@ async function startApp(t, { sticks = true, open = false } = {}) {
   const port = await listen((q, r) => {
     const path = new URL(q.url, 'http://x').pathname, token = /token=([\w-]+)/.exec(q.headers.cookie ?? '')?.[1];
     if (path === '/callback') { r.writeHead(303, { location: '/home', ...(sticks ? { 'set-cookie': `token=${issue()}; Path=/; HttpOnly` } : {}) }); return r.end(); }
+    if (path === '/' && form) return html(r, '<title>Welcome</title><h1>Welcome</h1><label>Password<input type="password"></label><a href="/home">Home</a>');
     if (path === '/' && open) return html(r, '<title>Shop</title><h1>Anyone can see this</h1>');
     if (path === '/home' && !sticks && !app.shown) { app.shown = true; return html(r, '<title>Home</title><h1>Home</h1>'); }
     if (!live.delete(token)) { r.writeHead(302, { location: `http://auth.localhost:${authPort}/` }); return r.end(); }
@@ -130,6 +131,18 @@ test('an app with a public first page waits until the person has signed in', asy
   assert.equal((await signInStatus(dir)).state, 'open');
   await page.goto(`${app.url}/home`); await page.getByRole('link', { name: 'Verify' }).click();
   await until(async () => (await signInStatus(dir)).state === 'done');
+});
+
+test('a login form on the first page does not end a sign-in that still works', async t => {
+  const app = await startApp(t, { form: true }), dir = tempProject(app.url, { phones: ['iphone-se'], signInUrl: `${app.url}/start` });
+  const { settled } = await holder(t, dir, { launch: signsIn });
+  assert.equal((await settled()).state, 'done');
+  const { pages } = await crawl(dir, readState(dir, 'config'));
+  assert.ok(pages.some(p => p.url === `${app.url}/home`), 'the crawl goes on past the form');
+  assert.equal((await signInStatus(dir)).state, 'done', 'the sign-in is kept');
+  writeState(dir, 'workflows', { workflows: [flow('a', { steps: [step('one', [], { action: { type: 'click', role: 'link', name: 'Home' } })] })] });
+  assert.deepEqual((await walk(dir, 'a')).steps.map(s => s.ok), [true]);
+  app.revoke(); await assert.rejects(crawl(dir, readState(dir, 'config')), /asked to sign in again/, 'one that ended is still noticed');
 });
 
 test('it ends by itself when nothing uses it and no page is open', async t => {

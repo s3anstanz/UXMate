@@ -22,16 +22,25 @@ export const samePath = (item, w) => JSON.stringify(item.steps) === JSON.stringi
 export const wasSkipped = (from, p, w) => !!from.skipped?.some(s => isAbout(s, p, w));
 /** Whether a finished workflow has a problem the person did not already skip. */
 export const isNew = (item, w) => listed(w).some(p => !wasSkipped(item, p, w));
+/**
+ * Where the latest recording shows that a step does not work: it could not be performed, or what it should lead to never showed.
+ * A step that was left alone on purpose, or never reached, is not one of them.
+ */
+const failuresOf = s => [['', s], ['phone', s.phone], ...Object.entries(s.otherPhones ?? {})]
+  .filter(([, r]) => /^Could not be performed/.test(r?.missed ?? '') || r?.checked?.some(c => !c.passed)).map(([on, r]) => on ? `${s.id} on ${r.device ?? on}` : s.id);
+export const failing = w => w.steps.flatMap(failuresOf);
+export const failingSteps = w => w.steps.filter(s => failuresOf(s).length);
 /** A sent workflow as it is now. Work on another one may have changed it since it was finished, so it may need a new look or a new test. */
-export const asOfNow = (item, w) => item.state !== 'done' ? item : { ...item, back: !!item.back || !samePath(item, w) || isNew(item, w), assigned: !!item.assigned && samePath(item, w) };
+export const asOfNow = (item, w) => item.state !== 'done' ? item : { ...item, back: !!item.back || !samePath(item, w) || isNew(item, w) || !!item.failed && failing(w).some(f => !item.failed.includes(f)), assigned: !!item.assigned && samePath(item, w) };
 
 /**
  * `item` is the workflow in the line, as asOfNow() gives it. `earlier` is a decision from before, on this same version.
+ * `skipped` is what they chose to leave before, in any version. It answers nothing, but those problems start as skipped.
  * The rest is what the person did on the board and has not sent: `mine`, their decision; `ok`, whether they said yes;
  * `open`, whether they took an answer away; `redo`, whether they changed the steps; `edited`, whether they changed anything;
  * `way`, which way of doing it they chose; and `pick`, which tells for a problem whether to fix it, if they said.
  */
-export function standing(w, { item, earlier, mine, ok, open, redo, edited, way, pick = () => undefined, problems = listed(w) } = {}) {
+export function standing(w, { item, earlier, skipped, mine, ok, open, redo, edited, way, pick = () => undefined, problems = listed(w) } = {}) {
   const held = !!item && item.state !== 'done', own = ok || mine?.verdict === 'not_real' ? mine : null;
   // What the agent has is as it was sent. After that the newest answer counts, and something that came back needs a new one.
   const decision = held ? item.decision : redo || open ? undefined : own ?? (item ? item.back ? undefined : item.decision : mine ?? earlier);
@@ -40,7 +49,7 @@ export function standing(w, { item, earlier, mine, ok, open, redo, edited, way, 
   const built = stage === 'ready' && decision?.proposal === 'accept' && !w.proposal;
   const asked = p => item.fixes.some(f => isAbout(f, p, w));
   // Problems start as "Fix it" and ideas from testing as "Skip". So does a problem that was skipped before, or that the agent could not fix.
-  const usual = p => !p.idea && (item && !ok ? asked(p) ? !item.left?.includes(p.problem) : !wasSkipped(item, p, w) : !!ok || !decision || decision.verdict !== 'right' && !wasSkipped(decision, p, w));
+  const usual = p => !p.idea && (item && !ok ? asked(p) ? !item.left?.includes(p.problem) : !wasSkipped(item, p, w) : !!ok || decision?.verdict !== 'right' && ![decision, { skipped }].some(d => d && wasSkipped(d, p, w)));
   const wants = p => held ? asked(p) : pick(p) ?? usual(p);
   // Nothing is fixed, built or tested in a workflow that is left out, or whose steps have to be recorded first.
   const goes = stage !== 'out' && !(redo && !held), choice = way ?? decision?.proposal;

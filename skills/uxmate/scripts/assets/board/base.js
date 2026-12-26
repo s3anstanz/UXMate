@@ -136,7 +136,7 @@ const reworded = w => { const e = X.edits[w.id]?.steps, was = B.workflows.find(x
  * that counts and which problems to fix. The rules are in standing.mjs. This hands them what the person did here.
  */
 const standOf = w => standing({ ...w, steps: w.all }, {
-  item: lineOf(w), earlier: B.decisions?.[w.id], mine: w.added ? { verdict: 'right', comment: '', testCurrent: false } : X.decisions[w.id], ok: X.ok[w.id], open: X.open[w.id],
+  item: lineOf(w), earlier: B.decisions?.[w.id], skipped: B.skips?.[w.id], mine: w.added ? { verdict: 'right', comment: '', testCurrent: false } : X.decisions[w.id], ok: X.ok[w.id], open: X.open[w.id],
   problems: problemsOf(w).map(asProblem), redo: reworded(w), edited: !!X.edits[w.id], way: X.ways[w.id], pick: p => X.picks[`${w.id}/${p.stepId}/${p.problem}`],
 });
 const said = id => { const w = byId.get(id); return w && standOf(w).decision; };

@@ -4,8 +4,8 @@ import { spawnSync } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync, utimesSync, mkdirSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { assignSent } from '../skills/uxmate/scripts/lib/assign.mjs';
-import { closeLine, finishItem, joinLine, loadLine, openLine, takeBack, takeNext, toldFinished } from '../skills/uxmate/scripts/lib/line.mjs';
-import { loadMemory } from '../skills/uxmate/scripts/lib/memory.mjs';
+import { closeLine, finishItem, joinLine, loadLine, openLine, settle, takeBack, takeNext, toldFinished } from '../skills/uxmate/scripts/lib/line.mjs';
+import { describeMemory, loadMemory } from '../skills/uxmate/scripts/lib/memory.mjs';
 import { report } from '../skills/uxmate/scripts/lib/report.mjs';
 import { finish } from '../skills/uxmate/scripts/lib/finish.mjs';
 import { progress } from '../skills/uxmate/scripts/lib/live.mjs';
@@ -261,6 +261,52 @@ test('a problem skipped in one audit stays skipped in the next', () => {
   finish(dir);
   const earlier = boardData(dir).decisions.a, s = standing(find(dir, 'a'), { earlier });
   assert.deepEqual([s.stage, s.fixes.map(f => f.problem), s.skipped], ['ready', ['Extra screen'], [gray]]);
+});
+
+const finishRound = dir => { pass(dir, assignSent(dir, 'a')); finishItem(dir, 'a', 'Not now'); };
+
+test('a skipped problem stays skipped when the workflow changed, and only until the person wants it fixed', () => {
+  const dir = projectWith([troubled('a')]), gray = { stepId: 'one', problem: 'Gray text' }, chosen = () => { const b = boardData(dir), s = standing(find(dir, 'a'), { earlier: b.decisions.a, skipped: b.skips.a }); return [s.stage, s.fixes.map(f => f.problem), s.skipped.map(f => f.problem)]; };
+  sendOne(dir, 'a', { ...right, verdict: 'bad_ux', proposal: 'keep_current' }, { ...fix(extra), skipped: [gray] }); nextStep(dir);
+  change(dir, 'a', w => { w.steps[0].friction = [wordy]; }); pass(dir, assignSent(dir, 'a')); assert.equal(finishItem(dir, 'a').back, false);
+  finish(dir);
+  assert.deepEqual(chosen(), ['check', [], ['Gray text']], 'fixing another problem does not bring it back');
+  assert.match(describeMemory(dir), /chose to leave.*\n- Gray text \(a\)/);
+  change(dir, 'a', w => { w.steps[0].friction = [wordy, extra]; }); assert.deepEqual(chosen(), ['check', ['Extra screen'], ['Gray text']], 'a problem that came back is new');
+  sendOne(dir, 'a', { ...right, verdict: 'bad_ux', proposal: 'keep_current' }, { fixes: [gray], skipped: [{ stepId: 'one', problem: 'Extra screen' }] }); assert.deepEqual(loadMemory(dir).verdicts.a.skipped.map(p => p.problem), ['Extra screen']);
+});
+
+test('what was skipped stays skipped when the steps are changed, a decision comes from chat, or the workflow is put back', () => {
+  const gray = { stepId: 'one', problem: 'Gray text' }, keep = { ...right, verdict: 'bad_ux', proposal: 'keep_current' }, dir = projectWith([troubled('a')]);
+  const fixes = (given = {}) => { const b = boardData(dir); return standing(find(dir, 'a'), { item: reviewData(dir).line?.[0], earlier: b.decisions.a, skipped: b.skips.a, ...given }).fixes.map(f => f.problem); };
+  sendOne(dir, 'a', keep, { ...fix(extra), skipped: [gray] }); nextStep(dir); finishRound(dir); finish(dir);
+  assert.deepEqual(fixes({ open: true }), ['Extra screen'], 'left out and put back');
+  submit(dir, { action: 'feedback', kept: decisionsNow(dir), decisions: { a: keep } }); assert.deepEqual(loadMemory(dir).verdicts.a.skipped, [gray], 'decided in chat');
+  sendOne(dir, 'a', undefined, { edit: { title: 'Flow a', goal: 'Get it done', steps: [{ id: 'one', label: 'Something else' }] } }); nextStep(dir); finishItem(dir, 'a');
+  assert.deepEqual(fixes(), ['Extra screen'], 'the steps were changed');
+  const reword = (label, picks) => { sendOne(dir, 'a', undefined, { edit: { title: 'Flow a', goal: 'Get it done', steps: [{ id: 'one', label }] }, marks: { picks: Object.fromEntries(Object.entries(picks).map(([p, on]) => [`a/one/${p}`, on])), comments: {} } }); nextStep(dir); finishItem(dir, 'a'); };
+  reword('New words', { 'Gray text': true, 'Extra screen': false }); assert.deepEqual(fixes(), ['Gray text'], 'what they chose last counts');
+  assert.deepEqual(loadMemory(dir).skips.a, [{ stepId: 'one', problem: 'Extra screen' }], 'also in the next audit');
+  reword('Newer words', { 'Gray text': false, 'Extra screen': true }); assert.deepEqual(fixes(), ['Extra screen']);
+  sendOne(dir, 'a', { verdict: 'not_real', comment: '', testCurrent: false }); assert.deepEqual(fixes({ open: true }), ['Extra screen'], 'left out, sent, and put back');
+  change(dir, 'a', w => { w.steps[0].friction = [extra]; }); sendOne(dir, 'a', keep, fix(extra)); change(dir, 'a', w => { w.steps[0].friction = [extra, wordy]; });
+  assert.deepEqual(loadMemory(dir).skips.a, [gray], 'an audit that does not list it changes nothing');
+  const before = loadMemory(dir); withdraw(dir, takeBack(dir, 'a')); assert.deepEqual(loadMemory(dir).skips, before.skips);
+  sendOne(dir, 'a', keep, { fixes: [gray, { stepId: 'one', problem: 'Extra screen' }] }); assert.equal(loadMemory(dir).verdicts.a.skipped, undefined, 'they want everything fixed now');
+});
+
+test('a workflow whose latest recording fails is not done, whatever the testers say', () => {
+  const dir = projectWith([flow('a'), flow('b')]), phone = more => ({ device: 'iphone-se', ...more }), lost = 'Could not be performed. No button "Save"';
+  sendOne(dir, 'a'); nextStep(dir); pass(dir, assignSent(dir, 'a'));
+  for (const [on, seen] of [['two', w => { w.steps[1].missed = lost; }], ['two on iphone-se', w => { w.steps[1].phone = phone({ missed: lost }); }], ['one on iphone-se', w => { w.steps[0].otherPhones = { 'iphone-se': phone({ checked: [{ passed: false, saw: 'It is still there' }] }) }; }]]) {
+    change(dir, 'a', seen); assert.throws(() => finishItem(dir, 'a'), new RegExp(`latest recording still fails: ${on}\\. `)); change(dir, 'a', w => { w.steps = flow('a').steps; });
+  }
+  change(dir, 'a', w => { w.steps[1].missed = 'Not performed. It could delete, buy, or sign out, and that is turned off for this run.'; }); assert.equal(finishItem(dir, 'a').back, false, 'a step left alone on purpose is fine');
+  change(dir, 'a', w => { w.steps[1].missed = lost; }); assert.equal(reviewData(dir).line[0].back, true, 'a later recording that fails brings it back');
+  sendOne(dir, 'b'); nextStep(dir); pass(dir, assignSent(dir, 'b')); change(dir, 'b', w => { w.steps[1].missed = lost; });
+  assert.equal(finishItem(dir, 'b', 'The test account cannot save').back, true, 'with a reason, the person decides');
+  settle(dir, 'b', [], { sentAt: loadLine(dir).items.find(i => i.id === 'b').sentAt, hash: workflowHash([find(dir, 'b')]) });
+  assert.equal(reviewData(dir).line.find(i => i.id === 'b').back, false, 'what they accepted does not come back');
 });
 
 test('taking back changed steps or an added workflow leaves the audit as it was, and hands the change back', () => {
