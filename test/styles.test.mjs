@@ -5,6 +5,7 @@ import { createServer } from 'node:http';
 import { mkdirSync, writeFileSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { crawl } from '../skills/uxmate/scripts/lib/crawl.mjs';
+import { PAGE_STYLES } from '../skills/uxmate/scripts/lib/drivers/page-styles.mjs';
 import { openWeb } from '../skills/uxmate/scripts/lib/drivers/web.mjs';
 import { shapeOf } from '../skills/uxmate/scripts/lib/shape.mjs';
 import { closeColors, describeStyles, inventory, readStyles, saveStyles } from '../skills/uxmate/scripts/lib/styles.mjs';
@@ -199,6 +200,16 @@ test('the words of a button can be inside something, and a button with only an i
   // Many apps hide the page from screen readers while a dialog is open.
   await look.page.evaluate(() => document.body.setAttribute('aria-hidden', 'true'));
   assert.ok((await look()).part('button.pill')[0].look.text);
+});
+
+test('things that look the same on one screen are one component, and every way they are written is kept', async t => {
+  const look = await seenOn(t, 'button{background:#0a5bd3;color:#fff;border:0;padding:8px;font-size:15px}', '<button class="save">Save</button><button class="cancel">Cancel</button><button class="save">Save</button>');
+  const dir = tempProject(), { page } = look, driver = { styles: () => page.evaluate(PAGE_STYLES) };
+  // Read twice, as when a phone and a desktop show the same thing. The screen still counts once.
+  saveStyles(dir, 'crawl', [await readStyles(driver, 'http://x.test/', 'desktop'), await readStyles(driver, 'http://x.test/', 'phone')]);
+  const { components } = inventory(dir);
+  assert.deepEqual(components.map(c => [c.codes, c.uses, c.screens]), [[['button.cancel', 'button.save'], 3, 1]]);
+  assert.match(describeStyles(inventory(dir)), /button <button.cancel> or <button.save>, 3 uses on 1 screen/);
 });
 
 test('a screen that cannot be read is counted, unless another reading worked', async () => {
