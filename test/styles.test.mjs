@@ -226,6 +226,6 @@ test('uxmate design lists the styles, and says what to do when there are none', 
   const dir = tempProject();
   assert.match(run(dir).stderr, /Run "uxmate crawl" first/);
   saveStyles(dir, 'crawl', [reading('/', ['#cfd7d1', '#d3dad4'])]);
-  assert.match(run(dir).stdout, /Read the styles of 1 screen\.[^]*Background colors: 2[^]*fill: #cfd7d1, #d3dad4/);
+  assert.match(run(dir).stdout, /Read the styles of 1 kind of screen\.[^]*Background colors: 2[^]*fill: #cfd7d1, #d3dad4/);
   assert.match(run(tempProject(undefined, { platform: 'ios' })).stderr, /only be read from web apps/);
 });

@@ -51,9 +51,12 @@ export function remember(dir, workflows, decisions, accurate = {}) {
 }
 
 export function improvementStatus(improvement, result) {
-  const passed = improvement.checks.filter(text => result.checks?.some(c => c.text === text && c.passed)).length;
+  const recorded = improvement.checks.flatMap(text => result.checks?.find(c => c.text === text) ?? []);
+  // Tests that recorded none of the checks say nothing about it.
+  if (improvement.checks.length && !recorded.length) return improvement.status;
+  const passed = recorded.filter(c => c.passed).length;
   if (passed === improvement.checks.length) return 'built';
-  if (['built', 'regressed'].includes(improvement.status)) return 'regressed';
+  if (['built', 'regressed'].includes(improvement.status)) return passed < recorded.length ? 'regressed' : improvement.status; // a check nobody recorded did not fail
   return passed ? 'partly_built' : 'not_built';
 }
 

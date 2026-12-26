@@ -1,16 +1,34 @@
 import { writeResults } from './results.mjs';
-import { writeFileSync } from 'node:fs';
+import { statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { boardCopy, decisionsNow } from './review.mjs';
 import { isAbout, isLeft, isTested, listed } from './standing.mjs';
 import { loadLine } from './line.mjs';
 import { improvementStatus, loadMemory, skipsOf } from './memory.mjs';
+import { agreed, inProject } from './designing.mjs';
+import { useData } from './using.mjs';
 import { hasState, listPending, listState, readState, stateDir, workflowHash } from './state.mjs';
 
 const ORDER = ['critical', 'high', 'medium', 'low'];
 const bySeverity = (a, b) => ORDER.indexOf(a.severity) - ORDER.indexOf(b.severity);
 export const LENS = { ux: 'Simulated user', happy: 'Happy path', edge: 'Edge cases', accessibility: 'Accessibility', device: 'Devices', recheck: 'Recheck of a known issue', verify: 'Check that an improvement was built' };
 const plural = (n, one) => `${n} ${n === 1 ? one : `${one}s`}`;
+/** What this review did with the design system. Nothing when it was no part of it. */
+function designLines(dir, workflows, run) {
+  const written = inProject(dir), use = useData(dir), mine = use?.run === run, tried = mine && !!use.screens?.some(s => s.after); if (!written || written.run !== run && !mine) return [];
+  const { design } = agreed(written), names = Object.values(design).filter(Array.isArray).flat().filter(s => s.name).length, out = [`${plural(names, 'name')} for colors, text, spacing and components, written into the project. DESIGN.md lists them.`];
+  if (use?.state === 'back') return [...out, 'It was tried on the screens and put back.'];
+  if (!tried || !['ready', 'done'].includes(use.state)) return out;
+  out.push(`It is used on the screens. ${use.screens.filter(s => Object.values(s.changed ?? {}).some(Boolean)).length} of ${use.screens.length} look different from before.`);
+  if (use.state === 'ready') out.push('Nobody has said yet whether the screens look right.');
+  if (use.ideas?.length) out.push(`Ideas you took: ${use.ideas.map(i => i.title).join(', ')}.`);
+  if (!use.screens.some(s => Object.values(s.changed ?? {}).some(Boolean))) return out;
+  // The folder of the pictures is named after the time they were taken.
+  const since = Math.max(...use.screens.flatMap(s => Object.values(s.after ?? {})).map(f => Number(f.split('/')[2]))), takenAt = f => { try { return statSync(join(stateDir(dir), f)).mtimeMs; } catch { return Infinity; } };
+  const old = workflows.filter(w => w.steps.some(s => s.screenshot && takenAt(s.screenshot) < since));
+  if (old.length) out.push(`The pictures of ${old.length === workflows.length ? 'the workflows' : plural(old.length, 'workflow')} are from before the screens changed.`);
+  return out;
+}
 const STATUS = { accepted: 'Not checked yet', built: 'Built', partly_built: 'Partly built', not_built: 'Not built', regressed: 'Was built, now broken' };
 
 /** Why a bug does not count yet, or nothing once a second tester has repeated it with evidence. */
@@ -75,7 +93,7 @@ export function report(dir, { issueIds } = {}) {
   const fixed = memory.issues.filter(i => i.status === 'open' && !seen(i) && recheck(i)?.outcome === 'passed');
   const improvements = target ? [] : memory.improvements.map(i => {
     const result = completed.get(`${i.workflowId}--verify`);
-    return result ? { ...i, status: improvementStatus(i, result), checked: i.checks.map(text => result.checks?.find(c => c.text === text) ?? { text, passed: false, evidence: 'Not checked' }) } : i;
+    return result ? { ...i, status: improvementStatus(i, result), checked: i.checks.map(text => result.checks?.find(c => c.text === text) ?? { text, passed: false, unchecked: true, evidence: '' }) } : i;
   });
   const about = f => f.workflowId ?? assignments.find(a => a.id === f.assignmentId)?.workflowId;
   const sent = target ? [] : loadLine(dir).items.filter(i => workflows.some(w => w.id === i.id)), untold = r => [...bugs, ...known, ...ux, ...unconfirmed].every(f => f.title !== r.problem || about(f) !== r.workflowId);
@@ -119,10 +137,11 @@ export function report(dir, { issueIds } = {}) {
   const lists = [
     ['Workflows nobody approved for testing', unsent.map(w => w.title)],
     ['Assumed without asking', assumed],
+    ['Design system', target ? [] : designLines(dir, workflows, memory.run)],
     ['Fixed in this review', repaired.map(titled)],
     ['Problems not fixed yet', open.map(titled)],
     ['Problems you chose to leave', leftAlone.map(titled)],
-    ['Improvements you accepted', improvements.flatMap(i => [`${i.title}: ${STATUS[i.status]}`, ...(i.checked ?? []).map(c => `${c.passed ? 'Yes' : 'No'}: ${c.text}. ${c.evidence}`)])],
+    ['Improvements you accepted', improvements.flatMap(i => [`${i.title}: ${STATUS[i.status]}`, ...(i.checked ?? []).map(c => c.unchecked ? `Not checked: ${c.text}.` : `${c.passed ? 'Yes' : 'No'}: ${c.text}. ${c.evidence}`)])],
     ['Fixed since the last run', fixed.map(i => `${i.title}: ${recheck(i).notes}`)], ['Seen but ignored', ignored.map(i => `${i.title}: ${i.reason}`)],
   ].filter(([, items]) => items.length);
   for (const [title, items] of lists) md.push(`## ${title}`, '', ...items.map(i => `- ${i}`), '');

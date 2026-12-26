@@ -82,6 +82,11 @@ function checkSafe(action, config) {
  * so records a walk creates can be told apart and found again to remove.
  */
 export const UNIQUE = '{unique}';
+/** Whether every walk would leave more records with the same names. One field with a new value each time is enough to tell them apart. */
+export const repeatsNames = w => {
+  const typed = w.steps.filter(s => s.action?.type === 'fill').map(s => s.action.value ?? '');
+  return !w.cleanup?.length && typed.some(v => !/^\$[A-Z_]/.test(v)) && !typed.some(v => v.includes(UNIQUE));
+};
 const withTag = (action, tag) => Object.fromEntries(Object.entries(action).map(([k, v]) => [k, typeof v === 'string' ? v.replaceAll(UNIQUE, tag) : v]));
 const usesTag = actions => actions.some(a => Object.values(a).some(v => typeof v === 'string' && v.includes(UNIQUE)));
 export const newTag = phone => `uxm${randomBytes(3).toString('hex')}${phone ? 'p' : 'd'}`;

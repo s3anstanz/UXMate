@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, utimesSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { join } from 'node:path';
 import { crawl } from '../skills/uxmate/scripts/lib/crawl.mjs';
@@ -11,7 +11,8 @@ import { finish } from '../skills/uxmate/scripts/lib/finish.mjs';
 import { onlyDesign, openLine } from '../skills/uxmate/scripts/lib/line.mjs';
 import { beginAudit } from '../skills/uxmate/scripts/lib/live.mjs';
 import { loadMemory } from '../skills/uxmate/scripts/lib/memory.mjs';
-import { differ } from '../skills/uxmate/scripts/lib/pictures.mjs';
+import { compare, differ, standOut } from '../skills/uxmate/scripts/lib/pictures.mjs';
+import { report } from '../skills/uxmate/scripts/lib/report.mjs';
 import { nextStep, reviewRoutes, roundOf, startReview } from '../skills/uxmate/scripts/lib/reviewing.mjs';
 import { readState, writeState } from '../skills/uxmate/scripts/lib/state.mjs';
 import { answerUse, photographAfter, photographBefore, useData, useDesign, useWaits, withdrawUse } from '../skills/uxmate/scripts/lib/using.mjs';
@@ -94,8 +95,8 @@ test('the person looks at each screen before and after, says what is off, and ke
   const screens = [screen('/a', 'Small', { desktop: 0.1, phone: 0 }), screen('/b', 'Twice', { desktop: 0.4, phone: 0.2 }), screen('/c?x=1', 'Twice', { desktop: 0.2, phone: 0.1 }), screen('/d', 'Same', { desktop: 0, phone: 0.3 }), screen('/e', 'Gone', {}, { after: {} })];
   const ready = (more = {}) => writeState(dir, 'design-use', { ...readState(dir, 'design-use'), state: 'ready', screens, missing: [url('/lost')], sentAt: new Date().toISOString(), ...more }); ready({ note: 'The tag stays small.' });
   await at('Do your screens still look right?'); const names = () => page.locator('.screens h3').allTextContents();
-  assert.deepEqual(await names(), ['Gone', 'Twice /b', 'Twice /c?x=1', 'Small']); for (const said of ['1 other screen looks the same.', 'Not pictured: /lost.', 'This screen is not there any more.', 'Your agent says: “The tag stays small.”']) await page.locator('.screens').getByText(said).waitFor();
-  await page.getByRole('button', { name: 'Phone', exact: true }).click(); assert.deepEqual(await names(), ['Gone', 'Same', 'Twice /b', 'Twice /c?x=1']);
+  assert.deepEqual(await names(), ['Gone', '/b Twice', '/c?x=1 Twice', 'Small']); for (const said of ['1 other screen looks the same.', 'Not pictured: /lost.', 'This screen is not there any more.', 'Your agent says: “The tag stays small.”']) await page.locator('.screens').getByText(said).waitFor();
+  await page.getByRole('button', { name: 'Phone', exact: true }).click(); assert.deepEqual(await names(), ['Gone', 'Same', '/b Twice', '/c?x=1 Twice']);
   await page.getByRole('button', { name: 'Something’s off: Same' }).click(); await page.keyboard.type('Too pale'); await dock.getByRole('button', { name: 'Send 1 note' }).waitFor();
   await page.getByRole('button', { name: 'Desktop', exact: true }).click(); assert.deepEqual((await names()).at(-1), 'Same', 'a screen with a note stays'); await open(); await dock.getByRole('button', { name: 'Send 1 note' }).waitFor();
   // Both pictures are in the same place when one is looked at closer.
@@ -146,6 +147,36 @@ test('pictures count as different only where a person could see it', async t => 
   const draw = async (name, color, tall = 100) => { await page.setViewportSize({ width: 100, height: tall }); await page.setContent(`<body style="margin:0;background:#ffffff"><div style="width:50px;height:50px;background:${color}">`); const f = join(dir, name); writeFileSync(f, await page.screenshot()); return f; };
   const one = await draw('1.png', '#f0e2fa'); assert.equal(await differ(page, one, await draw('2.png', '#f0e2fa')), 0); assert.equal(await differ(page, one, await draw('3.png', '#f3e5fc')), 0);
   assert.equal(await differ(page, one, await draw('4.png', '#d0e2fa')), 0.25); assert.equal(await differ(page, one, await draw('5.png', '#f0e2fa', 200)), 0.5, 'a longer page');
+  assert.deepEqual((await compare(page, one, await draw('4.png', '#d0e2fa'))).ways, { '15,14,15>13,14,15': 0.25 });
+});
+
+test('a change on most screens does not count as one of a single screen', () => {
+  const one = (key, ways) => [key, { changed: Object.values(ways).reduce((a, b) => a + b, 0), ways }], near = (all, want) => assert.deepEqual(standOut(all).map(([, n]) => n), want);
+  near([one('months', { back: 0.9 }), one('list', { back: 0.5 }), one('delete', { back: 0.3, red: 0.01 })], [0, 0, 0.01]);
+  near([one('a', { back: 0.5 }), one('b', { back: 0.3, red: 0.01 })], [0.5, 0.31]); // two are too few to say what most have
+  near([one('a', { red: 0.01 }), one('b', { red: 0.02 }), one('c', {}), one('d', {}), one('e', {})], [0.01, 0.02, 0, 0, 0]); // most did not change
+  const text = { ink: 0.03, paper: 0.03, size: 0.05 }; near([one('a', text), one('b', text), one('c', text), one('broken', { ink: 0.4, paper: 0.4, size: 0.1 })], [0, 0, 0, 0.62]);
+});
+
+test('screens the person wrote about come first with the note, and one that stands out before those that changed like all others', async t => {
+  const { dir, of } = project(); allDone(dir); useDesign(dir, { of }); nextStep(dir);
+  const both = p => ({ desktop: `shots/x/${p}.png` }), screen = (p, changed, own) => ({ url: `http://localhost:3000/${p}`, title: 'My app', before: both('one'), after: both('two'), changed: { desktop: changed }, own: { desktop: own } });
+  writeState(dir, 'design-use', { ...readState(dir, 'design-use'), state: 'ready', screens: [screen('calendar', 0.9, 0), screen('tasks', 0.3, 0.01), screen('noted', 0, 0)], fixed: { 'http://localhost:3000/noted': 'Too pale' } });
+  const review = await startReview(dir), browser = await launchBrowser(dir), page = await browser.newPage({ reducedMotion: 'reduce' }); t.after(async () => { await browser.close(); await review.close(); });
+  await page.goto(review.url); await page.locator('#dock').getByRole('button', { name: 'Take a look' }).click();
+  await page.getByText('You wrote: “Too pale”').waitFor(); await page.getByText('The ones you wrote about come first, then the biggest changes, not counting what changed on most screens.').waitFor();
+  assert.deepEqual(await page.locator('.screens h3').allTextContents(), ['/noted My app', '/tasks My app', '/calendar My app']);
+  await page.getByRole('button', { name: 'Something’s off: /tasks' }).waitFor(); await page.getByRole('button', { name: 'Look closer at /calendar, after' }).waitFor();
+});
+
+test('the report says what was done with the design system, and that older pictures show the app before it', () => {
+  const { dir, of } = project(), md = () => { report(dir); return readFileSync(join(dir, '.uxmate', 'report.md'), 'utf8'); };
+  assert.match(md(), /## Design system\n\n- \d+ names for colors[^]*?DESIGN\.md lists them\.\n\n/);
+  writeState(dir, 'workflows', { workflows: [flow('a', { steps: [{ ...flow('a').steps[1], screenshot: 'shots/x/one.png' }] })] });
+  useDesign(dir, { of }); nextStep(dir); const at = Date.now() + 60_000, use = more => pictured(dir, { screens: [{ ...shot, after: { desktop: `shots/_design/${at}/desktop/001.png` }, changed: { desktop: 0.1 } }], ...more });
+  use({ state: 'done' }); assert.match(md(), /1 of 1 look different from before\.\n- The pictures of the workflows are from before the screens changed\./);
+  const later = new Date(at + 1000); utimesSync(join(dir, '.uxmate/shots/x/one.png'), later, later); assert.doesNotMatch(md(), /from before the screens changed/, 'recorded again since');
+  use({ state: 'back' }); assert.match(md(), /tried on the screens and put back/); assert.doesNotMatch(md(), /look different from before/);
 });
 
 test('a color goes only where it does the job it was merged in', () => {
@@ -222,7 +253,9 @@ test('every screen is pictured before and after, and old values left behind are 
   const [home, two] = useData(dir).screens; assert.ok(home.changed.desktop > 0 && two.changed.desktop > 0 && two.changed.phone > 0, 'also below the window'); for (const s of [home, two]) for (const f of [...Object.values(s.before), ...Object.values(s.after)]) assert.ok(existsSync(join(dir, '.uxmate', f)), f);
   // A second try keeps the pictures of the first until it has its own, since it can still come to nothing.
   const kept = useData(dir); answerUse(dir, { ask: 'keep', sentAt: kept.sentAt }); useDesign(dir, { of: kept.of }); nextStep(dir); await photographBefore(dir); assert.equal(folders(), 3); writeState(dir, 'design-use', kept);
+  // What the person wrote stays with the pictures that answer it, also when the agent takes them again.
+  answerUse(dir, { ask: 'fix', sentAt: useData(dir).sentAt, notes: { [home.url]: 'Too big' } }); nextStep(dir); for (const again of [1, 2]) { await photographAfter(dir); assert.deepEqual(useData(dir).fixed, { [home.url]: 'Too big' }, `round ${again}`); }
   answerUse(dir, { ask: 'undo', sentAt: useData(dir).sentAt }); nextStep(dir);
   css = { size: '14px', low: '#ff0000' }; await assert.rejects(photographAfter(dir), /Not everything is back:\n- http\S+\/two still looks different/);
-  css.low = '#111111'; await photographAfter(dir); assert.equal(useData(dir).state, 'back'); assert.equal(folders(), 2);
+  css.low = '#111111'; await photographAfter(dir); assert.equal(useData(dir).fixed, undefined); assert.equal(useData(dir).state, 'back'); assert.equal(folders(), 2);
 });

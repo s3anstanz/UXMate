@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { assign, handoff } from '../skills/uxmate/scripts/lib/assign.mjs';
 import { compareFlows } from '../skills/uxmate/scripts/lib/compare.mjs';
 import { launchBrowser } from '../skills/uxmate/scripts/lib/drivers/web.mjs';
-import { carriedDecisions, describeMemory, ignoreIssue } from '../skills/uxmate/scripts/lib/memory.mjs';
+import { carriedDecisions, describeMemory, ignoreIssue, improvementStatus } from '../skills/uxmate/scripts/lib/memory.mjs';
 import { finish } from '../skills/uxmate/scripts/lib/finish.mjs';
 import { beginAudit } from '../skills/uxmate/scripts/lib/live.mjs';
 import { report } from '../skills/uxmate/scripts/lib/report.mjs';
@@ -151,6 +151,12 @@ test('a check that was skipped never counts as built', () => {
   nextRun(dir, {});
   result(dir, 'a--verify', 'passed', { checks: [{ text: checked.checks[0], passed: true, evidence: 'seen' }] });
   assert.equal(report(dir).improvements[0].status, 'partly_built');
+});
+
+test('an improvement that no test checked is not called unbuilt', () => {
+  const dir = firstRun([flow('a', { proposal: checked })], { a: d('bad_ux', { proposal: 'accept' }) }); nextRun(dir, {}); result(dir, 'a--verify', 'passed', {});
+  const [i] = report(dir).improvements; assert.equal(i.status, 'accepted'); const md = readFileSync(join(dir, '.uxmate', 'report.md'), 'utf8'); assert.match(md, /: Not checked yet\n- Not checked: /); assert.doesNotMatch(md, /Not built/);
+  const [one, two] = checked.checks, was = { ...i, status: 'built' }, say = (...checks) => improvementStatus(was, { checks }); assert.deepEqual([say({ text: one, passed: true }), say({ text: one, passed: true }, { text: two, passed: false })], ['built', 'regressed']);
 });
 
 test('an improvement stays on record after its workflow is rewritten to match', () => {

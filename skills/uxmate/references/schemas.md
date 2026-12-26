@@ -133,6 +133,16 @@ A design system for a web app that has none, made from what `uxmate design` list
 - `references/design.md` says when to make one, and what happens once the person said yes.
 - `uxmate validate design` refuses values that were never on screen and styles with two names. It also lists what has no name yet, and words that are hard to read on their background.
 
+## design-names.json
+
+Only when you wrote a name into the project that is not the one on the board, such as one the person asked for. Save it before `uxmate design --done`.
+
+```json
+{ "names": [ { "list": "colors", "id": "red", "name": "Danger" } ] }
+```
+
+- `list` and `id` are those in the design system that `uxmate review` gave you.
+
 ## design-ideas.json
 
 Two to five ideas for a better look, drawn on the running app with `uxmate design --ideas`. See `references/design.md`.
