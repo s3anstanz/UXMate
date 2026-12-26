@@ -480,6 +480,10 @@ export async function openWeb(dir, config, { phone = false, signedOut = false, v
     },
     tree: () => page.evaluate(PAGE_CONTROLS),
     styles: () => page.evaluate(PAGE_STYLES),
+    /** Puts CSS on top of the page's own, in place of what was put there before. It works where the app forbids styles from elsewhere. */
+    restyle: css => page.evaluate(text => { const s = window.__uxmateStyle ??= new CSSStyleSheet(); s.replaceSync(text); document.adoptedStyleSheets = [...document.adoptedStyleSheets.filter(x => x !== s), s]; }, css),
+    /** Stops the page's own scripts, so nothing moves or loads between two pictures. The next page needs them back on. */
+    freeze: on => net.send('Emulation.setScriptExecutionDisabled', { value: on }),
     /** Where a heading, message, or piece of text is, as [x, y, width, height]. Controls are in tree(). */
     async where({ role, name }) {
       if (!name && (!role || role === 'text')) return undefined;

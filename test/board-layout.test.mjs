@@ -1,6 +1,6 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { crc32, deflateSync } from 'node:zlib';
 import { loadLine } from '../skills/uxmate/scripts/lib/line.mjs';
@@ -120,7 +120,11 @@ test('nothing covers the offer of a design system, or anything that follows it',
     designFor(dir, true); await at(/ready to look at/); await look('ready');
     // Written into the project, then used on the screens.
     const design = designData(dir); acceptDesign(dir, { hash: design.hash }); writeState(dir, 'design-answer', { ...readState(dir, 'design-answer'), state: 'done' });
-    await at('Use it on your screens?'); await look('written'); await bar.getByRole('button', { name: 'Yes, use it' }).click(); await at('Sent. It is in line'); await look('used, in line');
+    await at('Use it on your screens?'); await look('written');
+    const pics = { desktop: 'shots/x/one.png', phone: 'shots/x/phone.png' }, ideas = ['Benachrichtigungseinstellungen für alle Arbeitsbereiche', 'A calmer background', 'Use the whole window'].map((title, i) => ({ id: `i${i}`, title, why: 'The dark menu is the heaviest thing on every screen, though it is only the way around the app.', css: 'a{}', url: 'http://localhost/', before: pics, after: pics, changed: { desktop: 0.1, phone: i === 2 ? 0 : 0.1 }, screens: 3 }));
+    mkdirSync(join(dir, '.uxmate/shots/x'), { recursive: true }); writeFileSync(join(dir, '.uxmate/shots/x/one.png'), ''); writeState(dir, 'design-drawn', { of: designData(dir).sent.sentAt, at: '2999-01-01', screens: 3, ideas }); await at('Your agent has 3 ideas for a better look'); await look('ideas, all workflows'); await bar.getByRole('button', { name: 'Take a look' }).click(); await at('Which ideas do you like?'); await look('ideas'); await page.getByRole('button', { name: 'Take it' }).first().click(); await look('one idea taken');
+    for (let y = 0; y < 6; y++) { await page.evaluate(() => { const p = document.querySelector('#page'); p.scrollTop += p.clientHeight / 2; }); await look(`ideas, scrolled ${y + 1}`); }
+    await bar.getByRole('button', { name: 'Use it with 1 idea' }).click(); await at('Sent. It is in line'); await look('used, in line');
     const shots = { desktop: 'shots/x/one.png', phone: 'shots/x/phone.png' }, use = more => writeState(dir, 'design-use', { ...readState(dir, 'design-use'), ...more });
     use({ state: 'working' }); await at(/is changing your screens/); await look('being used');
     use({ state: 'ready', note: 'The tag stays as small as it is, because the longer names would not fit in one line. '.repeat(2).trim(), missing: ['http://localhost/a/very/long/address/that/never/opened/again'], screens: ['Benachrichtigungseinstellungen für alle Arbeitsbereiche', 'Home', 'Home'].map((title, i) => ({ url: `http://localhost/${'long-part/'.repeat(8)}${i}`, title, before: shots, after: shots, changed: { desktop: 0.1, phone: 0.1 } })) });

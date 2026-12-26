@@ -57,6 +57,8 @@ is known. `uxmate auto` does not ask: it uses safe defaults and lists them in th
    Once nothing is left to review, the board offers to make a design system, only if the code has none and at least two
    kinds of style have drifted. "No thanks" is remembered in `memory.json`. The agent then proposes names, the person
    says yes or no on the board, and only a yes puts it in the project. No screen changes.
+   Before that, `uxmate design --ideas` draws the agent's ideas for a better look. Each one is CSS that goes on top of
+   the running app for its picture only, so no code changes. The ones the person takes go along with the next yes.
    Using it on the screens takes a second yes. `uxmate design --before` and `--after` picture every crawled screen, and
    the second one stops while an old value is still on one of them. The person sees both pictures of each screen, then
    keeps the result, says what is off, or has it put back. `design-use.json` holds where that stands.

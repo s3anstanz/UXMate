@@ -67,6 +67,10 @@ function noDesignYet() {
 }
 function designPage() {
   if (hasLooks()) return screensPage();
+  if (looksOpen()) return [looksPage(), systemPage()];
+  drawnLooks = null; return systemPage();
+}
+function systemPage() {
   lastDesign = B.design ?? lastDesign; if (!lastDesign) return noDesignYet();
   const d = lastDesign, mine = tidy(), locked = !B.design || !!d.sent || sending || usePending(), now = tidied(d.design, mine.keep, d.jobs), choices = choicesOf(d.design);
   const part = (title, list, cls, draw) => list.length ? h('section', {}, h('h3', {}, title, ' ', h('small', {}, String(list.length))), h('ul', { class: cls }, list.map(s => h('li', {}, draw(s))))) : null;
@@ -83,7 +87,7 @@ function designPage() {
       d.sent ? h('p', {}, kept ? 'You kept all of them.' : 'You chose to tidy up.') : locked ? null : seg(`${c.one}s`, `tidy-${c.id}`, [['Tidy up', !kept, () => choose(c.id, false), true], ['Keep all', kept, () => choose(c.id, true)]]));
   };
   return h('div', { class: 'system' },
-    h('div', { class: 'sheet-of' }, h('h2', {}, `What ${B.project} looks like`), h('p', {}, `Found on ${plural(d.screens, 'screen')}.${d.unread ? ` ${plural(d.unread, 'screen')} could not be read.` : ''} Hover, focus and dark mode were not checked.`), B.use?.state === 'back' ? agentSays(B.use.note) : null,
+    h('div', { class: 'sheet-of' }, h('h2', {}, `What ${B.project} looks like`), h('p', {}, `Found on ${plural(d.screens, 'screen')}.${d.unread ? ` ${plural(d.unread, 'screen')} could not be read.` : ''} Hover, focus and dark mode were not checked.`), B.use?.state === 'back' && !looksOpen() ? agentSays(B.use.note) : null, B.use?.state === 'done' && sentLooks().length ? h('p', {}, `Your screens also have the ideas you took: ${sentLooks().map(i => i.title).join(', ')}. DESIGN.md has their values.`) : null,
       part('Colors', now.colors, 'swatches', s => [styled('i', '', { background: s.value }), words(s, s.value)]),
       part('Text sizes', bySize, 'sizes', s => [styled('span', 'big', { fontFamily: fontOf(), fontSize: `min(${s.value}, 48px)` }, s.name), h('small', {}, s.value)]),
       part('Fonts', now.fonts, 'plain', s => words(s, s.value)), part('Text weights', now.weights, 'plain', s => words(s, s.value)),

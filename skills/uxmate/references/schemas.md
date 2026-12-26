@@ -132,3 +132,15 @@ A design system for a web app that has none, made from what `uxmate design` list
 - When you are not sure what something is for, say so with a question in `ask`. A wrong name does more harm than a missing one.
 - `references/design.md` says when to make one, and what happens once the person said yes.
 - `uxmate validate design` refuses values that were never on screen and styles with two names. It also lists what has no name yet, and words that are hard to read on their background.
+
+## design-ideas.json
+
+Two to five ideas for a better look, drawn on the running app with `uxmate design --ideas`. See `references/design.md`.
+
+```json
+{ "ideas": [ { "id": "calmer-background", "title": "A calmer background", "why": "The peach behind every screen is as strong as the orange buttons.",
+    "screen": "/tasks", "css": ":root { --color-page: #faf7f5 } .card { box-shadow: 0 6px 20px rgba(43, 27, 61, .05) }" } ] }
+```
+
+- `screen` is a screen the crawl opened, and the one that shows the idea best.
+- `css` only draws the picture. It goes on top of the app's own styles and is never written into the project.

@@ -8,6 +8,7 @@ import { coverage } from './lib/coverage.mjs';
 import { crawl } from './lib/crawl.mjs';
 import { checkDesign, hardToRead } from './lib/design.mjs';
 import { askDesign, finishDesign } from './lib/designing.mjs';
+import { drawIdeas } from './lib/drawing.mjs';
 import { photographAfter, photographBefore } from './lib/using.mjs';
 import { launchBrowser, phonesFor } from './lib/drivers/web.mjs';
 import { codeProblems, findFile, findingCodeProblems } from './lib/code.mjs';
@@ -48,6 +49,7 @@ const HELP = `UXMate ${VERSION}
   uxmate design                          List the colors, text styles, spacing and components seen on screen
   uxmate design --start                  The same, to make a design system without an audit
        [--done]                          The design system the person said yes to is written
+       [--ideas]                         Draw the ideas in .uxmate/design-ideas.json on the screens
        [--before | --after]              Take pictures of every screen before and after using it there
   uxmate mark <item> <status> [--reason] Record an item as reached, blocked, or unreached
   uxmate coverage                        Compare the code with what was reached
@@ -80,7 +82,7 @@ const { values: opt, positionals: [command = 'help', ...args] } = parseArgs({
     dir: { type: 'string' }, 'sign-in': { type: 'string' }, url: { type: 'string' }, seed: { type: 'string', multiple: true }, reason: { type: 'string' }, all: { type: 'boolean' }, only: { type: 'string' },
     'no-open': { type: 'boolean' }, serve: { type: 'boolean' }, comment: { type: 'string' }, proposal: { type: 'string' }, note: { type: 'string' }, 'test-current': { type: 'boolean' }, help: { type: 'boolean' },
     ios: {type:'boolean'}, app: {type:'string'}, bundle: {type:'string'}, device: {type:'string'}, 'approve-actions': {type:'boolean'},
-    fix: { type: 'boolean' }, done: { type: 'boolean' }, start: { type: 'boolean' }, before: { type: 'boolean' }, after: { type: 'boolean' }, yes: { type: 'boolean' }, version: { type: 'boolean' },
+    fix: { type: 'boolean' }, done: { type: 'boolean' }, start: { type: 'boolean' }, ideas: { type: 'boolean' }, before: { type: 'boolean' }, after: { type: 'boolean' }, yes: { type: 'boolean' }, version: { type: 'boolean' },
   },
 });
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -211,6 +213,13 @@ const commands = {
   },
   async design() {
     if (opt.done) { finishDesign(dir); return say('The design system is marked as written. Run "uxmate review" for what is next.'); }
+    if (opt.ideas) {
+      await awaitSignIn(dir, say); const { ideas, all, folder, files, missed } = await drawIdeas(dir);
+      if (!ideas.length) return say('No ideas, so the board shows none.');
+      for (const m of missed) say(`  not pictured: ${m}`);
+      for (const i of ideas) say(`  ${i.title}: changes ${i.screens} of ${all} screens`);
+      return say(`Drew ${ideas.length} idea${ideas.length === 1 ? '' : 's'}. No code changed. Look at the pictures in .uxmate/${folder}/, and run this again after any change to the ideas. Their names start with the number of the screen:\n  ${files.join('\n  ')}`);
+    }
     if (opt.before || opt.after) {
       await awaitSignIn(dir, say);
       if (opt.before) {

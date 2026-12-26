@@ -1,6 +1,7 @@
 import { mkdirSync, readdirSync, rmSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import { agreed, inProject } from './designing.mjs';
+import { takenIdeas } from './ideas.mjs';
 import { launchBrowser, PHONES, phonesFor } from './drivers/web.mjs';
 import { alone } from './line.mjs';
 import { loadMemory } from './memory.mjs';
@@ -32,12 +33,13 @@ export function useData(dir) { try { return current(dir); } catch { return null;
 /** A new audit starts, and nobody is working on what was sent before it. */
 export const forgetUse = dir => { let use = null; try { use = current(dir); } catch {} save(dir, use && settled(use)); };
 
-/** The person wants the design system on their screens. `of` says which one they were looking at. */
-export const useDesign = (dir, { of }) => alone(dir, () => {
+/** The person wants the design system on their screens. `of` says which one they were looking at, and `ideas` which ideas they took. */
+export const useDesign = (dir, { of, ideas, drawn }) => alone(dir, () => {
   const last = current(dir);
   if (isOpen(last) || last?.state === 'ready') throw new Error('This was already sent to your agent.');
   if (!of || inProject(dir)?.sentAt !== of) throw new Error('Your design system changed in the meantime. Look at it again first.');
-  save(dir, { run: loadMemory(dir).run, of, sentAt: new Date().toISOString(), ask: 'use', state: 'waiting', notes: {}, ...(last ? { last: { ...last, last: undefined } } : {}) });
+  const taken = takenIdeas(dir, ideas, drawn);
+  save(dir, { run: loadMemory(dir).run, of, ...(taken.length ? { ideas: taken, drawn } : {}), sentAt: new Date().toISOString(), ask: 'use', state: 'waiting', notes: {}, ...(last ? { last: { ...last, last: undefined } } : {}) });
 });
 /** What the person says about the pictures: they are fine, something is off on some screens, or it all goes back. `sentAt` says which round they looked at. */
 export const answerUse = (dir, { ask, notes = {}, sentAt }) => alone(dir, () => {
@@ -53,7 +55,7 @@ export const answerUse = (dir, { ask, notes = {}, sentAt }) => alone(dir, () => 
 export const withdrawUse = (dir, { sentAt }) => alone(dir, () => {
   const use = current(dir); if (!isOpen(use) || use.sentAt !== sentAt) return {};
   if (use.state !== 'waiting') throw new Error('Your agent has already started on it.');
-  save(dir, use.screens ? { ...use, ask: 'use', notes: {}, state: 'ready' } : use.last); return { back: true, notes: use.notes };
+  save(dir, use.screens ? { ...use, ask: 'use', notes: {}, state: 'ready' } : use.last); return { back: true, notes: use.notes, ideas: use.screens ? [] : (use.ideas ?? []).map(i => i.id), drawn: use.drawn };
 });
 
 /** Every value that has to go, with the one that takes its place. A color can go as a background and stay as text, so each job it was seen doing is one of its own. */
@@ -72,11 +74,11 @@ export const takeUse = dir => alone(dir, () => {
   if (use.state === 'waiting') save(dir, { ...use, state: 'working' });
   const { design, answers, notes } = agreed(inProject(dir)), last = 'Then run "uxmate design --after". It takes the pictures again and says what was missed. "uxmate review" is next.';
   const todo = {
-    use: ['Run "uxmate design --before" before you change any code. It takes a picture of every screen, and those cannot be taken later.', 'Read references/design.md and do "Use it on the screens": use the names everywhere in the code, and replace every value under "change".', last],
+    use: ['Run "uxmate design --before" before you change any code. It takes a picture of every screen, and those cannot be taken later.', 'Read references/design.md and do "Use it on the screens": use the names everywhere in the code, and replace every value under "change".', ...(use.ideas ? ['Build each idea under "ideas" too. Its CSS only drew the picture, so change the project\'s own code, and the values of the names where an idea gives them another one. DESIGN.md says so too.'] : []), last],
     fix: ['The person looked at the pictures from before and after. "off" is what they wrote about each screen. Fix that and keep the rest.', last],
-    undo: ['The person wants their screens as they were. Undo what you changed for "Use it on the screens", and nothing else. The names and DESIGN.md stay.', last],
+    undo: ['The person wants their screens as they were. Undo what you changed for "Use it on the screens", and nothing else. The names stay, with the values they had before. Where DESIGN.md took over something from the ideas, put that back too.', last],
   };
-  return { status: 'design-use', ask: use.ask, design, answers, notes, ...(use.ask === 'use' ? { change: movesOf(inProject(dir)) } : {}), ...(use.ask === 'fix' ? { off: Object.entries(use.notes).map(([screen, note]) => ({ screen, note })) } : {}), todo: todo[use.ask] };
+  return { status: 'design-use', ask: use.ask, design, answers, notes, ...(use.ideas ? { ideas: use.ideas } : {}), ...(use.ask === 'use' ? { change: movesOf(inProject(dir)) } : {}), ...(use.ask === 'fix' ? { off: Object.entries(use.notes).map(([screen, note]) => ({ screen, note })) } : {}), todo: todo[use.ask] };
 });
 
 /** The request the agent is working on. It may take better pictures until the person has answered. */

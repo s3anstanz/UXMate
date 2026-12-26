@@ -116,12 +116,14 @@ export function agreed({ shown, keep, answers, note }) {
 }
 /** The design system that is in the project now, or nothing. While a later one waits for an answer or is written, that one comes first. */
 export const inProject = dir => { try { const a = answered(dir); return a?.state === 'done' ? a : null; } catch { return null; } };
+/** The one the agent is writing now, or has written. */
+export const writtenFor = dir => { const a = answered(dir); return a && a.state !== 'waiting' ? a : null; };
 /** Hands the agent exactly what the person said yes to, or else that they want a proposal. Each is handed out again until it is done. */
 export const takeDesign = dir => alone(dir, () => {
   const answer = answered(dir); if (!isOpen(answer)) return designWanted(dir) ? proposeStep(dir) : null;
   if (answer.state === 'waiting') writeState(dir, ANSWER, { ...answer, state: 'working' });
   return { status: 'design', ...agreed(answer),
-    todo: ['Read references/design.md and do "Write it into the project": add the names and values in the format the project already uses, and change no screen.', 'Values under "merge" are listed so you know what they become if the person wants it on their screens. Do not replace them yet.', '"answers" and "notes" are what the person wrote. Use them to get the names and uses right. Leave .uxmate/design.json as it is, or the person is asked again.', 'Then run "uxmate design --done", and "uxmate review" for what is next.'] };
+    todo: ['Read references/design.md and do "Write it into the project": add the names and values in the format the project already uses, and change no screen.', 'Values under "merge" are listed so you know what they become if the person wants it on their screens. Do not replace them yet.', '"answers" and "notes" are what the person wrote. Use them to get the names and uses right. Leave .uxmate/design.json as it is, or the person is asked again.', 'Then do "Draw ideas for a better look" there. The person sees them before any screen changes.', 'Then run "uxmate design --done", and "uxmate review" for what is next.'] };
 });
 /** The agent has written the design system into the project. */
 export const finishDesign = dir => alone(dir, () => {
