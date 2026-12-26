@@ -7,6 +7,7 @@ import { loadLine } from '../skills/uxmate/scripts/lib/line.mjs';
 import { startReview } from '../skills/uxmate/scripts/lib/reviewing.mjs';
 import { launchBrowser } from '../skills/uxmate/scripts/lib/drivers/web.mjs';
 import { readState, writeState } from '../skills/uxmate/scripts/lib/state.mjs';
+import { acceptDesign, designData } from '../skills/uxmate/scripts/lib/designing.mjs';
 import { allDone, designFor, driftedIn, flow, step, projectWith } from './helpers.mjs';
 import { collisions } from './collisions.mjs';
 
@@ -117,6 +118,16 @@ test('nothing covers the offer of a design system, or anything that follows it',
     await bar.getByRole('button', { name: 'Yes, show me one' }).click(); await at(/putting your design/); await look('being made');
     await page.keyboard.press('h'); await bar.getByRole('button', { name: 'Finish without it' }).waitFor(); await look('being made, all workflows');
     designFor(dir, true); await at(/ready to look at/); await look('ready');
+    // Written into the project, then used on the screens.
+    const design = designData(dir); acceptDesign(dir, { hash: design.hash }); writeState(dir, 'design-answer', { ...readState(dir, 'design-answer'), state: 'done' });
+    await at('Use it on your screens?'); await look('written'); await bar.getByRole('button', { name: 'Yes, use it' }).click(); await at('Sent. It is in line'); await look('used, in line');
+    const shots = { desktop: 'shots/x/one.png', phone: 'shots/x/phone.png' }, use = more => writeState(dir, 'design-use', { ...readState(dir, 'design-use'), ...more });
+    use({ state: 'working' }); await at(/is changing your screens/); await look('being used');
+    use({ state: 'ready', note: 'The tag stays as small as it is, because the longer names would not fit in one line. '.repeat(2).trim(), missing: ['http://localhost/a/very/long/address/that/never/opened/again'], screens: ['Benachrichtigungseinstellungen für alle Arbeitsbereiche', 'Home', 'Home'].map((title, i) => ({ url: `http://localhost/${'long-part/'.repeat(8)}${i}`, title, before: shots, after: shots, changed: { desktop: 0.1, phone: 0.1 } })) });
+    await at(/still look right/); await look('before and after'); await page.getByRole('button', { name: /^Something’s off/ }).first().click(); await page.keyboard.type('Too pale'); await look('with a note');
+    for (let y = 0; await page.evaluate(() => { const p = document.querySelector('#page'), was = p.scrollTop; p.scrollTop += p.clientHeight / 2; return p.scrollTop > was; }); y++) await look(`before and after, scrolled ${y + 1}`);
+    await page.locator('.whole').first().click(); await look('one picture large'); await page.keyboard.press('Escape');
+    await page.keyboard.press('h'); await at('Your screens are ready to look at'); await look('before and after, all workflows'); use({ state: 'done' }); await bar.getByRole('heading', { name: /ready to look at/ }).waitFor({ state: 'detached' }); await look('used');
     assert.deepEqual(found, []); assert.deepEqual(errors, []);
   }
 });

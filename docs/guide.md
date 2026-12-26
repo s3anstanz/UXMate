@@ -74,9 +74,10 @@ If your web app has no design system and its styles have drifted, the board offe
 
 1. **Ask for it.** Your agent names the colors, text styles, corners, shadows and components it saw.
 2. **Look at it.** The page shows them the way they look in your app. Where there are near copies, such as 14px and 14.5px text, choose **Tidy up** or **Keep all**. Answer your agent's questions if it has any.
-3. **Press Yes, create it.** Your agent adds the names and values to your project in the format it already uses, such as CSS variables or a Tailwind theme, and describes them in `DESIGN.md`.
+3. **Press Yes, create it.** Your agent adds the names and values to your project in the format it already uses, such as CSS variables or a Tailwind theme, and describes them in `DESIGN.md`. None of your screens change yet.
+4. **Press Yes, use it**, if you want it on your screens. Your agent changes the code, and the board shows each screen before and after, the biggest changes first. Select a picture to see it large and switch between the two. If something looks off, press **Something’s off** and say what. Then press **Yes, keep them**, send your notes, or choose **Put it all back**.
 
-You need a browser on the computer your agent runs on, because you say yes on the board. None of your screens change. The names are there for new work, and you can ask your agent to move old screens over later. Hover, focus and dark mode are not read, and `uxmate auto` never makes one.
+You need a browser on the computer your agent runs on, because you say yes on the board. If you stop after step 3, the names are there for new work, and the board still offers step 4 later under **More**, **Design system**. Hover, focus and dark mode are not read, and dialogs are not in the before and after pictures. `uxmate auto` never makes one. Commit your work before step 4, so you can always go back yourself.
 
 ## Read your results
 

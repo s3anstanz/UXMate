@@ -52,7 +52,7 @@ export function designData(dir) {
   // Answers typed on the board are about the proposal after this one. Once another is finished, every tab starts fresh.
   const now = isOpen(answer) ? null : proposed(dir), after = finished(answer)?.sentAt ?? '';
   if (!answer || now && now.made !== answer.shown.made) return now && { ...now, after };
-  const { state, keep, answers, note, sentAt } = answer; return { ...answer.shown, after, sent: { state, keep, answers, note, sentAt } };
+  const { state, keep, answers, note, sentAt } = answer; return { ...answer.shown, after, sent: { state, keep, answers, note, sentAt, now: answer.run === loadMemory(dir).run } };
 }
 
 /** Whether the person asked for a design system in this audit. It holds until one is written, or they finished the review. */

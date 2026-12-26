@@ -98,7 +98,7 @@ Switch to **Phone** to inspect the same workflow at different widths. Here the c
 
 ### Seventeen text sizes. Seven would do.
 
-No design system yet? UXMate already saw every color, text size and button in your web app. When your review is done, it can turn them into one. You choose what to tidy up and what to keep. After you press **Yes, create it**, your agent writes the names into your project and none of your screens change. [How it works](docs/guide.md).
+No design system yet? UXMate already saw every color, text size and button in your web app. When your review is done, it can turn them into one. You choose what to tidy up and what to keep. After you press **Yes, create it**, your agent writes the names into your project and none of your screens change. Want your screens to use it too? Say so, and see every one before and after. [How it works](docs/guide.md).
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/design-dark.webp">
