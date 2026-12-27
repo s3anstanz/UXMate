@@ -1,6 +1,7 @@
 import { spawn } from 'node:child_process';
 import { chmodSync, existsSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { join } from 'node:path';
+import { codeVersion } from './code.mjs';
 import { forgetYes } from './designing.mjs';
 import { fileURLToPath } from 'node:url';
 import { auditStart, isFresh } from './audit.mjs';
@@ -56,7 +57,7 @@ export async function beginAudit(dir) {
 
 const DATA = ['inventory', 'exploration', 'looks', 'workflows', 'approval', 'assignments', 'memory', 'live', 'line', 'design-ask'];
 /** Changes whenever the board has something new to show. */
-const versionOf = (dir, stage, { crawl, walks }) => [stage, ...[crawl, ...walks].filter(Boolean).map(r => `${r.file}:${r.n}`), ...DATA.map(n => changedAt(join(stateDir(dir), `${n}.json`))),
+const versionOf = (dir, stage, { crawl, walks }) => [stage, ...[crawl, ...walks].filter(Boolean).map(r => `${r.file}:${r.n}`), ...DATA.map(n => changedAt(join(stateDir(dir), `${n}.json`))), codeVersion(dir),
   ...(stage === 5 ? ['results', 'findings'].flatMap(f => jsonIn(join(stateDir(dir), f)).map(n => `${n}:${changedAt(join(stateDir(dir), f, n))}`)) : [])].join();
 /** The newest change to anything the audit writes. Screenshots count, so a long crawl never looks stuck. */
 function lastChange(dir) {

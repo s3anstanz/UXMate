@@ -235,6 +235,15 @@ test('a walk records where each click and field was on the screen before it', as
 test('typing only the same values is worth a warning, unless something tells the records apart', () => {
   const w = (values, more = {}) => ({ ...flow('w', values.map((value, i) => step(`s${i}`, 'x', { type: 'fill', name: 'n', value }))), ...more });
   assert.deepEqual([w(['Milk']), w(['Milk', 'Task {unique}']), w(['$PASSWORD']), w(['Milk'], { cleanup: [{ type: 'click' }] }), w([])].map(repeatsNames), [true, false, false, false, false]);
+  const typed = (fields, first = '/tasks', config) => repeatsNames(flow('w', [step('go', 'x', { type: 'goto', url: first }), ...fields.map(([name, value, more], i) => step(`s${i}`, 'x', { type: 'fill', name, value, ...more }))]), config);
+  assert.deepEqual([typed([['Search tasks', 'Milk']]), typed([['Anything', 'Milk', { role: 'searchbox' }]]), typed([['Title', '']]), typed([['Search tasks', 'Milk'], ['Title', 'Milk']])], [false, false, false, true], 'searching and emptying a field create nothing');
+  const account = [['Email', 'a@b.test'], ['Password', 'x']];
+  assert.deepEqual([typed(account, '/login'), typed(account, '/signup'), typed([...account, ['Title', 'Milk']], '/login')], [false, true, true], 'signing in creates nothing, but signing up does');
+  const more = (...rest) => repeatsNames(flow('w', [step('go', 'x', { type: 'goto', url: '/login' }), ...account.map(([name, value], i) => step(`a${i}`, 'x', { type: 'fill', name, value })), ...rest.map((a, i) => step(`r${i}`, 'x', a))])), invite = { type: 'fill', name: 'Invite by email', value: 'b@x.test' };
+  assert.deepEqual([more({ type: 'click', name: 'Sign in' }), more({ type: 'click', name: 'Sign in' }, invite), more({ type: 'goto', url: '/team' }, invite)], [false, true, true], 'what is typed after signing in counts');
+  const signUp = { type: 'click', name: 'Create account' }, start = (...rest) => repeatsNames(flow('w', [step('go', 'x', { type: 'goto', url: '/login' }), step('up', 'x', signUp), ...rest.map(([name, value], i) => step(`r${i}`, 'x', { type: 'fill', name, value }))]));
+  assert.deepEqual([start(...account), start(['Name', 'Ann'], ['Email', 'a{unique}@b.test'], ['Password', 'x'])], [true, false], 'signing up from the sign-in page');
+  assert.equal(typed(account, '/start', { baseUrl: 'http://x.test', signInUrl: 'http://x.test/start' }), false, 'the address the person named');
 });
 
 test('a problem with a wide heading is marked at its words', async t => {

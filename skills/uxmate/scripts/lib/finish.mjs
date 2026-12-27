@@ -2,7 +2,7 @@ import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, r
 import { join } from 'node:path';
 import { designWaits } from './designing.mjs';
 import { useWaits } from './using.mjs';
-import { loadLine } from './line.mjs';
+import { dealtWith, loadLine } from './line.mjs';
 import { loadMemory } from './memory.mjs';
 import { clearOldRecordings } from './recordings.mjs';
 import { report } from './report.mjs';
@@ -87,6 +87,7 @@ export function finish(dir) {
     memory.issues.push({ id: issueIds.get(f), kind: f.kind, title: f.title, workflowId: workflowOf(f), severity: f.severity, findingId: f.id, ...(f.device ? { device: f.device } : {}), steps: f.steps, expected: f.expected, actual: f.actual, status: 'open', firstRun: run, lastRun: run });
   }
   for (const i of r.improvements) memory.improvements.find(x => x.workflowId === i.workflowId).status = i.status;
+  for (const id of dealtWith(dir)) if (memory.verdicts[id]) memory.verdicts[id].fixed = true;
 
   writeState(dir, 'finishing', { run, untested: r.untested.length, partial: !!r.partial });
   writeState(dir, 'memory', { ...memory, run: run + 1 });

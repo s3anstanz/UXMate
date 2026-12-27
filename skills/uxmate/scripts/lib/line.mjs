@@ -113,11 +113,13 @@ export const sameSteps = (item, w) => !item.assigned && item.decision?.proposal 
 /**
  * Makes room for a new round of testing on a workflow. Its checks stay listed, so without new results the report calls it untested.
  * What testers found stays open in "pending" until a test settles it, so a check that is blocked never makes a finding disappear.
+ * Tells how many of each it moved.
  */
 export function setAside(dir, { id, sentAt }) {
-  const old = checksOf(dir, id), earlier = join('earlier', sentAt.replace(/\D/g, ''));
-  for (const x of listState(dir, 'results')) if (old.has(x.assignmentId)) move(dir, 'results', x.assignmentId, join(earlier, 'results'));
-  for (const x of listState(dir, 'findings')) if (old.has(x.assignmentId)) move(dir, 'findings', x.id, 'pending');
+  const old = checksOf(dir, id), earlier = join('earlier', sentAt.replace(/\D/g, '')), of = folder => listState(dir, folder).filter(x => old.has(x.assignmentId)), results = of('results'), findings = of('findings');
+  for (const x of results) move(dir, 'results', x.assignmentId, join(earlier, 'results'));
+  for (const x of findings) move(dir, 'findings', x.id, 'pending');
+  return { results: results.length, findings: findings.length };
 }
 const checksOf = (dir, id) => new Set((hasState(dir, 'assignments') ? readState(dir, 'assignments').assignments : []).filter(a => a.workflowId === id).map(a => a.id));
 function move(dir, from, name, to) {
@@ -208,6 +210,15 @@ export function finishItem(dir, id, note = '') {
     Object.assign(mine, { state: 'done', assigned: testable, ...(testable ? { steps: pathOf(w) } : {}), fixed, left, failed, back, ...(note.trim() ? { note: note.trim() } : {}) });
     return mine;
   });
+}
+
+/** The workflows the person called bad UX where all they chose to fix or build is done, so the next audit does not take them for bad. */
+export function dealtWith(dir) {
+  const { workflows } = readState(dir, 'workflows');
+  return lineNow(dir, workflows).filter(i => {
+    const { verdict, proposal } = i.decision ?? {}, w = workflows.find(w => w.id === i.id);
+    return i.state === 'done' && verdict === 'bad_ux' && proposal !== 'retry' && (i.fixes.length || proposal === 'accept') && !i.back && !i.left?.length && !i.failed?.length && !isUnbuilt(i, w) && i.fixes.every(f => i.fixed?.includes(f.problem));
+  }).map(i => i.id);
 }
 
 /** Notes that the checks of a workflow were handed out, and for which steps. */
