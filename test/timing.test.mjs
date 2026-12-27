@@ -11,6 +11,8 @@ import { step, tempProject } from './helpers.mjs';
 
 const PAGES = {
   '/record': `<h1>Orders</h1><button onclick="x.textContent='';fetch('/slow').then(() => fetch('/slow')).then(() => x.textContent='Total 42')">Open record</button><p id=x></p>`,
+  '/slow-turns': `<script>requestAnimationFrame = done => setTimeout(done, 600)</script><h1>Orders</h1><button onclick="fetch('/slow').then(() => fetch('/slow')).then(() => x.textContent='Total 42')">Open record</button><button onclick="x.textContent='Nothing to load'">Look</button><p id=x></p>`,
+  '/link': `<h1>Orders</h1><button onclick="location='/loading'">Open record</button>`,
   '/loading': `<h1>Orders</h1><p id=x></p><script>setTimeout(() => fetch('/slow?ms=4000').then(() => x.textContent='Total 42'), 50)</script>`,
   '/stream': `<h1>Orders</h1><button onclick="x.textContent='Opened'">Open record</button><button onclick="fetch('/events');x.textContent='Listening'">Listen</button><button onclick="fetch('/forever')">Hang</button><p id=x></p>`,
   '/busy': `<h1>Orders</h1><button onclick="fetch('/slow?ms=2000').then(() => { clearInterval(t); x.textContent='Total 42'; });t=setInterval(() => { for (const end = Date.now() + 300; Date.now() < end;); }, 50)">Open record</button><p id=x></p><script>let t</script>`,
@@ -43,6 +45,14 @@ test('a click waits for the data it asked for, and for the data that data asked 
   assert.equal(await words(driver), 'Total 42');
   assert.ok(ms >= 1300, `the app took ${ms} ms, and that is what is reported`);
 }));
+
+test('while data loads, the time is the time of the app, however slowly the computer keeps up', async () => {
+  await using('/slow-turns', async driver => {
+    const { ms: nothing } = await driver.act(click('Look')); assert.ok(nothing < 1500, `${nothing} ms, though the app did nothing for most of it`);
+    const { ms } = await driver.act(click('Open record')); assert.equal(await words(driver), 'Total 42'); assert.ok(ms >= 1300, `the app took ${ms} ms`);
+  });
+  await using('/link', async driver => { const { ms } = await driver.act(click('Open record')); assert.equal(await words(driver), 'Total 42'); assert.ok(ms >= 3900, `the next page took ${ms} ms`); });
+});
 
 test('a page that is opened waits for its own data, even when it is slow', () => using('/loading', async driver => {
   assert.equal(await words(driver), 'Total 42');
