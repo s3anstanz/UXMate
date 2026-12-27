@@ -91,7 +91,7 @@ const workflow = obj({
 });
 
 const nativePath = list(obj({ action, url: text, viewport: text, title: text }));
-const verdict = obj({ title: text, verdict: one('right', 'bad_ux', 'not_real'), 'accurate?': bool, comment: str, 'proposal?': one('accept', 'retry', 'keep_current'), testCurrent: bool, 'skipped?': list(problemAt), hash: text, run: count, 'fixed?': bool });
+const verdict = obj({ title: text, verdict: one('right', 'bad_ux', 'not_real'), 'accurate?': bool, comment: str, 'proposal?': one('accept', 'retry', 'keep_current'), testCurrent: bool, 'skipped?': list(problemAt), hash: text, run: count, 'fixed?': obj({ run: count, problems: list(text) }) });
 const improvement = obj({ workflowId: id, title: text, comment: str, rationale: text, checks: list(text), hash: text, acceptedRun: count, status: one('accepted', 'built', 'partly_built', 'not_built', 'regressed') });
 /** What the person changed about a workflow, and one they added. */
 const edit = obj({ 'title?': str, 'goal?': str, 'steps?': list(obj({ 'id?': str, label: str })) }), addition = obj({ id, title: text, 'goal?': str, steps: list(str) });

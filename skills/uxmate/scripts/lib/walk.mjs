@@ -84,16 +84,16 @@ function checkSafe(action, config) {
 export const UNIQUE = '{unique}';
 /** Whether a step opens a page to sign in on. */
 const opensSignIn = ({ action }, config) => !!action?.url && (/login|sign-?in|^\/sso\b/i.test(action.url) || isNamedSignIn(action.url, config));
-const SEARCH = /\b(search|filter)|\bfind\b/i, PASSWORD = /password|passcode/i, ACCOUNT = /e-?mail|user|\bcode\b/i, SIGN_UP = /sign.?up|register|join|(create|new).*account/i;
+const SEARCH = /\b(search|filter)|\bfind\b/i, SECRET = /password|passcode|\bcode\b/i, ACCOUNT = /e-?mail|user/i, SIGN_UP = /sign.?up|register|join|(create|new).*account/i;
 /** The values a workflow types that could end up in a record. Searching, signing in and emptying a field create nothing. */
 function savedValues(steps, config) {
   const values = []; let signingIn = false, given = false;
   for (const step of steps) {
     const a = step.action, says = a?.name ?? a?.accessibilityIdentifier ?? '';
     if (a?.type === 'goto') { signingIn = opensSignIn(step, config); given = false; }
-    else if (a?.type === 'click' || a?.type === 'press') signingIn &&= !given && !SIGN_UP.test(says); // the password was sent, so the rest happens in the app
+    else if (a?.type === 'click' || a?.type === 'press') signingIn &&= !given && !SIGN_UP.test(says); // the password or code was sent, so the rest happens in the app
     if (a?.type !== 'fill' || !a.value?.trim() || a.role === 'searchbox' || SEARCH.test(says)) continue;
-    if (signingIn && PASSWORD.test(says)) given = true; else if (!signingIn || !ACCOUNT.test(says) || a.value.includes(UNIQUE)) values.push(a.value);
+    if (signingIn && SECRET.test(says)) given = true; else if (!signingIn || !ACCOUNT.test(says) || a.value.includes(UNIQUE)) values.push(a.value);
   }
   return values;
 }

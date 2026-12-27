@@ -212,14 +212,5 @@ export function finishItem(dir, id, note = '') {
   });
 }
 
-/** The workflows the person called bad UX where all they chose to fix or build is done and every check of it was completed, so the next audit does not take them for bad. */
-export function dealtWith(dir) {
-  const { workflows } = readState(dir, 'workflows'), tests = testing(dir);
-  return lineNow(dir, workflows).filter(i => {
-    const { verdict, proposal } = i.decision ?? {}, w = workflows.find(w => w.id === i.id);
-    return i.state === 'done' && verdict === 'bad_ux' && proposal !== 'retry' && (i.fixes.length || proposal === 'accept') && !i.back && !i.left?.length && !i.failed?.length && !isUnbuilt(i, w) && i.fixes.every(f => i.fixed?.includes(f.problem)) && !!tests[i.id]?.checks.every(c => c.done);
-  }).map(i => i.id);
-}
-
 /** Notes that the checks of a workflow were handed out, and for which steps. */
 export const markAssigned = (dir, w) => change(dir, line => { const item = line.items.find(i => i.id === w.id && i.state === 'working'); if (item) Object.assign(item, { assigned: true, steps: pathOf(w) }); });

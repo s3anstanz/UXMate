@@ -72,15 +72,11 @@ export function ignoreIssue(dir, issueId, reason) {
 export function describeMemory(dir) {
   const m = loadMemory(dir), verdicts = Object.entries(m.verdicts);
   const section = (title, lines) => lines.length ? `${title}\n${lines.map(l => `- ${l}`).join('\n')}\n` : '';
-  // Changed steps alone do not show that a better way was built. Its own checks do, now or in a later audit.
-  const isDealtWith = ([id, v]) => !!v.fixed && (v.proposal !== 'accept' || m.improvements.some(i => i.workflowId === id && i.status === 'built'));
-  const bad = verdicts.filter(([, v]) => v.verdict === 'bad_ux'), line = ([id, v]) => `${v.title} (${id})${said(v)}`;
   const said = v => v.comment ? `. They said: "${v.comment}"` : '';
   return [
     `This is run ${m.run}.\n`,
     section('Rejected as not real (do not propose these again):', verdicts.filter(([, v]) => v.verdict === 'not_real').map(([id, v]) => `${v.title} (${id})${said(v)}`)),
-    section('Called bad UX:', bad.filter(x => !isDealtWith(x)).map(line)),
-    section('Called bad UX before, and what they chose to fix or build is done:', bad.filter(isDealtWith).map(line)),
+    section('Called bad UX (look at each as it is now, because some of it may be fixed):', verdicts.filter(([, v]) => v.verdict === 'bad_ux').map(([id, v]) => `${v.title} (${id})${v.fixed ? `. Fixed in run ${v.fixed.run}: ${v.fixed.problems.join('; ')}` : ''}${said(v)}`)),
     section('Seemed right:', verdicts.filter(([, v]) => v.verdict === 'right').map(([id, v]) => `${v.title} (${id})${said(v)}`)),
     section('Problems they chose to leave (use the same words if one is still there, so it stays skipped):', [...new Set([...Object.keys(m.skips ?? {}), ...Object.keys(m.verdicts)])].flatMap(id => skipsOf(m, id).map(p => `${p.problem} (${id})`))),
     section('Accepted improvements:', m.improvements.map(i => `${i.title} (${i.workflowId}), ${i.status.replace('_', ' ')}. Checks: ${i.checks.join('; ')}`)),

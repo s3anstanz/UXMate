@@ -52,27 +52,14 @@ test('a workflow goes back with what was fixed, and has to be tested first', () 
   assert.deepEqual([done.state, done.fixed, done.left, done.back], ['done', ['Extra screen'], [], false], 'nothing new to look at');
 });
 
-test('the next audit hears what was called bad and is dealt with, and what still is', () => {
-  const bad = (proposal = 'keep_current') => ({ ...right, verdict: 'bad_ux', proposal, testCurrent: true });
-  const tidy = w => { w.steps[0].friction = [wordy]; }, twice = [step('one', [['two', 'on']], { friction: [extra] }), step('two', [], { friction: [extra] })];
-  /** Whether memory calls the workflow dealt with after one round of work and the end of the audit. */
-  const after = (w, decision, fixes, work, note, then) => {
-    const dir = projectWith([w]); sendOne(dir, 'a', decision, { fixes, skipped: w.steps[0].friction.length > 1 && fixes.length < 2 ? [{ stepId: 'one', problem: wordy.problem }] : [] }); nextStep(dir); change(dir, 'a', work); pass(dir, assignSent(dir, 'a')); finishItem(dir, 'a', note); then?.(dir); finish(dir);
-    const text = describeMemory(dir); assert.match(text, /Called bad UX.*:\n- Flow a \(a\)/); return /is done:\n- Flow a/.test(text);
-  };
-  const one = fix(extra).fixes, both = ['one', 'two'].map(stepId => ({ stepId, problem: extra.problem }));
-  assert.equal(after(troubled('a'), bad(), one, tidy), true);
-  assert.equal(after(troubled('a'), bad(), one, tidy, undefined, dir => pass(dir, [readState(dir, 'assignments').assignments[0]], 'blocked')), false, 'a check could not be done');
-  assert.equal(after(troubled('a'), bad(), one, () => {}, 'Not possible'), false);
-  assert.equal(after(flow('a', { steps: twice }), bad(), both, w => { w.steps[0].friction = []; }, 'Could not fix the second'), false, 'the same words on another step');
-  assert.equal(after(troubled('a'), bad(), one, w => { tidy(w); w.steps[0].missed = 'Could not be performed. Gone'; }, 'It cannot work'), false, 'the recording fails');
-  assert.equal(after(troubled('a'), bad(), [], () => {}), false, 'only a note, and nothing shows what became of it');
-  assert.equal(after(flow('a', { proposal }), bad('retry'), [], () => {}), false);
-  assert.equal(after(flow('a', { proposal }), bad('accept'), [], () => {}, 'Too large'), false);
-  const build = w => { w.steps = [step('short')]; delete w.proposal; }, verified = passed => dir => writeState(dir, 'results/a--verify', { ...readState(dir, 'results/a--verify'), checks: loadMemory(dir).improvements[0].checks.map(text => ({ text, passed, evidence: 'seen' })) });
-  assert.deepEqual([undefined, verified(false), verified(true)].map(then => after(flow('a', { proposal }), bad('accept'), [], build, undefined, then)), [false, false, true], 'its own checks say whether it was built');
-  // A new answer starts over.
-  assert.equal(after(troubled('a'), bad(), one, tidy, undefined, dir => { sendOne(dir, 'a', bad(), fix(wordy)); nextStep(dir); pass(dir, assignSent(dir, 'a')); finishItem(dir, 'a', 'Not possible'); }), false);
+test('the next audit hears what was fixed in a workflow that was called bad, and when', () => {
+  const dir = projectWith([troubled('a')]), bad = { ...right, verdict: 'bad_ux', proposal: 'keep_current', testCurrent: true };
+  const round = (fixes, friction, note) => { sendOne(dir, 'a', bad, fixes); nextStep(dir); change(dir, 'a', w => { w.steps[0].friction = friction; }); pass(dir, assignSent(dir, 'a')); finishItem(dir, 'a', note); };
+  round(fix(extra), [wordy]); assert.doesNotMatch(describeMemory(dir), /Fixed in run/, 'not before the audit ends');
+  round(fix(wordy), [wordy], 'Not possible'); finish(dir);
+  assert.match(describeMemory(dir), /Called bad UX.*:\n- Flow a \(a\)\. Fixed in run 1: Extra screen\n/, 'and not what is still there');
+  // A new answer is about the workflow as it is then.
+  sendOne(dir, 'a', bad, fix(wordy)); assert.match(describeMemory(dir), /- Flow a \(a\)\n/); withdraw(dir, takeBack(dir, 'a')); assert.match(describeMemory(dir), /Fixed in run 1/);
 });
 
 test('a new round says what it set aside', () => {
