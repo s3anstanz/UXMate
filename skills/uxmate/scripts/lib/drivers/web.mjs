@@ -185,21 +185,30 @@ export async function openWeb(dir, config, { phone = false, signedOut = false, v
   let waited = 0;
   // It happens once for each page that loads, so it says nothing about data a click asks for later on the same page.
   // Follow those requests here, by when they started.
-  const net = await context.newCDPSession(page), asking = new Map();
+  const net = await context.newCDPSession(page), asking = new Map(), loads = [];
+  const over = id => { if (asking.has(id)) loads.push([asking.get(id), Date.now()]); asking.delete(id); };
   net.on('Network.requestWillBeSent', e => { if (['XHR', 'Fetch'].includes(e.type)) asking.set(e.requestId, Date.now()); });
-  for (const over of ['Network.loadingFinished', 'Network.loadingFailed']) net.on(over, e => asking.delete(e.requestId));
+  for (const end of ['Network.loadingFinished', 'Network.loadingFailed']) net.on(end, e => over(e.requestId));
   // A stream of events stays open for good, so it is never waited for.
   net.on('Network.responseReceived', e => { if (e.response.mimeType === 'text/event-stream') asking.delete(e.requestId); });
   // A page that is left takes its requests with it.
-  net.on('Page.frameNavigated', e => { if (!e.frame.parentId) asking.clear(); });
+  net.on('Page.frameNavigated', e => { if (!e.frame.parentId) [...asking.keys()].forEach(over); });
   await Promise.all([net.send('Network.enable'), net.send('Page.enable')]);
   // The browser reports what a click asked for before it answers this, however busy the computer is.
   const caughtUp = () => net.send('Runtime.evaluate', { expression: '0' }).catch(() => {});
+  /** How long since `from` nothing asked for since `since` was loading. Only that part of a wait is ours. The rest is the app's. */
+  const idleFor = (from, since) => {
+    const now = Date.now(); let idle = 0, at = from;
+    for (const [start, end] of [...loads, ...[...asking.values()].map(start => [start, now])].filter(([start]) => start >= since).sort((a, b) => a[0] - b[0])) {
+      idle += Math.max(0, start - at); at = Math.max(at, end);
+    }
+    return idle + Math.max(0, now - at);
+  };
   /** Waits for the page to load, and for the data asked for since `since`. Connections from before then do not count. */
   const settle = async since => {
     const began = Date.now();
     const idle = await page.waitForLoadState('networkidle', { timeout: 3000 }).then(() => true, () => false);
-    waited += idle ? Math.min(500, Date.now() - began) : Date.now() - began;
+    waited += idle ? Math.min(500, Date.now() - began) : idleFor(began, since);
     await caughtUp();
     const open = () => [...asking].filter(([, at]) => at >= since).map(([id]) => id), end = Date.now() + DATA_MS;
     // Data often asks for more data, so it has to stay quiet for a moment.
@@ -223,14 +232,14 @@ export async function openWeb(dir, config, { phone = false, signedOut = false, v
   page.on('framenavigated', f => { if (f === main) moves.done = moves.asked; });
   page.on('requestfailed', r => { if (r.isNavigationRequest() && r.frame() === main) moves.done = moves.asked; });
   page.on('download', () => { moves.done = moves.asked; });
-  const arrive = async asked => {
+  const arrive = async (asked, since) => {
     const began = Date.now(), took = () => Date.now() - began;
     // A busy page or computer can need longer than 100 ms to ask for the next page, so the page also gets a few
     // turns of its own to do it in. A page that is moving on throws these away.
     let turns = 0;
     (async () => { for (; turns < 3; turns++) await page.evaluate(() => new Promise(r => requestAnimationFrame(() => setTimeout(r)))); })().catch(() => { turns = 3; });
     while (moves.asked === asked && took() < 5000 && (took() < 100 || turns < 3)) await page.waitForTimeout(10);
-    if (moves.asked === asked) return void (waited += Date.now() - began);
+    if (moves.asked === asked) return void (waited += idleFor(began, since));
     while (moves.done < moves.asked && Date.now() - began < 20000) await page.waitForTimeout(10);
   };
   // Chrome treats a checked redirect, and the error page left by a refused one, as a
@@ -434,7 +443,7 @@ export async function openWeb(dir, config, { phone = false, signedOut = false, v
       const before = refused.length, asked = moves.asked, from = page.url();
       let presses = ['click', 'press'].includes(action.type);
       const asking = session && presses && await asksToSignIn(page, config).catch(() => false), began = Date.now();
-      waited = 0;
+      waited = 0; loads.length = 0;
       let box;
       const locate = async target => {
         const el = await find(target), b = await el.boundingBox(), { width, height } = await size();
@@ -460,7 +469,7 @@ export async function openWeb(dir, config, { phone = false, signedOut = false, v
         if (!await until(action, WAIT_MS)) throw new Error(`Waited ${WAIT_MS / 1000} s, but ${described(action)} on ${page.url()}`);
       }
       else throw new Error(`Unknown action "${action.type}"`);
-      if (presses) await arrive(asked);
+      if (presses) await arrive(asked, began);
       await page.waitForLoadState('load').catch(() => {});
       await settle(began);
       const ms = Math.max(1, Date.now() - began - waited), elsewhere = refused[before];
