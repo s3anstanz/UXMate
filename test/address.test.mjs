@@ -13,7 +13,8 @@ import { beginAudit, firstShot, serveLive, serving, takeOver } from '../skills/u
 import { forgetSession, signInStatus } from '../skills/uxmate/scripts/lib/session.mjs';
 import { serveSignIn } from '../skills/uxmate/scripts/lib/signin.mjs';
 import { readState, writeState } from '../skills/uxmate/scripts/lib/state.mjs';
-import { tempProject } from './helpers.mjs';
+import { walk } from '../skills/uxmate/scripts/lib/walk.mjs';
+import { flow, step, tempProject } from './helpers.mjs';
 
 const CLI = fileURLToPath(new URL('../skills/uxmate/scripts/uxmate.mjs', import.meta.url));
 const run = (dir, ...args) => new Promise(r => execFile(process.execPath, [CLI, ...args], { cwd: dir }, (e, out, err) => r({ code: e?.code ?? 0, out, err })));
@@ -250,4 +251,16 @@ test('a typed address that leads to another host says so', async t => {
   const dir = tempProject('http://localhost:3000'); move(dir, `app.localhost:${port}`);
   const over = serveSignIn(dir, { launch: at => launchBrowser(at) }); t.after(async () => { await forgetSession(dir); await over; });
   await until(async () => (await signInStatus(dir))?.problem === `app.localhost leads to www.app.localhost:${port}. If your app is there, close the window and type that address instead.`);
+});
+
+test('full addresses in login steps and workflows follow the person to the chosen copy', async t => {
+  const local = await copy(t, 'local'), staging = await copy(t, 'staging');
+  const dir = tempProject(local.url, { phone: false, login: [{ type: 'goto', url: `${local.url}/in` }] });
+  move(dir, staging.url);
+  const { pages } = await crawl(dir, config(dir));
+  assert.deepEqual(pages.map(p => p.url), [`${staging.url}/`, `${staging.url}/reports`]);
+  writeState(dir, 'workflows', { workflows: [flow('w', { steps: [step('one', [], { action: { type: 'goto', url: `${local.url}/reports` }, expect: { url: `${local.url}/reports` } })] })] });
+  const [first] = (await walk(dir, 'w')).steps;
+  assert.deepEqual([first.url, first.checked], [`${staging.url}/reports`, [{ passed: true }]]);
+  assert.deepEqual(local.opened, []);
 });

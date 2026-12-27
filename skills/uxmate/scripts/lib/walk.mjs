@@ -4,6 +4,7 @@ import { dirname, join } from 'node:path';
 import { DESKTOP, openWeb, PHONE, phonesFor } from './drivers/web.mjs';
 import { readState, stateDir, writeState } from './state.mjs';
 import { isNamedSignIn, isRiskyLink, isRiskyName } from './safety.mjs';
+import { onChosen } from './address.mjs';
 import { readStyles, saveStyles } from './styles.mjs';
 import { reporter } from './underway.mjs';
 
@@ -134,7 +135,7 @@ export async function walkSteps(dir, config, steps, shotFolder, { open, approveA
   notes.tags = []; notes.cleanup = [];
   for (const [n, path] of paths.entries()) {
     // A workflow about signing in starts signed out.
-    const aboutSignIn = path.some(s => s.action?.url && (/login|sign-?in|^\/sso\b/i.test(s.action.url) || isNamedSignIn(s.action.url, config)));
+    const aboutSignIn = path.some(s => s.action?.url && (/login|sign-?in|^\/sso\b/i.test(s.action.url) || isNamedSignIn(onChosen(s.action.url, config), config)));
     const driver = await open(dir, config, { viewport, phone, approveActions, signedOut: ios ? skipLogin : aboutSignIn });
     const pathTag = paths.length > 1 ? `${tag}${n + 1}` : tag;
     const tagged = a => withTag(a, pathTag);
