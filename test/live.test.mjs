@@ -203,6 +203,13 @@ test('screens and steps are counted on every size of screen', async () => {
   assert.deepEqual(count(), [2 + n, 2 + 2 * n, false]); assert.match(progress(dir).doing, /2 of 3 done/);
 });
 
+test('a page nobody looks at closes, also while it waits for a sign-in', async () => {
+  const dir = await project(), ended = serveLive(dir, { idle: 2000 }), up = await until(() => serving(dir));
+  await fetch(`http://127.0.0.1:${up.port}/ask?t=${up.token}`, { method: 'POST' });
+  assert.equal((await serving(dir)).live.signIn.state, 'needed');
+  await Promise.race([ended, sleep(15000).then(() => assert.fail('still running'))]);
+});
+
 test('opening the page again is not the agent doing something', async t => {
   const dir = await project(); writeState(dir, 'inventory', inventory); quietFor(dir, 40);
   await live(t, dir);

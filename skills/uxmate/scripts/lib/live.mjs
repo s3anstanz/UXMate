@@ -296,7 +296,9 @@ export async function serveLive(dir, { idle = 30 * MINUTE, after = 10 * MINUTE }
     } catch { return; }
     if (state.report) forgetSession(dir);
     const unseen = Date.now() - Math.max(asked, started);
-    if (state.report ? unseen > after || state.quiet > 4 * idle : unseen > idle && state.quiet > idle) close();
+    // A page nobody looks at does not stay up for a sign-in that never comes, so waiting for the person counts here.
+    const idling = Date.now() - state.changed;
+    if (state.report ? unseen > after || idling > 4 * idle : unseen > idle && idling > idle) close();
   };
   const watch = setInterval(look, Math.min(5000, idle));
   look();
