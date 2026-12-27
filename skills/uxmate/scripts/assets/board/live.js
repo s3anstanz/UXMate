@@ -2,7 +2,7 @@
 // The server says where the audit is once a second. The board takes in new data only when something changed.
 /** New screens wait this long after a scroll, click or key, so the board never moves under someone's hand. */
 const SETTLE = 1200;
-const QUIET = 2 * 60000, STUCK = 10 * 60000;
+const STUCK = 10 * 60000;
 let following = true, fresh = null, lost = 0, taking = false, liveSig = '', lastInput = -1e9;
 const stuck = () => !!B.live && !B.live.report && !B.live.over && (lost > 15 || B.live.quiet > STUCK);
 /** Whether light passes over the screens: only while the agent is busy with something this page cannot see. */
@@ -205,24 +205,52 @@ const wantsSignIn = () => lost <= 15 && !B.live.report && (['needed', 'open'].in
 const canSignIn = () => !wantsSignIn() && !stuck() && !B.live.report && B.live.stage < 4 && ['none', 'skipped', 'done'].includes(B.live.signIn?.state);
 
 const canSee = () => at.wf ? !!testsOn(at.wf) : B.live.stage === 5 && !!B.testing && WF.some(w => testsOn(w.id));
+const spell = ms => ms < 60000 ? `${Math.floor(ms / 1000)} sec` : `${Math.floor(ms / 60000)} min`;
+const activity = ms => ms < 5000 ? 'Last activity just now.' : `Last activity ${ms < 60000 ? plural(Math.floor(ms / 1000), 'second') : minutes(ms)} ago.`;
+/** How long is left in this step when that can be worked out, and how long it has taken so far when not. */
+function timing({ left, spent }) {
+  if (left !== null) return [left < 60000 ? 'Less than a minute left' : `About ${plural(Math.round(left / 60000), 'minute')} left`, 'in this step'];
+  return spent === null ? ['', ''] : [`${spell(spent)} so far`, 'on this step'];
+}
+/** How far the bar was last drawn, so it moves on from there when the panel is drawn again. */
+let filled = null;
+const share = part => `${Math.max(3, part * 100)}%`;
+/** The stages by name: a tick on each that is done, and the current one filled as far as it is. When that is not known, it moves while the agent works. */
+function track(busy) {
+  const { stage, stages, part } = B.live;
+  return [h('ol', { class: 'track', 'aria-label': 'Stages' }, stages.map((name, i) => h('li', { class: i < stage ? 'over' : i === stage ? 'here' : null, 'aria-current': i === stage ? 'step' : null },
+    h('i', { 'aria-hidden': 'true' }, i !== stage ? null : part !== null ? h('b', { style: `width:${share(filled?.stage === stage ? filled.part : part)}` }) : busy ? h('b', { class: 'busy', style: `animation-delay:-${Math.round(performance.now() % 3800)}ms` }) : null), h('span', {}, i < stage ? icon('right') : null, name, i < stage ? h('span', { class: 'sr' }, ' (done)') : null)))),
+  h('p', { class: 'nth', 'aria-hidden': 'true' }, `Step ${stage + 1} of ${stages.length}: ${stages[stage]}`)];
+}
 /** The bar while the audit runs: what the agent is doing, and whether the person has to do anything. */
 function liveBar() {
-  const { stage, stages, doing, researchers, quiet, report, note, signIn, over } = B.live, gone = lost > 15, s = stuck(), asks = wantsSignIn();
+  const { stage, doing, researchers, quiet, report, note, signIn, over } = B.live, gone = lost > 15, s = stuck(), asks = wantsSignIn(), busy = !gone && !asks && !s && !over;
   if (report) return turn(true, 'The audit is finished', 'The report has this board and everything that was found.', h('button', { class: 'btn go', 'data-k': 'go', onclick: () => { location.href = `${link('report')}#findings`; } }, 'Open the report'));
   const title = gone ? 'The live page has stopped' : asks ? 'Waiting for you to sign in' : s ? `Nothing new for ${minutes(quiet)}` : doing;
   const ready = researchers?.filter(r => r.done).length, sub = gone ? 'The audit carries on. Ask your agent to run “uxmate live” to bring this page back.' : asks ? 'The audit goes on once you are in.' : s ? 'The agent may have stopped, so check on it. Everything so far is saved.'
-    : [note ?? (B.ios && !stage ? 'Your screens show here once the code is read.' : WHILE[stage]), ready && `${ready} of ${researchers.length} ${ready === 1 ? 'is' : 'are'} done.`, quiet > QUIET && `Last update ${minutes(quiet)} ago.`].filter(Boolean).join(' ');
-  const bar = turn(gone || asks || s || over, title, sub, h('ol', { class: 'path', 'aria-label': 'Stages' }, stages.map((name, i) => h('li', { class: i < stage ? 'over' : i === stage ? 'here' : null, 'aria-current': i === stage ? 'step' : null, 'aria-label': name, title: name }))),
-    canSee() ? h('button', { class: 'btn', 'data-k': 'found', onclick: () => openFound(at.wf) }, 'Results') : null, canFollow() ? h('button', { class: 'btn', 'data-k': 'follow', title: 'Keep the newest screens in view', onclick: followAgain }, 'Follow') : null,
+    : [note ?? (B.ios && !stage ? 'Your screens show here once the code is read.' : WHILE[stage]), ready && `${ready} of ${researchers.length} ${ready === 1 ? 'is' : 'are'} done.`].filter(Boolean).join(' ');
+  const bar = turn(gone || asks || s || over, title, sub, canSee() ? h('button', { class: 'btn', 'data-k': 'found', onclick: () => openFound(at.wf) }, 'Results') : null, canFollow() ? h('button', { class: 'btn', 'data-k': 'follow', title: 'Keep the newest screens in view', onclick: followAgain }, 'Follow') : null,
     canSignIn() ? h('button', { class: 'btn quiet', 'data-k': 'signin', onclick: () => { askedIn = true; showLive(); } }, signIn.state === 'done' ? 'Switch account' : 'Sign in') : null);
-  if (!gone && !asks && !s && !over) { bar[0].classList.add('busy'); bar[0].prepend(h('i', { class: 'beat', 'aria-hidden': 'true' })); }
-  return bar;
+  if (busy) { bar[1].querySelector('p')?.append(' ', h('span', { class: 'ago' }, activity(quiet))); bar[0].classList.add('busy'); bar[0].prepend(h('i', { class: 'beat', 'aria-hidden': 'true' })); }
+  if (busy && timing(B.live)[0]) bar.splice(2, 0, h('div', { class: 'when' }, timing(B.live).map((t, i) => h(i ? 'span' : 'strong', {}, t))));
+  return over ? bar : [...track(busy), ...bar];
+}
+let dockTall = 0;
+/** Times and the filled part change all the time, so they change in place. */
+function retime() {
+  const dock = $('#dock'), put = (q, text) => { const el = dock.querySelector(q); if (el && el.textContent !== text) el.textContent = text; }, [time, of] = timing(B.live), fill = dock.querySelector('.track .here b:not(.busy)');
+  put('.ago', activity(B.live.quiet)); put('.when strong', time); put('.when span', of);
+  filled = B.live.part === null ? null : { stage: B.live.stage, part: B.live.part };
+  if (fill && filled) { fill.getBoundingClientRect(); fill.style.width = share(filled.part); }
+  // Longer words can take another line, and everything else keeps clear of the bar.
+  if (dock.offsetHeight !== dockTall) { dockTall = dock.offsetHeight; sizeDock(); }
 }
 /** Draws the panel again only when its words change, so it never takes the focus away. */
 function showLive() {
   signInCard();
   if (!B.live) return;
-  const sig = liveBar().map(k => k.textContent).join() + B.live.stage;
-  if (sig === liveSig) return; const said = liveSig && B.live.doing; liveSig = sig;
-  renderDock(); if (said) say(said); wake();
+  const now = h('div', {}, liveBar()); now.querySelectorAll('.ago, .when').forEach(el => el.remove());
+  const sig = [now.textContent, B.live.stage, B.live.part === null, timing(B.live)[0] === ''].join();
+  if (sig === liveSig) return retime(); const said = liveSig && B.live.doing; liveSig = sig;
+  renderDock(); retime(); if (said) say(said); wake();
 }

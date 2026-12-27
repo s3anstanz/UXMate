@@ -102,7 +102,7 @@ async function exploreWeb(dir, config, { seeds = [] }, report) {
     }
   } finally { await driver.close(); }
 
-  if (pages.length) for (const [i, device] of phonesFor(config).entries()) await photographOnPhone(dir, config, pages, device, !i, shots, n => report.save({ pages: brief(pages), on: device.name, done: n }), styles);
+  if (pages.length) for (const [i, device] of phonesFor(config).entries()) await photographOnPhone(dir, config, pages, device, !i, shots, n => report.save({ pages: brief(pages), on: device.name, done: n, turn: i + 1, turns: phonesFor(config).length + 1 }), styles);
 
   const marks = currentMarks(dir);
   const result = { pages, skipped, limitHit, marks };

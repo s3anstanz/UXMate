@@ -42,7 +42,7 @@ For an agent running where nobody can sign in, set a test account's `UXMATE_EMAI
 
 ## Watch it work
 
-When you run it on your own computer, a page opens in your browser at the start. It shows what the agent is doing, and your screens and workflows land on it one by one as they are reached. The same tab becomes the board you review, then shows the tests as they run and turns into the report at the end. Closing it does not stop the audit, and `uxmate live` opens it again. `uxmate auto` skips the page and sends you the report.
+When you run it on your own computer, a page opens in your browser at the start. It shows what the agent is doing, which of the six steps it is at and, when that can be worked out, how long is left in that step. Your screens and workflows land on it one by one as they are reached. The same tab becomes the board you review, then shows the tests as they run and turns into the report at the end. Closing it does not stop the audit, and `uxmate live` opens it again. `uxmate auto` skips the page and sends you the report.
 
 Three independent reviewers work out the key workflows from different evidence: the code, the live app, and the docs and tests. A judge merges their answers and keeps any disagreements visible. Each reviewer records whether it ran as a separate agent. When one agent played every role, the board says so and counts their agreement as one finding.
 

@@ -275,10 +275,12 @@ async function record(dir, workflowId, { screens = ['desktop', 'phone'], from = 
   } else if (actions.some(a => a.type === 'back' || a.accessibilityIdentifier || a.container) || workflow.steps.some(s => expected(s).some(e => e.on !== undefined || e.value !== undefined) || s.friction.some(f => f.at && f.at.name === undefined))) {
     throw Error('Native locators (accessibilityIdentifier and container), back, and checks of a switch or of what a text field holds require an iOS project');
   }
+  // One turn for each size of screen it is recorded on.
+  const phones = screens.includes('phone') ? phonesFor(config) : [], first = screens.includes('desktop') ? 1 : 0, turns = first + phones.length;
   /** Puts each result in place as it comes, and tells the live page which step is next. */
-  const follow = (on, keep) => {
+  const follow = (on, keep, turn = 0) => {
     const done = new Set();
-    const say = () => report.save({ workflow, on, done: done.size, of: workflow.steps.length });
+    const say = () => report.save({ workflow, on, done: done.size, of: workflow.steps.length, turn, turns });
     say();
     return r => { keep(r); done.add(r.id); say(); };
   };
@@ -315,7 +317,6 @@ async function record(dir, workflowId, { screens = ['desktop', 'phone'], from = 
     const onStep = follow(undefined, keep);
     out.steps = await kept(walkSteps(dir, config, workflow.steps, folder, { cleanup: workflow.cleanup, ...options, styles, notes: out.desktopNotes, onStep }), keep);
   }
-  const phones = screens.includes('phone') ? phonesFor(config) : [];
   if (screens.includes('phone')) tried.push('phone');
   // Phones that were turned off leave nothing behind, or their old recordings would count forever.
   if (screens.includes('phone')) {
@@ -340,7 +341,7 @@ async function record(dir, workflowId, { screens = ['desktop', 'phone'], from = 
           (step.otherPhones ??= {})[device.id] = { ...shot, ...(r.actionBox ? { actionBox: r.actionBox } : {}), ...(boxes ? { boxes } : {}) };
         }
       };
-      const results = await kept(walkSteps(dir, config, workflow.steps, i ? `${folder}/phones/${device.id}` : `${folder}/phone`, { cleanup: workflow.cleanup, ...options, ...(i ? {} : { styles }), phone: true, viewport, notes, onStep: follow(device.name, keep) }), keep);
+      const results = await kept(walkSteps(dir, config, workflow.steps, i ? `${folder}/phones/${device.id}` : `${folder}/phone`, { cleanup: workflow.cleanup, ...options, ...(i ? {} : { styles }), phone: true, viewport, notes, onStep: follow(device.name, keep, first + i) }), keep);
       if (!i) Object.assign(out, { phone: results, phoneNotes: notes, phoneName: device.name });
       else out.otherPhones.push({ device, steps: results, notes });
     }

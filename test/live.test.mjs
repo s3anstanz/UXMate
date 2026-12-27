@@ -196,6 +196,53 @@ test('screens land one by one, and an interrupted crawl keeps what it reached un
   assert.deepEqual(errors, []);
 });
 
+test('screens and steps are counted on every size of screen', async () => {
+  const dir = await project(), count = () => { const { done, of, timed } = progress(dir).count ?? {}; return [done, of, timed]; }, crawling = reporter(dir, 'crawl');
+  crawling.save({ pages: pages(4).pages }); assert.equal(progress(dir).count, null, 'more screens may come');
+  crawling.save({ pages: pages(4).pages, on: 'iPhone SE', done: 1, turn: 2, turns: 3 }); assert.deepEqual(count(), [9, 12, true]);
+  crawling.fail(); assert.equal(progress(dir).count, null);
+  writeState(dir, 'exploration', pages(4)); assert.equal(progress(dir).count, null);
+  writeState(dir, 'workflows', { workflows: [recorded('a'), flow('b'), flow('c')] });
+  const b = readState(dir, 'workflows').workflows[1], n = b.steps.length; assert.deepEqual(count(), [2, 2 + 2 * n, false]);
+  const walking = reporter(dir, 'walk'); walking.save({ workflow: b, done: 0, of: n, turn: 1, turns: 2 }); assert.deepEqual(count(), [2 + n / 2, 2 + 2 * n, true]);
+  walking.end(); assert.deepEqual(count(), [2, 2 + 2 * n, false]);
+  // "walk --only phone" leaves no desktop picture.
+  writeState(dir, 'workflows', { workflows: [recorded('a'), { ...b, steps: b.steps.map(s => ({ ...s, phone: { device: 'iphone-se', screenshot: 'shots/x/one.png' } })) }, flow('c')] });
+  assert.deepEqual(count(), [2 + n, 2 + 2 * n, false]); assert.match(progress(dir).doing, /2 of 3 done/);
+});
+
+test('a page nobody looks at closes, also while it waits for a sign-in', async () => {
+  const dir = await project(), ended = serveLive(dir, { idle: 2000 }), up = await until(() => serving(dir));
+  await fetch(`http://127.0.0.1:${up.port}/ask?t=${up.token}`, { method: 'POST' });
+  assert.equal((await serving(dir)).live.signIn.state, 'needed');
+  await Promise.race([ended, sleep(15000).then(() => assert.fail('still running'))]);
+});
+
+test('opening the page again is not the agent doing something', async t => {
+  const dir = await project(); writeState(dir, 'inventory', inventory); quietFor(dir, 40);
+  await live(t, dir);
+  assert.ok((await serving(dir)).live.quiet > 39 * 60000);
+});
+
+test('the steps are named, time is given where it is known, and a button keeps the focus while time passes', async t => {
+  const dir = await project(), { url } = await live(t, dir), { page, errors } = await watch(t, url, { motion: true }), dock = page.locator('#dock'), here = dock.locator('.track [aria-current=step]');
+  await dock.getByText(/sec so far/).waitFor(); assert.equal(await here.innerText(), 'Read the code'); assert.equal(await dock.locator('.track li').count(), 6);
+  writeState(dir, 'exploration', star(3)); await until(async () => await here.innerText() === 'Find workflows');
+  assert.equal(await dock.locator('.track .over').count(), 2); assert.equal(await dock.locator('.track b.busy').count(), 1);
+  // The times come from the server, so they are set here to see each way of saying them.
+  let set = { part: .5, left: 130000, spent: 70000 }; await page.route('**/pulse*', async r => { const got = await (await r.fetch()).json(); await r.fulfill({ json: { live: { ...got.live, ...set } } }); });
+  await dock.getByText('About 2 minutes left').waitFor(); assert.match(await dock.locator('.track b').getAttribute('style'), /50%/);
+  await page.evaluate(() => { const b = document.createElement('button'); b.id = 'mine'; document.querySelector('#dock .acts').append(b); b.focus(); });
+  set = { part: .8, left: 20000, spent: 200000 }; await dock.getByText('Less than a minute left').waitFor(); assert.match(await dock.locator('.track b').getAttribute('style'), /80%/);
+  assert.equal(await page.evaluate(() => document.activeElement.id), 'mine', 'only the times changed');
+  await page.setViewportSize({ width: 320, height: 568 });
+  const lift = () => page.evaluate(() => { const r = document.querySelector('#dock').getBoundingClientRect(); return Math.round(parseFloat(document.documentElement.style.getPropertyValue('--dock')) - (innerHeight - r.top)); });
+  for (const quiet of [0, 48000, 0]) { set = { ...set, quiet }; await dock.getByText(quiet ? 'Last activity 48 seconds ago.' : 'Last activity just now.').waitFor(); assert.ok(Math.abs(await lift()) < 2, 'everything keeps clear of the bar, however long its words are'); }
+  set = { part: null, left: null, spent: 200000 }; await dock.getByText('3 min so far').waitFor();
+  set = { part: null, left: null, spent: null }; await until(async () => await dock.locator('.when').count() === 0);
+  assert.deepEqual(errors, []);
+});
+
 test('two walks at once both show, and one that died or walks an older version does not', async () => {
   const dir = await project();
   writeState(dir, 'workflows', { workflows: [flow('a'), flow('b')] });
@@ -360,6 +407,17 @@ test('a bug on the live page counts only when the report would count it', async 
   assert.equal(progress(dir).note, 'So far: 1 confirmed bug, 2 possible bugs to repeat, 1 idea.');
 });
 
+test('the report is only being written once no bug is left to repeat', async () => {
+  const dir = await project(), jobs = approved(dir, 'a');
+  finding(dir, 'x', 'a--edge'); finding(dir, 'y', 'a--edge');
+  for (const j of jobs) result(dir, j.id, j.id === 'a--edge' ? 'issues' : 'passed');
+  assert.equal(progress(dir).doing, 'Checks are done. 2 possible bugs not repeated yet');
+  finding(dir, 'x', 'a--edge', repeated()); finding(dir, 'y', 'a--edge', repeated('tester-2', false));
+  assert.equal(progress(dir).doing, 'Testing is done. Writing the report');
+  finding(dir, 'z', 'a--edge'); writeState(dir, 'line', { run: 1, open: false, finished: true, items: [] });
+  assert.equal(progress(dir).doing, 'Testing is done. Writing the report', 'the person finished, so nobody repeats it any more');
+});
+
 test('a workflow says all checks passed only when they did', async t => {
   const dir = await project(), { url } = await live(t, dir), jobs = approved(dir, 'a', 'b'), { page } = await watch(t, url), tile = name => page.locator('.place', { hasText: name });
   for (const j of jobs) result(dir, j.id, j.id === 'b--edge' ? 'blocked' : 'passed');
@@ -411,7 +469,7 @@ test('a quiet audit says so instead of looking busy, and a lost page explains it
   const dir = await project(), { url } = await live(t, dir);
   quietFor(dir, 4);
   const { page } = await watch(t, url, { motion: true });
-  await page.locator('#dock').getByText('Last update 4 minutes ago').waitFor();
+  await page.locator('#dock').getByText('Last activity 4 minutes ago').waitFor();
   quietFor(dir, 11);
   await page.locator('#dock').getByText('Nothing new for 11 minutes').waitFor();
   assert.equal(await page.evaluate(() => document.getAnimations().filter(a => a.playState === 'running' && a.animationName).length), 0);
@@ -459,13 +517,14 @@ test('nothing on the live page covers or cuts off anything else, at any size', a
     // The view follows the workflow being recorded, so go back to the top, where nothing is halfway under a bar.
     if (name === 'recording' || name === 'testing') { for (const { page } of open) { await page.mouse.move(160, 200); await page.mouse.wheel(0, -4000); } await sleep(800); }
     for (const { page, at } of open) {
+      found.push(...await page.evaluate(() => { const at = [...document.querySelectorAll('#dock .track li > span, #dock .nth, #dock .when, #dock .q')].filter(e => e.offsetWidth > 1).map(e => { const r = document.createRange(); r.selectNodeContents(e); return [e.textContent, r.getBoundingClientRect()]; }); return at.flatMap(([a, x], i) => at.slice(i + 1).filter(([, y]) => x.left < y.right - 1 && y.left < x.right - 1 && x.top < y.bottom - 1 && y.top < x.bottom - 1).map(([b]) => `${a} covers ${b}`)); }).then(all => all.map(b => `${name} ${at}: ${b}`)));
       const bad = await page.evaluate(collisions);
       const early = name === 'reading' || name === 'exploring';
       found.push(...bad.filter(b => !early || b !== 'nothing is on the stage').map(b => `${name} ${at}: ${b}`));
       found.push(...await page.evaluate(() => {
         const out = [], box = q => document.querySelector(q)?.getBoundingClientRect(), dock = box('#dock');
         if (document.documentElement.scrollWidth > innerWidth) out.push('scrolls sideways');
-        for (const el of document.querySelectorAll('#dock .turn, #dock .q *, #dock .acts *')) { const r = el.getBoundingClientRect(); if (r.width && (r.right > dock.right || r.bottom > dock.bottom + 1 || r.top < dock.top - 1)) out.push(`${el.textContent} leaves the panel`); }
+        for (const el of document.querySelectorAll('#dock .turn, #dock .q *, #dock .acts *, #dock .track li > span:not(.sr), #dock .nth, #dock .when *')) { const r = el.getBoundingClientRect(); if (r.width && (r.right > dock.right || r.bottom > dock.bottom + 1 || r.top < dock.top - 1)) out.push(`${el.textContent} leaves the panel`); }
         if (!document.querySelector('#wait').hidden) for (const el of document.querySelectorAll('#wait .frame')) { const r = el.getBoundingClientRect(); if (r.width && (r.bottom > dock.top || r.top < 60)) out.push('a frame runs under a bar'); }
         return out;
       }).then(all => all.map(b => `${name} ${at}: ${b}`)));
@@ -478,8 +537,8 @@ test('nothing on the live page covers or cuts off anything else, at any size', a
       await page.route('**/pulse*', async r => { const got = await (await r.fetch()).json(); await r.fulfill({ json: { live: { ...got.live, quiet: 0, stage: 0, signIn: { ...signIn, url: 'https://auth.a-rather-long-practice-name.example.com/sign-in' } } } }); });
       await page.waitForTimeout(1300);
       found.push(...await page.evaluate(() => {
-        const out = [], dock = document.querySelector('#dock').getBoundingClientRect(), kids = [...document.querySelectorAll('#dock .turn, #dock .q > *, #dock .acts > *')];
-        for (const el of document.querySelectorAll('#dock .turn, #dock .q *, #dock .acts *')) { const r = el.getBoundingClientRect(); if (r.width && (r.right > dock.right + 1 || r.left < dock.left - 1 || r.bottom > dock.bottom + 1 || r.top < dock.top - 1)) out.push(`${el.textContent} leaves the panel`); }
+        const out = [], dock = document.querySelector('#dock').getBoundingClientRect(), kids = [...document.querySelectorAll('#dock .turn, #dock .q > *, #dock .acts > *, #dock .track li > span, #dock .nth, #dock .when')];
+        for (const el of document.querySelectorAll('#dock .turn, #dock .q *, #dock .acts *, #dock .track li > span:not(.sr), #dock .nth, #dock .when *')) { const r = el.getBoundingClientRect(); if (r.width && (r.right > dock.right + 1 || r.left < dock.left - 1 || r.bottom > dock.bottom + 1 || r.top < dock.top - 1)) out.push(`${el.textContent} leaves the panel`); }
         const card = document.querySelector('#signin .gate'), room = document.querySelector('#signin');
         if (card) { if (room.getBoundingClientRect().bottom > dock.top + 1) out.push('the card runs under the panel'); const c = card.getBoundingClientRect(), all = [...card.querySelectorAll('h2, p, input, button')].filter(e => e.offsetWidth); if (c.left < 0 || c.right > innerWidth) out.push('the card runs off the side'); if (innerHeight >= 640 && room.scrollHeight > room.clientHeight + 1) out.push(`the card does not fit by ${room.scrollHeight - room.clientHeight}`);
           for (const el of all) if (el.scrollWidth > el.clientWidth + 1 && el.tagName !== 'INPUT') out.push(`${el.textContent} is cut off`);
