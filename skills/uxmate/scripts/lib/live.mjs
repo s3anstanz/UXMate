@@ -15,13 +15,16 @@ import { boardData, serveBoard } from './review.mjs';
 import { loadLine, wasDesignOnly } from './line.mjs';
 import { reviewData, reviewRoutes, roundOf, TAB } from './reviewing.mjs';
 import { hasState, readState, stateDir, workflowHash, writeState } from './state.mjs';
-import { foundSoFar, testing } from './testing.mjs';
+import { pace } from './pace.mjs';
+import { countOf, foundSoFar, testing } from './testing.mjs';
 import { underway } from './underway.mjs';
 import { forgetUse } from './using.mjs';
 
 const CLI = fileURLToPath(new URL('../uxmate.mjs', import.meta.url));
 const MINUTE = 60000;
-export const STAGES = ['Read', 'Explore', 'Find', 'Record', 'Review', 'Test'];
+export const STAGES = ['Read the code', 'Explore the app', 'Find workflows', 'Record them', 'Your review', 'Test'];
+/** A review of only a design system has no workflows, and nothing to test. */
+const DESIGN_STAGES = ['Read the code', 'Explore the app', 'Build the design system', 'Your review'];
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const plural = (n, one) => `${n} ${n === 1 ? one : `${one}s`}`;
 const changedAt = path => { try { return statSync(path).mtimeMs; } catch { return 0; } };
@@ -72,15 +75,24 @@ const recording = walks => walks.length > 1 ? `Recording ${walks.length} workflo
 const exploring = ({ pages, on, done, stopped }) => stopped ? `Exploring stopped early, after ${plural(pages.length, 'screen')}`
   : on ? `Checking the screens on ${on}: ${done + 1} of ${pages.length}` : `Exploring the app: ${plural(pages.length, 'screen')} so far`;
 
+/** How many screens of a crawl are done, on every size together. Until the first size is through, nobody knows how many there are. */
+const screensDone = ({ pages, on, done, turn, turns, stopped }) => on && turns && !stopped ? { done: pages.length * turn + done, of: pages.length * turns, timed: true } : null;
+/** How many steps are recorded. A workflow being recorded counts for the part that is done, on all its sizes of screen. */
+function stepsDone(workflows, walks, isDone) {
+  const part = w => { const r = walks.find(r => r.workflow.id === w.id); return r ? ((r.turn ?? 0) + r.done / r.of) / (r.turns ?? 1) : isDone(w) ? 1 : 0; };
+  const add = of => workflows.reduce((n, w) => n + w.steps.length * of(w), 0);
+  return { done: add(part), of: add(() => 1), timed: walks.length > 0 };
+}
+
 /**
  * Where the audit is, worked out from the files it writes, so no agent has to report anything.
  * `startedRun` is the run the page opened on: once memory has moved past it, that run is finished.
  */
 export function progress(dir, startedRun = loadMemory(dir).run) {
   const root = stateDir(dir), run = loadMemory(dir).run;
-  const at = (stage, doing, more = {}) => ({ stage, stages: STAGES, doing, ...more });
+  const at = (stage, doing, more = {}) => ({ stage, stages: STAGES, doing, count: null, ...more });
   if (run > startedRun) return at(STAGES.length, 'The audit is finished', { report: true });
-  const since = auditStart(dir), fresh = name => changedAt(join(root, `${name}.json`)) >= since && hasState(dir, name);
+  const design = wasDesignOnly(dir), since = auditStart(dir), fresh = name => changedAt(join(root, `${name}.json`)) >= since && hasState(dir, name);
   const ios = hasState(dir, 'config') && readState(dir, 'config').platform === 'ios';
   const running = underway(dir, since), { walks } = running;
   // A crawl that stopped early only counts until a later one is saved.
@@ -88,22 +100,26 @@ export function progress(dir, startedRun = loadMemory(dir).run) {
   if (fresh('assignments')) {
     const { assignments } = readState(dir, 'assignments'), saved = new Set(jsonIn(join(root, 'results')).map(f => f.slice(0, -5)));
     const n = assignments.filter(a => saved.has(a.id)).length;
-    return at(5, n < assignments.length ? `Testing: ${n} of ${plural(assignments.length, 'check')} done` : 'Testing is done. Writing the report', { shows: ['exploration', 'workflows'], note: foundSoFar(testing(dir)) });
+    // Testers repeat each other's bugs after the last check. Once the person has finished the review, nobody will.
+    const tests = testing(dir), open = loadLine(dir).finished ? 0 : countOf(tests, 'checking');
+    const doing = n < assignments.length ? `Testing: ${n} of ${plural(assignments.length, 'check')} done` : open ? `Checks are done. ${plural(open, 'possible bug')} left to repeat` : 'Testing is done. Writing the report';
+    // Results land many at a time, so how fast they came says nothing about the rest.
+    return at(5, doing, { shows: ['exploration', 'workflows'], note: foundSoFar(tests), count: { done: n, of: assignments.length } });
   }
   const shows = ['exploration', 'workflows'].filter(n => fresh(n) || n === 'exploration' && running.crawl);
-  const showing = (stage, doing, more) => at(stage, doing, { shows, running, ...more });
+  const showing = (stage, doing, more) => at(stage, doing, { shows, running, ...(design ? { stages: DESIGN_STAGES } : {}), ...more });
   // Workflows can be there already, written early or being recorded, while the app is still being explored.
-  if (running.crawl && !running.crawl.stopped) return showing(1, exploring(running.crawl));
+  if (running.crawl && !running.crawl.stopped) return showing(1, exploring(running.crawl), { count: screensDone(running.crawl) });
   const line = loadLine(dir), over = () => showing(5, 'The review is finished', { over: true, note: 'Nothing was tested, so there is no report. Your agent tells you what changed.' });
-  if (wasDesignOnly(dir)) return line.finished ? over() : showing(2, 'Putting your design system together', { note: 'You see it here first. Nothing in your app changes.' });
+  if (design) return line.finished ? over() : showing(2, 'Putting your design system together', { note: 'You see it here first. Nothing in your app changes.' });
   if (fresh('workflows')) {
     const { workflows } = readState(dir, 'workflows'), approval = fresh('approval') ? readState(dir, 'approval') : null;
     if (fresh('line') && line.finished && !walks.length) return over();
     if (approval?.status === 'changes_requested') return showing(4, walks.length ? recording(walks) : 'Working on your feedback');
     if (approval?.hash === workflowHash(workflows)) return showing(5, 'Handing out the tests');
-    const n = workflows.filter(w => w.steps.some(s => s.screenshot || s.missed) && !walks.some(r => r.workflow.id === w.id)).length;
-    if (walks.length) return showing(3, recording(walks), { note: `${n} of ${plural(workflows.length, 'workflow')} recorded so far.${walks.length === 1 && walks[0].on ? ` Now on ${walks[0].on}.` : ''}` });
-    return showing(3, n < workflows.length ? `Recording the workflows: ${n} of ${workflows.length} done` : `${plural(n, 'workflow')} recorded. Getting them ready for you`);
+    const isDone = w => w.steps.some(s => s.screenshot || s.missed) && !walks.some(r => r.workflow.id === w.id), n = workflows.filter(isDone).length, count = stepsDone(workflows, walks, isDone);
+    if (walks.length) return showing(3, recording(walks), { count, note: `${n} of ${plural(workflows.length, 'workflow')} recorded so far.${walks.length === 1 && walks[0].on ? ` Now on ${walks[0].on}.` : ''}` });
+    return showing(3, n < workflows.length ? `Recording the workflows: ${n} of ${workflows.length} done` : `${plural(n, 'workflow')} recorded. Getting them ready for you`, { count });
   }
   if (running.crawl) return showing(1, exploring(running.crawl));
   if (fresh('exploration')) {
@@ -214,6 +230,7 @@ export async function serveLive(dir, { idle = 30 * MINUTE, after = 10 * MINUTE }
   const saved = { since: 0, run: loadMemory(dir).run, ...(hasState(dir, 'live') ? readState(dir, 'live') : {}) };
   // Read every time, because a new audit can start while the page is still up.
   const startedRun = () => { try { return readState(dir, 'live').run; } catch { return saved.run; } };
+  const timed = pace();
   let asked = 0, last = null, running, handed = false, close, needs, signIn = null, skipped = saved.skipSignIn ?? false, requested = false;
   const skip = on => { skipped = on; requested = !on; saveLive(dir, { ...readState(dir, 'live'), skipSignIn: on }); };
   /** Whether the person should sign in, asked again on every beat because a window may be open. */
@@ -229,7 +246,7 @@ export async function serveLive(dir, { idle = 30 * MINUTE, after = 10 * MINUTE }
   const ended = new Promise(r => { close = r; });
   const now = () => {
     // An agent may be halfway through writing a file. Keep the last good answer until it is whole.
-    try { const { running: r = { crawl: null, walks: [] }, ...at } = progress(dir, startedRun()); running = r; last = { ...at, version: versionOf(dir, at.stage, r), changed: lastChange(dir) }; } catch (e) { if (!last) throw e; }
+    try { const { running: r = { crawl: null, walks: [] }, ...at } = progress(dir, startedRun()); running = r; last = { ...at, version: versionOf(dir, at.stage, r), changed: lastChange(dir), ...timed(at, auditStart(dir), ['needed', 'open'].includes(signIn?.state)) }; } catch (e) { if (!last) throw e; }
     return { ...last, quiet: Math.max(0, Date.now() - last.changed), first: changedAt(firstShot(dir)), signIn };
   };
   let good = null;
