@@ -62,6 +62,7 @@ test('the next audit hears what was called bad and is dealt with, and what still
   };
   const one = fix(extra).fixes, both = ['one', 'two'].map(stepId => ({ stepId, problem: extra.problem }));
   assert.equal(after(troubled('a'), bad(), one, tidy), true);
+  assert.equal(after(troubled('a'), bad(), one, tidy, undefined, dir => pass(dir, [readState(dir, 'assignments').assignments[0]], 'blocked')), false, 'a check could not be done');
   assert.equal(after(troubled('a'), bad(), one, () => {}, 'Not possible'), false);
   assert.equal(after(flow('a', { steps: twice }), bad(), both, w => { w.steps[0].friction = []; }, 'Could not fix the second'), false, 'the same words on another step');
   assert.equal(after(troubled('a'), bad(), one, w => { tidy(w); w.steps[0].missed = 'Could not be performed. Gone'; }, 'It cannot work'), false, 'the recording fails');
