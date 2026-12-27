@@ -4,6 +4,7 @@ import { dirname, join } from 'node:path';
 import { DESKTOP, openWeb, PHONE, phonesFor } from './drivers/web.mjs';
 import { readState, stateDir, writeState } from './state.mjs';
 import { isNamedSignIn, isRiskyLink, isRiskyName } from './safety.mjs';
+import { onChosen } from './address.mjs';
 import { readStyles, saveStyles } from './styles.mjs';
 import { reporter } from './underway.mjs';
 
@@ -83,7 +84,7 @@ function checkSafe(action, config) {
  */
 export const UNIQUE = '{unique}';
 /** Whether a step opens a page to sign in on. */
-const opensSignIn = ({ action }, config) => !!action?.url && (/login|sign-?in|^\/sso\b/i.test(action.url) || isNamedSignIn(action.url, config));
+const opensSignIn = ({ action }, config) => !!action?.url && (/login|sign-?in|^\/sso\b/i.test(action.url) || isNamedSignIn(onChosen(action.url, config), config));
 const SEARCH = /\b(search|filter)|\bfind\b/i, SECRET = /password|passcode|\bcode\b/i, ACCOUNT = /e-?mail|user/i, SIGN_UP = /sign.?up|register|join|(create|new).*account/i;
 /** The values a workflow types that could end up in a record. Searching, signing in and emptying a field create nothing. */
 function savedValues(steps, config) {

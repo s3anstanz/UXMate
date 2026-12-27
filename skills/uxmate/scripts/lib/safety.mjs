@@ -4,6 +4,9 @@ export function isAllowed(url, config) {
   let u;
   try { u = new URL(url); } catch { return false; }
   if (!/^https?:$/.test(u.protocol)) return false;
+  // Once the person chose another copy of the app, a link back to the first one would mix the two.
+  const left = config.chosen && new URL(config.chosen.baseUrl).origin;
+  if (left && u.origin === left && left !== new URL(config.baseUrl).origin) return false;
   return [...LOCAL, ...(config.allowedHosts ?? [])].some(h => h === u.hostname || h === u.host);
 }
 
@@ -24,7 +27,7 @@ export function isOffLimits(url, config) {
   } catch { return false; }
 }
 
-const SIGN_IN = /(^|[/#])(log-?in|sign-?in|sso)(\/|$)/i;
+const SIGN_IN = /(^|[/#])(log[-_]?in|sign[-_]?in|sso)(\.\w+)?(\/|$)/i;
 const pageOf = u => u.origin + u.pathname.replace(/\/+$/, '') + (/^#!?\//.test(u.hash) ? u.hash.split('?')[0] : '');
 /** True for the address the person said they sign in at, unless it is the app's own first page. */
 export const isNamedSignIn = (url, { signInUrl, baseUrl } = {}) => {

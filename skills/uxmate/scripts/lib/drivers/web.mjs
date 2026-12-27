@@ -3,6 +3,7 @@ import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { asksToSignIn, isAllowed, isOffLimits, isRiskyName, isSignInAddress, resolveValue } from '../safety.mjs';
+import { onChosen } from '../address.mjs';
 import { PAGE_STYLES } from './page-styles.mjs';
 import { expireSession, readSession, renewSession } from '../session.mjs';
 
@@ -340,7 +341,7 @@ export async function openWeb(dir, config, { phone = false, signedOut = false, v
 
   /** Whether something is on screen now: a control or heading by role, plain words, or the page's address. */
   const holds = async ({ role, name, url }) => {
-    if (url !== undefined) return page.url().startsWith(new URL(url, config.baseUrl).href);
+    if (url !== undefined) return page.url().startsWith(new URL(onChosen(url, config), config.baseUrl).href);
     const found = role && role !== 'text' ? page.getByRole(role, name ? { name, exact: true } : {}) : page.getByText(name);
     for (const el of await found.all().catch(() => [])) {
       if (!await el.isVisible().catch(() => false)) continue;
@@ -451,7 +452,7 @@ export async function openWeb(dir, config, { phone = false, signedOut = false, v
         if (onScreen) box = [b.x / width, b.y / height, b.width / width, b.height / height];
         return el;
       };
-      if (action.type === 'goto' || action.type === 'launch') await goto(action.url ?? config.baseUrl);
+      if (action.type === 'goto' || action.type === 'launch') await goto(onChosen(action.url ?? config.baseUrl, config));
       else if (action.type === 'click') {
         const el = await locate(action);
         // A styled checkbox sits under its own label. A person clicks the label, so click there too.

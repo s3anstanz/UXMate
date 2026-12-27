@@ -36,7 +36,9 @@ Records a walk creates get their own names, and can be removed afterwards if you
 
 ## Sign in
 
-If your app needs signing in, the live page has a **Sign in with Chrome** button. Press it and sign in the way you normally do, whether that is a password, a code, a magic link or single sign-on. The window closes by itself and the audit carries on. UXMate never sees your password and never saves the sign-in: it stays in memory and is gone when the audit ends. A test account is best, because walks create records in the account you use. Some providers, Google among them, may refuse to sign in inside an automated browser; use another way in if that happens.
+If your app needs signing in, the live page has a **Sign in with Chrome** button. To test a dev or staging copy instead of the one your assistant set up, type its address in the bar above that button. UXMate asks whether to test that copy or only sign in there. You can switch until the first screens are in. After that, ask your assistant to start a new audit.
+
+Press the button and sign in the way you normally do, whether that is a password, a code, a magic link or single sign-on. The window closes by itself and the audit carries on. UXMate never sees your password and never saves the sign-in: it stays in memory and is gone when the audit ends. A test account is best, because walks create records in the account you use. Some providers, Google among them, may refuse to sign in inside an automated browser; use another way in if that happens.
 
 For an agent running where nobody can sign in, set a test account's `UXMATE_EMAIL` and `UXMATE_PASSWORD` as environment variables there.
 
