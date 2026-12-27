@@ -24,7 +24,7 @@ export function isOffLimits(url, config) {
   } catch { return false; }
 }
 
-const SIGN_IN = /(^|[/#])(log-?in|sign-?in|sso)(\/|$)/i;
+const SIGN_IN = /(^|[/#])(log[-_]?in|sign[-_]?in|sso)(\.\w+)?(\/|$)/i;
 const pageOf = u => u.origin + u.pathname.replace(/\/+$/, '') + (/^#!?\//.test(u.hash) ? u.hash.split('?')[0] : '');
 /** True for the address the person said they sign in at, unless it is the app's own first page. */
 export const isNamedSignIn = (url, { signInUrl, baseUrl } = {}) => {

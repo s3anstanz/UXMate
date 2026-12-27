@@ -1,8 +1,9 @@
 import { spawn } from 'node:child_process';
-import { chmodSync, existsSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
+import { chmodSync, existsSync, readdirSync, readFileSync, renameSync, rmSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { forgetYes } from './designing.mjs';
 import { fileURLToPath } from 'node:url';
+import { hasLooked, isElsewhere, isOtherSite, onlySignIn, readAddress, testInstead } from './address.mjs';
 import { auditStart, isFresh } from './audit.mjs';
 import { SIGN_IN_PHONE } from './drivers/simulator.mjs';
 import { openWeb } from './drivers/web.mjs';
@@ -189,8 +190,10 @@ export async function wasSeen(dir, ms = 10000) {
  * Resolves to whether the app wants the person to sign in.
  */
 async function photographFirst(dir) {
-  const config = readState(dir, 'config'), app = await openWeb(dir, config);
-  try { await app.start(); await app.screenshot(firstShot(dir)); } catch { /* it may be down, or send people elsewhere to sign in */ } finally { await app.close(); }
+  const config = readState(dir, 'config'), app = await openWeb(dir, config), shot = join(stateDir(dir), `live-first-${Date.now()}.png`);
+  try { await app.start(); await app.screenshot(shot); } catch { /* it may be down, or send people elsewhere to sign in */ } finally { await app.close(); }
+  // The person may have chosen another copy of the app meanwhile, which has a picture of its own.
+  if (existsSync(shot)) { if (readState(dir, 'config').baseUrl === config.baseUrl) renameSync(shot, firstShot(dir)); else rmSync(shot); }
   return app.asksToSignIn() && !hasLoginSteps(config);
 }
 
@@ -199,6 +202,11 @@ async function photographFirst(dir) {
  * what to do.
  */
 export async function awaitSignIn(dir, say, ms = 90000) {
+  await untilSignedIn(dir, say, ms);
+  const config = readState(dir, 'config');
+  if (isElsewhere(config)) say(`Testing ${config.baseUrl}, which the person chose on the live page instead of ${config.chosen.baseUrl}. Use this address from now on.`);
+}
+async function untilSignedIn(dir, say, ms) {
   let said = false;
   for (const end = Date.now() + ms; ; await sleep(500)) {
     const page = await serving(dir), live = page?.live, state = (await signInStatus(dir))?.state === 'open' ? 'open' : live?.signIn?.state;
@@ -224,8 +232,28 @@ export async function serveLive(dir, { idle = 30 * MINUTE, after = 10 * MINUTE }
     if (ios && !ios.testBackendConfirmed) { signIn = null; return; }
     const held = await signInStatus(dir);
     const state = held && held.state !== 'idle' ? held.state : requested ? 'needed' : needs === undefined ? 'checking' : !needs && !held?.problem && !(signInUrl && !hasLoginSteps(config)) ? 'none' : skipped ? 'skipped' : 'needed';
-    signIn = { state, checking: held?.checking, problem: held?.problem ?? '', id: held?.id, ...(ios ? { phone: SIGN_IN_PHONE } : { url: signInUrl ?? baseUrl }) };
+    signIn = { state, checking: held?.checking, problem: held?.problem ?? '', id: held?.id, ...(ios ? { phone: SIGN_IN_PHONE } : { url: signInUrl ?? baseUrl, canMove: !hasLooked(dir) }) };
   };
+  const onlySignsIn = new Set();
+  /**
+   * What to ask about the address in the sign-in card. One on another site can be a copy of the app to test, or only
+   * where this app signs in, and nothing in it tells which. The page sends the answer along as `use`.
+   */
+  const question = (at, config) => {
+    // The address the agent gave is not in question. One the person called a sign-in page can be, if they press the wrong button.
+    const looked = hasLooked(dir);
+    if (!isOtherSite(at, config) || at.href === config.signInUrl && (looked || !onlySignsIn.has(at.href))) return null;
+    const app = new URL(config.baseUrl), name = u => at.host === app.host ? u.origin : u.host;
+    return { site: name(at), app: name(app), canMove: !looked };
+  };
+  const goTo = ({ url, use }) => {
+    const config = readState(dir, 'config'), at = readAddress(url, config);
+    const other = isOtherSite(at, config), ask = use ? null : question(at, config);
+    if (ask) return ask;
+    if (other && use === 'test') { testInstead(dir, at); return rmSync(firstShot(dir), { force: true }); } // the picture is of the other copy
+    if (other && use) { onlySignIn(dir, at); onlySignsIn.add(at.href); } else setSignInUrl(dir, url);
+  };
+  const bodyOf = async req => { let raw = ''; for await (const chunk of req) { raw += chunk; if (raw.length > 5000) throw new Error('Too much data'); } return raw && readState(dir, 'config').platform !== 'ios' ? JSON.parse(raw) : null; };
   const ended = new Promise(r => { close = r; });
   const now = () => {
     // An agent may be halfway through writing a file. Keep the last good answer until it is whole.
@@ -244,15 +272,23 @@ export async function serveLive(dir, { idle = 30 * MINUTE, after = 10 * MINUTE }
       'GET /pulse': async () => { asked = Date.now(); await lookAtSignIn(); return reviewing() ? { live: null, round: roundOf(dir) } : { live: now() }; },
       'POST /handover': () => { handed = true; setImmediate(close); return { watching: Date.now() - asked < TAB }; },
       'POST /signin': async (req, send) => {
-        let raw = '';
-        for await (const chunk of req) { raw += chunk; if (raw.length > 5000) return send(413, 'Too much data'); }
-        try { if (raw && readState(dir, 'config').platform !== 'ios') setSignInUrl(dir, JSON.parse(raw).url); } catch (e) { return send(400, e.message); }
+        try { const body = await bodyOf(req), ask = body && goTo(body); if (ask) return { ask }; } catch (e) { return send(400, e.message); }
         skip(false); await startSignIn(dir); return {};
       },
       // The agent needs the person signed in, even if the first page is public or they skipped it before.
       'POST /ask': () => { skip(false); return {}; },
       'POST /signedin': async () => { await confirmSignIn(dir); return {}; },
-      'POST /skip': () => { skip(true); return {}; },
+      'POST /skip': async (req, send) => {
+        try {
+          const body = await bodyOf(req);
+          if (body?.use === 'test') goTo(body);
+          else if (body) { // A copy that needs no sign-in can be chosen too. Any other address does not matter to someone who is not signing in.
+            const config = readState(dir, 'config'); let ask = null; try { const at = readAddress(body.url, config); if (at.href !== config.signInUrl) ask = question(at, config); } catch { /* not an address */ }
+            if (ask?.canMove) return { ask };
+          }
+        } catch (e) { return send(400, e.message); }
+        skip(true); return {};
+      },
       'GET /first': () => existsSync(firstShot(dir)) ? readFileSync(firstShot(dir)) : null,
       'GET /report': () => { for (const f of [join('runs', String(startedRun()), 'report.html'), 'report.html']) if (existsSync(join(stateDir(dir), f))) return readFileSync(join(stateDir(dir), f), 'utf8'); return null; },
     },
@@ -265,12 +301,12 @@ export async function serveLive(dir, { idle = 30 * MINUTE, after = 10 * MINUTE }
     let state; try {
       await lookAtSignIn(); state = now();
       // Look at the app again for a new audit, and once the person was signed out.
-      const live = readState(dir, 'live'), of = [live.since, signIn?.id].join();
+      const live = readState(dir, 'live'), of = [live.since, signIn?.id, readState(dir, 'config').baseUrl].join();
       if (signIn && of !== pictured) { pictured = of; if (signIn.id || live.since !== since) requested = false; since = live.since; needs = signIn.id ? false : undefined; skipped = live.skipSignIn ?? false;
         // Signing in took its own picture. Another browser here could use up a token the crawl is about to need.
         // Nobody can tell from outside whether an iPhone app needs it, so the agent asks.
         if (signIn.phone) needs = false;
-        else if (!signIn.id) photographFirst(dir).then(n => { needs = n; }, () => { needs = false; });
+        else if (!signIn.id) photographFirst(dir).catch(() => false).then(n => { if (of === pictured) needs = n; });
       }
     } catch { return; }
     if (state.report) forgetSession(dir);
