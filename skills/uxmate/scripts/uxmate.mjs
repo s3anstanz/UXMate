@@ -18,7 +18,7 @@ import { askOnPage, awaitSignIn, beginAudit, noBrowser, openBrowser, serveLive, 
 import { describeMemory, ignoreIssue, loadMemory } from './lib/memory.mjs';
 import { nameProblems } from './lib/names.mjs';
 import { report } from './lib/report.mjs';
-import { agreements, boardData, decisionsNow, submit, walkedUrls, writeReviewMarkdown } from './lib/review.mjs';
+import { agreements, boardData, decisionsNow, skipsFrom, submit, walkedUrls, writeReviewMarkdown } from './lib/review.mjs';
 import { finishItem, loadLine, openLine, toldFinished, onlyDesign } from './lib/line.mjs';
 import { nextStep, startReview } from './lib/reviewing.mjs';
 import { isSignInAddress } from './lib/safety.mjs';
@@ -61,6 +61,7 @@ const HELP = `UXMate ${VERSION}
   uxmate done <id> [--note "..."]        Give a workflow back to the person, after working on it
   uxmate decide <workflow> <verdict>     Record a decision given in chat: right, bad_ux, not_real
        [--comment] [--proposal accept|retry|keep_current] [--test-current]
+       [--skip <problem>]                A problem they skip. Repeat it for each one, or say "none"
   uxmate approve                         Approve after every workflow is settled
   uxmate auto                            Go to the full report without approvals. Repeat until it is done
   uxmate assign [id]                     Hand out test work for one sent workflow, or for all approved in chat
@@ -80,7 +81,7 @@ const { values: opt, positionals: [command = 'help', ...args] } = parseArgs({
   allowPositionals: true,
   options: {
     dir: { type: 'string' }, 'sign-in': { type: 'string' }, url: { type: 'string' }, seed: { type: 'string', multiple: true }, reason: { type: 'string' }, all: { type: 'boolean' }, only: { type: 'string' },
-    'no-open': { type: 'boolean' }, serve: { type: 'boolean' }, comment: { type: 'string' }, proposal: { type: 'string' }, note: { type: 'string' }, 'test-current': { type: 'boolean' }, help: { type: 'boolean' },
+    'no-open': { type: 'boolean' }, serve: { type: 'boolean' }, comment: { type: 'string' }, proposal: { type: 'string' }, skip: { type: 'string', multiple: true }, note: { type: 'string' }, 'test-current': { type: 'boolean' }, help: { type: 'boolean' },
     ios: {type:'boolean'}, app: {type:'string'}, bundle: {type:'string'}, device: {type:'string'}, 'approve-actions': {type:'boolean'},
     fix: { type: 'boolean' }, done: { type: 'boolean' }, start: { type: 'boolean' }, ideas: { type: 'boolean' }, before: { type: 'boolean' }, after: { type: 'boolean' }, yes: { type: 'boolean' }, version: { type: 'boolean' },
   },
@@ -340,7 +341,7 @@ const commands = {
   decide() {
     const id = need(args[0], 'workflow id'), verdict = need(args[1], 'verdict');
     if (!readState(dir, 'workflows').workflows.some(w => w.id === id)) throw new Error(`No workflow "${id}"`);
-    submit(dir, { action: 'feedback', kept: decisionsNow(dir), decisions: { [id]: { verdict, comment: opt.comment ?? '', testCurrent: Boolean(opt['test-current']), ...(opt.proposal ? { proposal: opt.proposal } : {}) } } });
+    submit(dir, { action: 'feedback', kept: decisionsNow(dir), decisions: { [id]: { verdict, comment: opt.comment ?? '', testCurrent: Boolean(opt['test-current']), ...(opt.proposal ? { proposal: opt.proposal } : {}), ...(opt.skip ? { skipped: skipsFrom(dir, id, opt.skip) } : {}) } } });
     say(`Recorded ${verdict} for ${id}`);
   },
   approve() {

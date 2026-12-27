@@ -6,7 +6,7 @@ import { launchBrowser } from './drivers/web.mjs';
 import { verifiedBuild } from './drivers/ios-build.mjs';
 import { isBooted, newPhone, removePhone, showPhone, SIGN_IN_PHONE, simctl, turnOff } from './drivers/simulator.mjs';
 import { firstShot, serving } from './live.mjs';
-import { asksToSignIn, isAllowed, isSignInAddress } from './safety.mjs';
+import { answerPrompt, asksToSignIn, isAllowed, isSignInAddress } from './safety.mjs';
 import { hasState, readState, stateDir, writeState } from './state.mjs';
 
 const MINUTE = 60000;
@@ -50,7 +50,7 @@ export function renewed(session, now) {
 async function tryOut(dir, config, state, url) {
   const browser = await launchBrowser(dir);
   try {
-    const context = await browser.newContext({ viewport: { width: 1280, height: 800 }, storageState: state, serviceWorkers: 'block' });
+    const context = await browser.newContext({ viewport: { width: 1280, height: 800 }, storageState: state, serviceWorkers: 'block', ...answerPrompt(config) });
     const page = await context.newPage(), contacted = new Set([new URL(config.baseUrl).hostname]), through = new Set();
     page.on('request', r => {
       if (!['document', 'xhr', 'fetch'].includes(r.resourceType())) return;
@@ -84,7 +84,7 @@ const glance = page => page.evaluate(() => {
 async function signInWindow(dir, config, { launch, wait, confirmed, stopped, tell, check }) {
   const browser = await launch(dir, { window: true });
   try {
-    const context = await browser.newContext({ viewport: null });
+    const context = await browser.newContext({ viewport: null, ...answerPrompt(config) });
     let asked = false;
     // Single sign-on can pass through its page too quickly to be seen by looking now and then.
     context.on('page', p => p.on('framenavigated', f => { if (f === p.mainFrame() && /^https?:/.test(f.url()) && (!isAllowed(f.url(), config) || isSignInAddress(f.url(), config))) asked = true; }));

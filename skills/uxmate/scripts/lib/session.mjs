@@ -50,7 +50,7 @@ export function setSignInUrl(dir, url) {
   const config = readState(dir, 'config');
   let at;
   try { at = new URL(url.trim(), `${config.baseUrl}/`); } catch { /* explained below */ }
-  if (!at || !/^https?:$/.test(at.protocol)) throw new Error(`"${url}" is not an address to sign in at. Use one such as ${config.baseUrl}/login`);
+  if (!at || !/^https?:$/.test(at.protocol)) throw new Error(`${/@/.test(url) ? 'That' : `"${url}"`} is not an address to sign in at. Use one such as ${config.baseUrl}/login`);
   if (config.signInUrl !== at.href) writeState(dir, 'config', { ...config, signInUrl: at.href });
 }
 

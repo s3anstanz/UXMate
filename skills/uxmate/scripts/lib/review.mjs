@@ -1,8 +1,9 @@
 import { randomBytes } from 'node:crypto';
-import { appendFileSync, existsSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { isDeepStrictEqual } from 'node:util';
 import { basename, join, resolve, sep } from 'node:path';
+import { justSaved } from './audit.mjs';
 import { agreement, agreementNote, researcherRuns } from './agreement.mjs';
 import { placeCode, withCode } from './code.mjs';
 import { coverage } from './coverage.mjs';
@@ -10,9 +11,10 @@ import { shapeOf } from './shape.mjs';
 import { PHONE, phonesFor } from './drivers/web.mjs';
 import { compareFlows } from './compare.mjs';
 import { isVerified } from './evidence.mjs';
-import { carriedDecisions, keepSkips, loadMemory, markedAccurate, remember, skipsOf } from './memory.mjs';
+import { carriedDecisions, keepSkips, loadMemory, markedAccurate, remember, reopened, skipsOf } from './memory.mjs';
 import { forget, isSent, joinLine, lineNow, loadLine, settle, settleLine, stillOpen, testedSoFar, workflowsNow } from './line.mjs';
-import { isAbout, isSettled, isTested, listed, pathOf, standing } from './standing.mjs';
+import { isAbout, isSettled, isTested, listed, pathOf, placeOf, standing } from './standing.mjs';
+import { doubt } from './report.mjs';
 import { screenshot } from './results.mjs';
 import { hasState, listState, readState, stateDir, workflowHash, writeState } from './state.mjs';
 
@@ -124,6 +126,37 @@ export function decisionsNow(dir) {
   }).filter(([, d]) => d));
 }
 
+/**
+ * The problems a person skips, from the words of a review they pasted: the problem alone, or with where it is behind it, as the board copies it.
+ * It is the whole list, so any other problem on show is not skipped. `none` alone skips nothing. What was skipped before and is not on show stays skipped.
+ */
+export function skipsFrom(dir, id, texts) {
+  const w = readState(dir, 'workflows').workflows.find(w => w.id === id), flat = s => s.replace(/\s+/g, ' ').trim();
+  const { issues } = loadMemory(dir), tests = shownBugs(dir, id).map(f => ({ s: foundStep(f), idea: f.state === 'ux' || f.kind === 'ux', unsure: f.state === 'checking', known: issues.find(i => i.id === f.issueId)?.title }));
+  const spots = [...w.steps.map(s => ({ s })), ...tests].flatMap(({ s, idea, unsure, known }) => s.friction.map(f => ({ stepId: s.id, problem: f.problem, idea, unsure, known, places: [undefined, 'phone', 'desktop'].map(only => flat(`${f.problem} (${placeOf(s, only)})`)) })));
+  const picked = new Set();
+  if (texts.length !== 1 || flat(texts[0]) !== 'none') for (const text of texts.map(flat)) {
+    const same = spots.filter(p => flat(p.problem) === text), hits = same.length ? same : spots.filter(p => p.places.includes(text));
+    if (!hits.length) throw new Error(`"${w.title}" has no problem "${text}". ${spots.length ? `It has: ${[...new Set(spots.map(p => p.problem))].join('; ')}` : 'It has none'}`);
+    hits.forEach(p => picked.add(p));
+  }
+  const gone = skipsNow(dir, id).filter(s => !spots.some(p => !p.unsure && (isAbout(s, p, w) || p.known === s.problem)));
+  return [...[...picked].filter(p => !p.idea).flatMap(({ stepId, problem, known }) => [problem, known].filter((n, i, all) => n && all.indexOf(n) === i).map(problem => ({ stepId, problem }))), ...gone];
+}
+/** The bugs and ideas from testing that the latest board shows on a workflow. One that only its finder saw (`checking`) may not be on it. Once a run is saved they are in its folder, until something new is recorded. */
+function shownBugs(dir, id) {
+  if (hasState(dir, 'assignments')) return (testedSoFar(dir)[id]?.found ?? []).filter(f => f.state !== 'unconfirmed');
+  if (!justSaved(dir)) return [];
+  const run = join(stateDir(dir), 'runs', String(loadMemory(dir).run - 1)), read = f => JSON.parse(readFileSync(join(run, f), 'utf8'));
+  if (!existsSync(join(run, 'findings')) || !existsSync(join(run, 'assignments.json'))) return [];
+  const own = new Set(read('assignments.json').assignments.filter(a => a.workflowId === id).map(a => a.id));
+  return readdirSync(join(run, 'findings')).filter(f => f.endsWith('.json')).map(f => read(join('findings', f))).filter(f => own.has(f.assignmentId) && (f.kind === 'ux' || !doubt(f)));
+}
+const skipsNow = (dir, id) => loadLine(dir).items.find(i => i.id === id)?.skipped ?? skipsOf(loadMemory(dir), id);
+
+/** The workflows whose earlier answer the board asks for again. What was sent in this audit has its own way to come back. */
+const askAgain = (dir, workflows) => reopened(dir, workflows.filter(w => !loadLine(dir).items.some(i => i.id === w.id)));
+
 /** Records decisions made in chat, beside the ones from before that still count (`kept`). Approving covers the workflows with one, and lists the rest as `unchecked`. */
 export function submit(dir, { action, decisions = {}, kept = {} }) {
   const { workflows } = readState(dir, 'workflows'), given = Object.fromEntries(Object.entries(decisions).filter(([id]) => workflows.some(w => w.id === id))), line = loadLine(dir);
@@ -133,6 +166,8 @@ export function submit(dir, { action, decisions = {}, kept = {} }) {
   }
   if (action === 'approve' && !Object.values({ ...kept, ...given }).some(isSettled)) throw new Error('Nobody has checked a workflow yet. Check at least one first.');
   remember(dir, workflows, given);
+  const skips = Object.entries(given).filter(([, d]) => d.skipped).map(([id, d]) => [id, d.skipped]);
+  if (skips.length) keepSkips(dir, Object.fromEntries(skips));
   settleLine(dir, given);
   return record(dir, stillCount(dir, [...Object.keys(kept), ...Object.keys(given)]), action === 'approve' ? 'approved' : 'changes_requested');
 }
@@ -340,7 +375,7 @@ const fromBaseline = s => s.screenshot ? { ...s, screenshot: `baseline/${s.scree
 export function boardData(dir, live, { crawl, walks = [] } = {}) {
   const shows = name => !live?.shows || live.shows.includes(name), judged = !live || live.stage > 3;
   const workflows = shows('workflows') && (!live || hasState(dir, 'workflows')) ? workflowsNow(dir).map(w => walks.find(r => r.workflow.id === w.id && workflowHash([r.workflow]) === workflowHash([w]))?.workflow ?? w) : [];
-  const memory = loadMemory(dir), decisions = judged && workflows.length ? carriedDecisions(dir) : {};
+  const memory = loadMemory(dir), again = judged ? askAgain(dir, workflows) : {}, decisions = judged && workflows.length ? carriedDecisions(dir) : {};
   // Nobody can have built an improvement in the run that accepted it, so the board says nothing about it until the next one.
   const checkable = memory.improvements.filter(i => i.acceptedRun < memory.run);
   const draft = hasState(dir, 'review-draft') ? readState(dir, 'review-draft') : null;
@@ -359,9 +394,9 @@ export function boardData(dir, live, { crawl, walks = [] } = {}) {
       const w = workflows.find(w => w.id === i.workflowId);
       return w ? [{ id: w.id, unchanged: i.hash === workflowHash([w]) }] : [];
     }),
-    project: basename(resolve(dir)), workflows: placeCode(dir, workflows), decisions, previous, skips: Object.fromEntries(workflows.map(w => [w.id, skipsOf(memory, w.id)])), compare,
+    project: basename(resolve(dir)), workflows: placeCode(dir, workflows), decisions, previous, reopened: again, skips: Object.fromEntries(workflows.map(w => [w.id, skipsOf(memory, w.id)])), compare,
     accurate: judged ? markedAccurate(dir, workflows).filter(id => !decisions[id]) : [], isFirstRun: !last.size,
-    settledBefore: Object.keys(decisions).filter(id => memory.verdicts[id].run < memory.run), improvements: checkable, issues: memory.issues.filter(i => i.status === 'open'), base: workflowHash(workflows), runsPerWorkflow: LENSES.length, phone: phones[0] ?? PHONE, phones, ios,
+    settledBefore: Object.keys(decisions).filter(id => !again[id] && memory.verdicts[id].run < memory.run), improvements: checkable, issues: memory.issues.filter(i => i.status === 'open'), base: workflowHash(workflows), runsPerWorkflow: LENSES.length, phone: phones[0] ?? PHONE, phones, ios,
     map: exploration ? buildMap(exploration, workflows) : null, limitHit: exploration?.limitHit ?? false,
     // Which screen each step shows, so that a problem on a screen that several workflows use counts once. An iPhone screen has no address, and other data can make it look like another one, so there only the words count.
     screens: Object.fromEntries(workflows.map(w => [w.id, Object.fromEntries(w.steps.map(s => [s, [s, s.phone, ...Object.values(s.otherPhones ?? {})].find(x => x?.url)?.url]).map(([s, url]) => [s.id, url && shape(url)?.replace(/^screen:.*/, 'screen')]))])),
@@ -390,7 +425,7 @@ export function boardCopy(dir) {
   // Once a person's review has led to testing, there is no review left to finish. A first round had none, so it still asks for one.
   const over = hasState(dir, 'assignments') && !(hasState(dir, 'approval') && readState(dir, 'approval').firstRound);
   // There is no line here, so what came of it is told as decisions.
-  const data = { ...boardData(dir), decisions: decisionsNow(dir), over, testing: testedSoFar(dir), tested: over ? [...new Set(readState(dir, 'assignments').assignments.map(a => a.workflowId))] : [] }, shots = {};
+  const board = boardData(dir), data = { ...board, decisions: decisionsNow(dir), ...(over ? { reopened: {} } : {}), over, testing: testedSoFar(dir), tested: over ? [...new Set(readState(dir, 'assignments').assignments.map(a => a.workflowId))] : [] }, shots = {};
   const collect = v => {
     if (!v || typeof v !== 'object') return;
     if (typeof v.screenshot === 'string' && !(v.screenshot in shots)) {

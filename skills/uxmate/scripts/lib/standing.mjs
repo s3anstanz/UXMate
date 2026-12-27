@@ -7,6 +7,9 @@ export const isTested = d => d?.accurate !== false && (d?.verdict === 'right' ||
 /** Has the person said enough about this workflow to act on it? Asking for another way settles it only if today's way is tested meanwhile. */
 export const isSettled = d => d?.verdict === 'not_real' || (d?.accurate !== false && (d?.verdict === 'right' || (d?.verdict === 'bad_ux' && (['accept', 'keep_current'].includes(d.proposal) || (d.proposal === 'retry' && d.testCurrent)))));
 
+/** Where a problem is, in the words of the copied review. Reading a pasted one asks here too. */
+export const placeOf = ({ label, found }, only) => found ? `found by testing${only ? ` on ${only === 'phone' ? 'a phone' : 'desktop'}` : ''}` : `step: ${label}${only ? `, only on ${only === 'phone' ? 'phones' : 'desktop'}` : ''}`;
+
 /** Every problem on the steps of a workflow. */
 export const listed = w => w.steps.flatMap(s => s.friction.map(f => ({ stepId: s.id, problem: f.problem })));
 /** Whether a fix that was asked for is about this problem. The same words on another step are another problem, unless the step is gone. */
@@ -39,19 +42,20 @@ export const asOfNow = (item, w) => item.state !== 'done' ? item : { ...item, ba
  * `item` is the workflow in the line, as asOfNow() gives it. `earlier` is a decision from before, on this same version.
  * `skipped` is what they chose to leave before, in any version. It answers nothing, but those problems start as skipped.
  * The rest is what the person did on the board and has not sent: `mine`, their decision; `ok`, whether they said yes;
- * `open`, whether they took an answer away; `redo`, whether they changed the steps; `edited`, whether they changed anything;
+ * `again`, whether the earlier decision has to be confirmed because something does not work; `open`, whether they took an answer away; `redo`, whether they changed the steps; `edited`, whether they changed anything;
  * `way`, which way of doing it they chose; and `pick`, which tells for a problem whether to fix it, if they said.
  */
-export function standing(w, { item, earlier, skipped, mine, ok, open, redo, edited, way, pick = () => undefined, problems = listed(w) } = {}) {
+export function standing(w, { item, earlier, again, skipped, mine, ok, open, redo, edited, way, pick = () => undefined, problems = listed(w) } = {}) {
   const held = !!item && item.state !== 'done', own = ok || mine?.verdict === 'not_real' ? mine : null;
   // What the agent has is as it was sent. After that the newest answer counts, and something that came back needs a new one.
   const decision = held ? item.decision : redo || open ? undefined : own ?? (item ? item.back ? undefined : item.decision : mine ?? earlier);
-  const stage = held ? item.state : decision?.verdict === 'not_real' ? 'out' : !redo && !isSettled(decision) ? 'check' : item && !ok && !edited ? 'done' : 'ready';
+  const unsure = again && !!decision && decision === earlier;
+  const stage = held ? item.state : decision?.verdict === 'not_real' ? 'out' : !redo && (unsure || !isSettled(decision)) ? 'check' : item && !ok && !edited ? 'done' : 'ready';
   // A better way that was built has nothing left to accept. What the person sends now is about the workflow as it is.
   const built = stage === 'ready' && decision?.proposal === 'accept' && !w.proposal;
   const asked = p => item.fixes.some(f => isAbout(f, p, w));
   // Problems start as "Fix it" and ideas from testing as "Skip". So does a problem that was skipped before, or that the agent could not fix.
-  const usual = p => !p.idea && (item && !ok ? asked(p) ? !item.left?.includes(p.problem) : !isLeft(p, w, { item }) : !!ok || decision?.verdict !== 'right' && !isLeft(p, w, { decision, skipped }));
+  const usual = p => !p.idea && (item && !ok ? asked(p) ? !item.left?.includes(p.problem) : !isLeft(p, w, { item }) : !!ok || (unsure || decision?.verdict !== 'right') && !isLeft(p, w, { decision, skipped }));
   const wants = p => held ? asked(p) : pick(p) ?? usual(p);
   // Nothing is fixed, built or tested in a workflow that is left out, or whose steps have to be recorded first.
   const goes = stage !== 'out' && !(redo && !held), choice = way ?? decision?.proposal;

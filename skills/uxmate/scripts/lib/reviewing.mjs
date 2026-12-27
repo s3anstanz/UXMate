@@ -42,7 +42,7 @@ export function reviewRoutes(dir) {
     'POST /send': take(data => send(dir, data)),
     'POST /back': take(({ id }) => {
       // The agent may be halfway through writing one of these. Then nothing is taken back yet, and nothing is lost.
-      for (const name of ['workflows', 'memory', 'approval']) if (hasState(dir, name)) readState(dir, name);
+      for (const name of ['workflows', 'memory', 'approval', 'assignments']) if (hasState(dir, name)) readState(dir, name);
       const item = takeBack(dir, id), { marks, decision, edit, added, before } = item; return { marks, decision, edit, added, before, hash: withdraw(dir, item) };
     }),
     'POST /settle': take(({ id, skipped, hash, sentAt }) => accepted(dir, id, skipped, { hash, sentAt })),

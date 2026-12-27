@@ -2,7 +2,8 @@ import { createRequire } from 'node:module';
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { asksToSignIn, isAllowed, isOffLimits, isRiskyName, isSignInAddress, resolveValue } from '../safety.mjs';
+import { answerPrompt, asksToSignIn, isAllowed, isOffLimits, isRiskyName, isSignInAddress, resolveValue } from '../safety.mjs';
+import { withoutSignIn } from '../shape.mjs';
 import { PAGE_STYLES } from './page-styles.mjs';
 import { expireSession, readSession, renewSession } from '../session.mjs';
 
@@ -151,15 +152,18 @@ export async function openWeb(dir, config, { phone = false, signedOut = false, v
   // The app may pass through its sign-in site on the way in, as it did when the person signed in.
   const mayOpen = url => !isOffLimits(url, config) && (isAllowed(url, config) || Boolean(session?.through.includes(new URL(url).host)));
   const offLimits = url => new Error(`${url} is off limits for this audit`);
+  const prompt = answerPrompt(config); // before Chrome opens, because a missing variable stops here
   const browser = await launchBrowser(dir);
-  const context = await browser.newContext({ viewport: { width: viewport.width, height: viewport.height }, serviceWorkers: 'block', ...(session ? { storageState: session.state } : {}), ...(phone ? { isMobile: true, hasTouch: true, deviceScaleFactor: 2 } : {}) });
+  const context = await browser.newContext({ viewport: { width: viewport.width, height: viewport.height }, serviceWorkers: 'block', ...prompt, ...(session ? { storageState: session.state } : {}), ...(phone ? { isMobile: true, hasTouch: true, deviceScaleFactor: 2 } : {}) });
   const refused = [];
   let logs = { consoleErrors: [], failedRequests: [] };
+  const noSignIn = text => text.replaceAll(/(https?:\/\/)[^/\s@"'?#]+@/gi, '$1');
+  const here = () => withoutSignIn(page.url());
 
   await context.route('**/*', async route => {
     const request = route.request();
     if (!request.isNavigationRequest() || request.frame().parentFrame()) return route.continue();
-    const refuse = url => { refused.push(url); return route.abort('blockedbyclient'); };
+    const refuse = url => { refused.push(withoutSignIn(url)); return route.abort('blockedbyclient'); };
     if (!mayOpen(request.url())) return refuse(request.url());
     let response;
     try { response = await route.fetch({ maxRedirects: 0 }); } catch { return route.abort('connectionrefused').catch(() => {}); }
@@ -172,9 +176,9 @@ export async function openWeb(dir, config, { phone = false, signedOut = false, v
   });
 
   const watch = page => {
-    page.on('console', m => { if (m.type() === 'error') logs.consoleErrors.push(m.text()); });
-    page.on('pageerror', e => logs.consoleErrors.push(String(e.message ?? e)));
-    page.on('response', r => { if (r.status() >= 400) logs.failedRequests.push(`${r.status()} ${r.request().method()} ${r.url()}`); });
+    page.on('console', m => { if (m.type() === 'error') logs.consoleErrors.push(noSignIn(m.text())); });
+    page.on('pageerror', e => logs.consoleErrors.push(noSignIn(String(e.message ?? e))));
+    page.on('response', r => { if (r.status() >= 400) logs.failedRequests.push(`${r.status()} ${r.request().method()} ${withoutSignIn(r.url())}`); });
     page.on('dialog', d => d.dismiss().catch(() => {}));
   };
   context.on('page', watch);
@@ -261,9 +265,9 @@ export async function openWeb(dir, config, { phone = false, signedOut = false, v
   /** Why a page asked a signed-in person to sign in. */
   const wall = async url => await lapsed() ? askedAgain() : new Error(`${url} asks to sign in, but the sign-in still works elsewhere. The account may not be allowed to open it.`);
   const route = url => { const u = new URL(url); return u.pathname + (/^#!?\//.test(u.hash) ? u.hash : ''); };
-  const strayed = () => session && /^https?:/.test(page.url()) && !isAllowed(page.url(), config);
+  const strayed = () => session && /^https?:/.test(here()) && !isAllowed(here(), config);
   const goto = async url => {
-    const target = new URL(url, config.baseUrl).href;
+    const target = withoutSignIn(url, config.baseUrl);
     if (!isAllowed(target, config)) throw new Error(`${target} is not an allowed host`);
     if (isOffLimits(target, config)) throw offLimits(target);
     const before = refused.length, began = Date.now();
@@ -280,7 +284,7 @@ export async function openWeb(dir, config, { phone = false, signedOut = false, v
     await settle(began);
     // A page can move itself to another address without loading it, so ask the page where it ended up.
     // A move between hash routes can take a moment to reach page.url().
-    const landed = await page.evaluate(() => location.href).catch(() => page.url());
+    const landed = await page.evaluate(() => location.href).catch(() => here());
     if (isOffLimits(landed, config)) throw offLimits(landed);
     if (session && await asksToSignIn(page, config)) {
       // Being sent to a sign-in page is a wall. A password field on the page that was asked for is one only if the sign-in ended.
@@ -309,7 +313,7 @@ export async function openWeb(dir, config, { phone = false, signedOut = false, v
       if (covered && Date.now() - began >= COVERED_MS) return covered;
       await page.waitForTimeout(100);
     } while (Date.now() < end);
-    throw new Error(`No visible ${role ?? 'button'} named "${name ?? ''}" on ${page.url()}`);
+    throw new Error(`No visible ${role ?? 'button'} named "${name ?? ''}" on ${here()}`);
   };
 
   /** Picks an option of a dropdown by its words, or by its value. Options can load late, so it allows a few seconds. */
@@ -331,7 +335,7 @@ export async function openWeb(dir, config, { phone = false, signedOut = false, v
 
   /** Whether something is on screen now: a control or heading by role, plain words, or the page's address. */
   const holds = async ({ role, name, url }) => {
-    if (url !== undefined) return page.url().startsWith(new URL(url, config.baseUrl).href);
+    if (url !== undefined) return here().startsWith(new URL(url, config.baseUrl).href);
     const found = role && role !== 'text' ? page.getByRole(role, name ? { name, exact: true } : {}) : page.getByText(name);
     for (const el of await found.all().catch(() => [])) {
       if (!await el.isVisible().catch(() => false)) continue;
@@ -431,7 +435,7 @@ export async function openWeb(dir, config, { phone = false, signedOut = false, v
     },
     /** Performs one action. Returns how long the app took in ms, and where the control was (0 to 1). */
     async act(action) {
-      const before = refused.length, asked = moves.asked, from = page.url();
+      const before = refused.length, asked = moves.asked, from = here();
       let presses = ['click', 'press'].includes(action.type);
       const asking = session && presses && await asksToSignIn(page, config).catch(() => false), began = Date.now();
       waited = 0;
@@ -457,7 +461,7 @@ export async function openWeb(dir, config, { phone = false, signedOut = false, v
       else if (action.type === 'press') await page.keyboard.press(action.value);
       else if (action.type === 'swipe') await page.mouse.wheel(0, action.value === 'down' ? -600 : 600);
       else if (action.type === 'wait') {
-        if (!await until(action, WAIT_MS)) throw new Error(`Waited ${WAIT_MS / 1000} s, but ${described(action)} on ${page.url()}`);
+        if (!await until(action, WAIT_MS)) throw new Error(`Waited ${WAIT_MS / 1000} s, but ${described(action)} on ${here()}`);
       }
       else throw new Error(`Unknown action "${action.type}"`);
       if (presses) await arrive(asked);
@@ -465,19 +469,19 @@ export async function openWeb(dir, config, { phone = false, signedOut = false, v
       await settle(began);
       const ms = Math.max(1, Date.now() - began - waited), elsewhere = refused[before];
       // An app that changes pages without loading them only shows its new address afterwards.
-      const barred = [...refused.slice(before), page.url()].find(u => isOffLimits(u, config));
+      const barred = [...refused.slice(before), here()].find(u => isOffLimits(u, config));
       if (barred) throw offLimits(barred);
       if (elsewhere) { if (session && await lapsed()) throw askedAgain(); throw new Error(`${elsewhere} is not an allowed host`); }
-      if (strayed()) throw await wall(page.url());
+      if (strayed()) throw await wall(here());
       // A page to change a password looks like a sign-in page too, so check that the sign-in still works.
-      if (session && presses && (!asking || route(page.url()) !== route(from)) && await asksToSignIn(page, config) && await lapsed()) throw askedAgain();
+      if (session && presses && (!asking || route(here()) !== route(from)) && await asksToSignIn(page, config) && await lapsed()) throw askedAgain();
       if (signedOut) sawSignIn ||= await asksToSignIn(page, config).catch(() => false);
       return { ms, box };
     },
     /** Checks an expected outcome, allowing it a few seconds to appear. */
     async check(expect) {
       const passed = await until(expect, CHECK_MS);
-      return passed ? { passed } : { passed, saw: `The page was ${page.url()}` };
+      return passed ? { passed } : { passed, saw: `The page was ${here()}` };
     },
     tree: () => page.evaluate(PAGE_CONTROLS),
     styles: ({ each = false } = {}) => page.evaluate(PAGE_STYLES, each),
@@ -548,7 +552,7 @@ export async function openWeb(dir, config, { phone = false, signedOut = false, v
     size,
     /** How wide the page is, if that is more than the window can show. */
     async wide() { const w = await page.evaluate(() => document.documentElement.scrollWidth); return w > viewport.width + 1 ? w : undefined; },
-    location: () => page.url(),
+    location: () => here(),
     /** What the server answered for the page that is open, such as 200. A move within a page keeps it. */
     status: () => answer,
     title: () => page.title(),
@@ -557,7 +561,7 @@ export async function openWeb(dir, config, { phone = false, signedOut = false, v
       try {
         if (expired) await expireSession(dir, session);
         else if (moved) { /* keep the sign-in as it was before the move */ }
-        else if (session && isAllowed(page.url(), config) && !isSignInAddress(page.url(), config)) await renewSession(dir, session, await context.storageState({ indexedDB: true }).catch(() => context.storageState()));
+        else if (session && isAllowed(here(), config) && !isSignInAddress(here(), config)) await renewSession(dir, session, await context.storageState({ indexedDB: true }).catch(() => context.storageState()));
       } catch { /* the page is gone, so keep the sign-in as it was */ }
       await browser.close();
     },

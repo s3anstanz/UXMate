@@ -1,6 +1,6 @@
-import { existsSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { assign } from './assign.mjs';
+import { justSaved } from './audit.mjs';
 import { finish } from './finish.mjs';
 import { loadMemory } from './memory.mjs';
 import { approveFirstRound } from './review.mjs';
@@ -28,7 +28,7 @@ export function auto(dir) {
   if (!hasState(dir, 'assignments')) {
     const last = join(stateDir(dir), 'runs', String(loadMemory(dir).run - 1));
     // Nothing was walked since the last run was saved, so there is no new audit to test yet.
-    if (existsSync(last) && statSync(last).mtimeMs >= statSync(join(stateDir(dir), 'workflows.json')).mtimeMs) {
+    if (justSaved(dir)) {
       return { done: true, report: join(last, 'report.html'), next: 'To start a new audit, repeat stages 1 to 3 and run "uxmate walk --all" first.' };
     }
     if (!current) approveFirstRound(dir);
