@@ -6,7 +6,7 @@ import { createServer } from 'node:http';
 import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
-import { onChosen, readAddress, testInstead } from '../skills/uxmate/scripts/lib/address.mjs';
+import { onChosen, onlySignIn, readAddress, testInstead } from '../skills/uxmate/scripts/lib/address.mjs';
 import { crawl } from '../skills/uxmate/scripts/lib/crawl.mjs';
 import { launchBrowser } from '../skills/uxmate/scripts/lib/drivers/web.mjs';
 import { beginAudit, firstShot, serveLive, serving, takeOver } from '../skills/uxmate/scripts/lib/live.mjs';
@@ -93,6 +93,18 @@ test('the choice lasts for one audit, and cannot be made once there are screens'
   writeState(dir, 'exploration', { pages: [], skipped: [], limitHit: false, marks: [] });
   assert.throws(() => move(dir, 'staging.example.com'), /already has screens/);
   assert.equal(config(dir).baseUrl, 'http://localhost:3000');
+});
+
+test('where the person said the app signs in is kept while the audit goes on, and not for the next one', async t => {
+  const app = await copy(t, 'app'), dir = tempProject(app.url, { signInUrl: `${app.url}/login` }), before = config(dir);
+  await beginAudit(dir);
+  const ended = serveLive(dir); await until(() => serving(dir));
+  onlySignIn(dir, new URL('https://auth.example.com/'));
+  assert.equal((await run(dir, 'init', '--url', app.url)).code, 0);
+  assert.equal(config(dir).signInUrl, 'https://auth.example.com/', 'the same audit goes on');
+  await takeOver(dir); await ended;
+  assert.equal((await run(dir, 'init', '--url', app.url)).code, 0);
+  assert.deepEqual(config(dir), before);
 });
 
 /** One copy of an app. It asks for a password first, unless it is open to anyone. */

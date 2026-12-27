@@ -32,16 +32,21 @@ export const firstShot = dir => join(stateDir(dir), 'live-first.png');
 
 // --- where the audit is ----------------------------------------------------
 
+/** Whether running init now goes on with the audit whose page is up, and does not start one. */
+export async function goesOn(dir) {
+  const { run } = loadMemory(dir), live = hasState(dir, 'live') ? readState(dir, 'live') : {};
+  // A review that ended without tests is over, though its run never was, and one of only a design system never becomes an audit.
+  let ended = false; try { ended = wasDesignOnly(dir) || loadLine(dir).told && !isFresh(dir, 'assignments'); } catch { /* damaged, and removed when the next one begins */ }
+  return !ended && live.run === run && Boolean(await serving(dir));
+}
+
 /**
  * Marks the start of an audit, so the live page ignores what an unfinished earlier one left behind.
  * Resolves to how many workflows it kept from that one, to compare with.
  */
 export async function beginAudit(dir) {
-  const { run } = loadMemory(dir), live = hasState(dir, 'live') ? readState(dir, 'live') : {};
-  // Running init again partway through does not start over while the page is up. A review that ended without tests is over, though its run never was,
-  // and one of only a design system never becomes an audit.
-  let ended = false; try { ended = wasDesignOnly(dir) || loadLine(dir).told && !isFresh(dir, 'assignments'); } catch { /* damaged, and removed below */ }
-  if (!ended && live.run === run && await serving(dir)) return 0;
+  if (await goesOn(dir)) return 0;
+  const live = hasState(dir, 'live') ? readState(dir, 'live') : {};
   // What an earlier audit left may be damaged. That never stops a new one.
   let kept = 0; try { kept = keepUnfinished(dir); } catch {}
   try { clearOldRecordings(dir); } catch {}
