@@ -6,8 +6,12 @@ import { isFresh } from './lib/audit.mjs';
 import { auto } from './lib/auto.mjs';
 import { coverage } from './lib/coverage.mjs';
 import { crawl } from './lib/crawl.mjs';
+import { checkDesign, hardToRead } from './lib/design.mjs';
+import { askDesign, finishDesign } from './lib/designing.mjs';
+import { drawIdeas } from './lib/drawing.mjs';
+import { photographAfter, photographBefore } from './lib/using.mjs';
 import { launchBrowser, phonesFor } from './lib/drivers/web.mjs';
-import { codeProblems, findingCodeProblems } from './lib/code.mjs';
+import { codeProblems, findFile, findingCodeProblems } from './lib/code.mjs';
 import { evidenceProblems } from './lib/evidence.mjs';
 import { completeFinish, finish } from './lib/finish.mjs';
 import { askOnPage, awaitSignIn, beginAudit, noBrowser, openBrowser, serveLive, serving, showSignIn, startLive, wasSeen } from './lib/live.mjs';
@@ -15,7 +19,7 @@ import { describeMemory, ignoreIssue, loadMemory } from './lib/memory.mjs';
 import { nameProblems } from './lib/names.mjs';
 import { report } from './lib/report.mjs';
 import { agreements, boardData, decisionsNow, submit, walkedUrls, writeReviewMarkdown } from './lib/review.mjs';
-import { finishItem, loadLine, openLine, toldFinished } from './lib/line.mjs';
+import { finishItem, loadLine, openLine, toldFinished, onlyDesign } from './lib/line.mjs';
 import { nextStep, startReview } from './lib/reviewing.mjs';
 import { isSignInAddress } from './lib/safety.mjs';
 import { confirmSignIn, forgetSession, readSession, setSignInUrl, signInStatus, startSignIn } from './lib/session.mjs';
@@ -23,10 +27,11 @@ import { SIGN_IN_PHONE } from './lib/drivers/simulator.mjs';
 import { verifiedBuild } from './lib/drivers/ios-build.mjs';
 import { checkIos, choosePhone, fixNext, runProgram } from './lib/setup-ios.mjs';
 import { serveSignIn } from './lib/signin.mjs';
+import { describeStyles, inventory } from './lib/styles.mjs';
 import { hasState, initProject, listState, readState, writeState } from './lib/state.mjs';
 import { update } from './lib/update.mjs';
 import { VERSION } from './lib/version.mjs';
-import { UNIQUE, walk } from './lib/walk.mjs';
+import { repeatsNames, UNIQUE, walk } from './lib/walk.mjs';
 
 const HELP = `UXMate ${VERSION}
 
@@ -41,6 +46,11 @@ const HELP = `UXMate ${VERSION}
   uxmate login [--url <address>]         Ask the person to sign in, and wait for them
        [--done]                          They say they are in, on the simulator of an iPhone app
   uxmate crawl [--seed <path>]           Explore the app (repeat --seed for pages nothing links to)
+  uxmate design                          List the colors, text styles, spacing and components seen on screen
+  uxmate design --start                  The same, to make a design system without an audit
+       [--done]                          The design system the person said yes to is written
+       [--ideas]                         Draw the ideas in .uxmate/design-ideas.json on the screens
+       [--before | --after]              Take pictures of every screen before and after using it there
   uxmate mark <item> <status> [--reason] Record an item as reached, blocked, or unreached
   uxmate coverage                        Compare the code with what was reached
   uxmate validate <name>                 Check a state file, such as workflows
@@ -72,7 +82,7 @@ const { values: opt, positionals: [command = 'help', ...args] } = parseArgs({
     dir: { type: 'string' }, 'sign-in': { type: 'string' }, url: { type: 'string' }, seed: { type: 'string', multiple: true }, reason: { type: 'string' }, all: { type: 'boolean' }, only: { type: 'string' },
     'no-open': { type: 'boolean' }, serve: { type: 'boolean' }, comment: { type: 'string' }, proposal: { type: 'string' }, note: { type: 'string' }, 'test-current': { type: 'boolean' }, help: { type: 'boolean' },
     ios: {type:'boolean'}, app: {type:'string'}, bundle: {type:'string'}, device: {type:'string'}, 'approve-actions': {type:'boolean'},
-    fix: { type: 'boolean' }, done: { type: 'boolean' }, yes: { type: 'boolean' }, version: { type: 'boolean' },
+    fix: { type: 'boolean' }, done: { type: 'boolean' }, start: { type: 'boolean' }, ideas: { type: 'boolean' }, before: { type: 'boolean' }, after: { type: 'boolean' }, yes: { type: 'boolean' }, version: { type: 'boolean' },
   },
 });
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -85,6 +95,13 @@ const explored = () => {
   const x = readState(dir, 'exploration');
   if (!isFresh(dir, 'exploration')) throw new Error('This audit has not explored the app yet, and exploration.json is from an earlier one. Run "uxmate crawl" first.');
   return x;
+};
+/** What the last crawl and the walks since saw of the app's looks. */
+const stylesSeen = () => {
+  if (readState(dir, 'config').platform === 'ios') throw new Error('Styles can only be read from web apps.');
+  const found = inventory(dir);
+  if (!found.screens) throw new Error(found.unread ? 'No screen could be read. Run "uxmate crawl" again.' : 'No styles have been read yet. Run "uxmate crawl" first.');
+  return found;
 };
 const sayKept = n => { if (n) say(`Kept ${n} workflow${n === 1 ? '' : 's'} from the last run, which was never finished, to compare with.`); };
 
@@ -194,6 +211,36 @@ const commands = {
       say(`  problem on ${[...urls].join(', ')}: ${error}`);
     }
   },
+  async design() {
+    if (opt.done) { finishDesign(dir); return say('The design system is marked as written. Run "uxmate review" for what is next.'); }
+    if (opt.ideas) {
+      await awaitSignIn(dir, say); const { ideas, all, folder, files, missed } = await drawIdeas(dir);
+      if (!ideas.length) return say('No ideas, so the board shows none.');
+      for (const m of missed) say(`  not pictured: ${m}`);
+      for (const i of ideas) say(`  ${i.title}: changes ${i.screens} of ${all} screens`);
+      return say(`Drew ${ideas.length} idea${ideas.length === 1 ? '' : 's'}. No code changed. Look at the pictures in .uxmate/${folder}/, and run this again after any change to the ideas. Their names start with the number of the screen:\n  ${files.join('\n  ')}`);
+    }
+    if (opt.before || opt.after) {
+      await awaitSignIn(dir, say);
+      if (opt.before) {
+        const { screens, again, missed, elsewhere } = await photographBefore(dir, opt.note);
+        if (again) return say('The pictures from before were taken already, and they stay as they are.');
+        for (const m of missed) say(`  not pictured: ${m}`);
+        for (const v of elsewhere) say(`  not on these screens, so look for it in the code yourself: ${v}`);
+        return say(`Took pictures of ${screens} screen${screens === 1 ? '' : 's'}. Now change the code, then run "uxmate design --after".`);
+      }
+      const { screens, different, left } = await photographAfter(dir, opt.note);
+      for (const l of left) say(`  left as it is, with your note: ${l}`);
+      return say(`${different} of ${screens} screen${screens === 1 ? ' looks' : 's look'} different from before. Run "uxmate review" for what is next.`);
+    }
+    const seen = stylesSeen();
+    if (opt.start) {
+      explored(); askDesign(dir);
+      // An audit that already has its workflows goes on, and gets a design system besides.
+      if (!isFresh(dir, 'workflows')) onlyDesign(dir);
+    }
+    say(describeStyles(seen));
+  },
   mark() {
     const itemId = need(args[0], 'item id'), status = need(args[1], 'status');
     if (!readState(dir, 'inventory').items.some(i => i.id === itemId)) throw new Error(`No inventory item "${itemId}"`);
@@ -210,6 +257,15 @@ const commands = {
   },
   validate() {
     const data = readState(dir, need(args[0], 'state file name'));
+    if (args[0] === 'design') {
+      const found = stylesSeen(), { wrong, doubts } = checkDesign(data, found);
+      if (wrong.length) throw new Error(`design.json does not match what was on screen:\n- ${wrong.join('\n- ')}\nA new crawl starts over, so if you crawled again, walk the workflows again too.`);
+      say('design.json is valid');
+      const files = data.components.filter(c => c.file).flatMap(c => { const { wrong: no } = findFile(dir, c.file); return no ? [`"${c.name}": ${no}`] : []; });
+      for (const d of [...doubts, ...files]) say(`  check again: ${d}`);
+      for (const h of hardToRead(found)) say(`  hard to read: ${h.kind} <${h.code}> has ${h.text} on ${h.fill}, a contrast of ${h.has} where ${h.needs} is needed`);
+      return;
+    }
     say(`${args[0]}.json is valid`);
     if (args[0] === 'workflows') for (const p of nameProblems(data.workflows)) say(`  name to fix: ${p}`);
     if (args[0] === 'workflows') for (const p of [...evidenceProblems(data.workflows), ...codeProblems(dir, data.workflows)]) say(`  check again: ${p}`);
@@ -225,8 +281,7 @@ const commands = {
     const { workflows } = readState(dir, from);
     for (const id of ids) {
       const w = workflows.find(x => x.id === id);
-      const fills = w?.steps.some(s => s.action?.type === 'fill' && !/^\$[A-Z_]/.test(s.action.value ?? '') && !s.action.value?.includes(UNIQUE));
-      if (fills && !w.cleanup?.length) say(`${id} types fixed values with no ${UNIQUE} and has no cleanup. If it creates records, every walk adds more with the same names.`);
+      if (w && repeatsNames(w)) say(`${id} types fixed values with no ${UNIQUE} and has no cleanup. If it creates records, every walk adds more with the same names.`);
       const walked = await walk(dir, id, { from, ...(only ? { screens: [only] } : {}), approveActions: opt['approve-actions'] });
       const main = phonesFor(readState(dir, 'config'))[0];
       const runs = [[walked.platform === 'ios' ? 'iOS' : 'desktop', walked.steps, walked.outcomes.desktop, walked.desktopNotes],
@@ -260,7 +315,7 @@ const commands = {
     writeReviewMarkdown(dir);
     // Something may be waiting already, sent while the agent was busy.
     let step = nextStep(dir);
-    if (step) { if (loadLine(dir).open) await startLive(dir).catch(() => {}); say(JSON.stringify(step, null, 2)); return toldFinished(dir); }
+    if (step) { if (loadLine(dir).open) await startLive(dir).catch(() => {}); say(JSON.stringify(step, null, 2)); if (step.status === 'finished') toldFinished(dir); return; }
     openLine(dir);
     if (weak.length) say(`Weak agreement: in ${weak.length} workflow${weak.length === 1 ? '' : 's'}, the researchers who found it were not all separate agents. The board says so. ${weak[0][1].note}`);
     // The page stays up in the background, so the person can go on while the agent works. Without that, it is up only while this waits.
@@ -270,7 +325,7 @@ const commands = {
     if (!opt['no-open'] && !(await serving(dir))?.open) openBrowser(url);
     if (review) { step = await review.done; await review.close(); }
     for (let n = 1; !step; n++) { await sleep(500); step = nextStep(dir); if (n % 20 === 0) await startLive(dir).catch(() => {}); }
-    say(JSON.stringify(step, null, 2)); toldFinished(dir);
+    say(JSON.stringify(step, null, 2)); if (step.status === 'finished') toldFinished(dir);
   },
   done() {
     const { fixed, left, back } = finishItem(dir, need(args[0], 'workflow id'), opt.note);

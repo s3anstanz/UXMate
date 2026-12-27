@@ -1,13 +1,14 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { writeFileSync } from 'node:fs';
+import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { crc32, deflateSync } from 'node:zlib';
 import { loadLine } from '../skills/uxmate/scripts/lib/line.mjs';
 import { startReview } from '../skills/uxmate/scripts/lib/reviewing.mjs';
 import { launchBrowser } from '../skills/uxmate/scripts/lib/drivers/web.mjs';
-import { writeState } from '../skills/uxmate/scripts/lib/state.mjs';
-import { flow, step, projectWith } from './helpers.mjs';
+import { readState, writeState } from '../skills/uxmate/scripts/lib/state.mjs';
+import { acceptDesign, designData } from '../skills/uxmate/scripts/lib/designing.mjs';
+import { allDone, designFor, driftedIn, flow, step, projectWith } from './helpers.mjs';
 import { collisions } from './collisions.mjs';
 
 let browser;
@@ -57,6 +58,7 @@ const calm = page => page.evaluate(() => new Promise(r => requestAnimationFrame(
 const sized = async page => { await calm(page); await page.locator('html:not([data-busy])').waitFor(); await calm(page); };
 const clickNth = (page, css, n) => page.evaluate(([css, n]) => [...document.querySelectorAll(css)].filter(e => getComputedStyle(e).display !== 'none' && !e.inert)[n].click(), [css, n]);
 const phoneSize = async (page, name) => { await page.locator('#top').getByRole('button', { name: /^Phone/ }).click(); await page.getByRole('group', { name: 'Phone size' }).getByRole('button', { name }).click(); await page.locator('html[data-device=phone]').waitFor(); await sized(page); };
+const openDesign = async page => { await page.keyboard.press('h'); await page.waitForFunction(() => { const more = document.querySelector('[data-k=more]'); more.click(); const has = document.body.innerText.includes('Colors, text and components'); if (!has) more.click(); return has; }, null, { polling: 300 }); await page.getByRole('button', { name: /^Design system/ }).click(); await page.locator('#page .system').waitFor(); };
 const count = (page, css) => page.evaluate(css => [...document.querySelectorAll(css)].filter(e => getComputedStyle(e).display !== 'none' && !e.inert).length, css);
 async function sweep(page, label, dir) {
   const found = [], look = async where => { await calm(page); found.push(...(await page.evaluate(collisions)).filter(f => where !== 'the better way' || !/top bar covers/.test(f)).map(f => `${label} ${where}: ${f}`)); };
@@ -73,6 +75,13 @@ async function sweep(page, label, dir) {
   await page.keyboard.press('h'); await calm(page); await clickNth(page, '.place', 0); await calm(page); await page.keyboard.press('y'); await look('after saving one');
   await page.keyboard.press('h'); await look('one saved'); await page.locator('#dock').getByRole('button', { name: 'Send it' }).click(); await look('what is sent');
   await page.keyboard.press('Escape'); await page.keyboard.press('z'); await page.keyboard.press('m'); await look('all screens');
+  designFor(dir, true); await openDesign(page); await look('the design system');
+  for (let y = 0; await page.evaluate(() => { const p = document.querySelector('#page'), was = p.scrollTop; p.scrollTop += p.clientHeight / 2; return p.scrollTop > was; }); y++) await look(`the design system, scrolled ${y + 1}`);
+  await page.locator('#dock').getByRole('button', { name: 'Yes, create it' }).click(); await page.locator('#dock').getByRole('heading', { name: /writing it|in line/ }).waitFor();
+  const answer = state => writeState(dir, 'design-answer', { ...readState(dir, 'design-answer'), state });
+  answer('working'); await page.locator('#dock').getByRole('heading', { name: /writing it/ }).waitFor(); await look('the design system, being written');
+  answer('waiting'); await page.locator('#dock').getByRole('button', { name: 'Take it back' }).waitFor(); await look('the design system, sent');
+  rmSync(join(dir, '.uxmate', 'design-answer.json'));
   // One workflow is being worked on, one waits, and two came back, with something fixed and something not.
   const item = (id, state, more = {}) => ({ id, sentAt: new Date().toISOString(), state, test: true, steps: [], notes: '', fixes: [], skipped: [], ...more });
   const problem = 'Problem 1 has an unusually long name that keeps going well past what anyone would call short', back = { back: true, assigned: true, fixed: [problem, 'Problem 2'], left: [problem], note: 'The list comes from another service, which this project cannot change. '.repeat(2).trim() };
@@ -98,6 +107,34 @@ for (const [width, height, shape] of [[390, 844], [567, 941], [760, 900], [820, 
     assert.deepEqual(errors, []);
   });
 }
+
+test('nothing covers the offer of a design system, or anything that follows it', async t => {
+  for (const [width, height] of [[360, 640], [390, 844], [760, 900], [1040, 700], [1440, 900]]) {
+    const { page, errors, dir } = await open(t, [flow('a', { steps: [step('one', [], seen)] })], { width, height }), found = [];
+    const look = async where => { await calm(page); found.push(...(await page.evaluate(collisions)).map(f => `${width} ${where}: ${f}`)); }, bar = page.locator('#dock'), at = name => bar.getByRole('heading', { name }).waitFor();
+    driftedIn(dir); allDone(dir);
+    await at('Want a design system?'); await look('the offer');
+    await bar.getByRole('button', { name: 'Take a look' }).click(); await at(/^Should your agent/); await look('before there is one');
+    await bar.getByRole('button', { name: 'Yes, show me one' }).click(); await at(/putting your design/); await look('being made');
+    await page.keyboard.press('h'); await bar.getByRole('button', { name: 'Finish without it' }).waitFor(); await look('being made, all workflows');
+    designFor(dir, true); await at(/ready to look at/); await look('ready');
+    // Written into the project, then used on the screens.
+    const design = designData(dir); acceptDesign(dir, { hash: design.hash }); writeState(dir, 'design-answer', { ...readState(dir, 'design-answer'), state: 'done' });
+    await at('Use it on your screens?'); await look('written');
+    const pics = { desktop: 'shots/x/one.png', phone: 'shots/x/phone.png' }, ideas = ['Benachrichtigungseinstellungen für alle Arbeitsbereiche', 'A calmer background', 'Use the whole window'].map((title, i) => ({ id: `i${i}`, title, why: 'The dark menu is the heaviest thing on every screen, though it is only the way around the app.', css: 'a{}', url: 'http://localhost/', before: pics, after: pics, changed: { desktop: 0.1, phone: i === 2 ? 0 : 0.1 }, screens: 3 }));
+    mkdirSync(join(dir, '.uxmate/shots/x'), { recursive: true }); writeFileSync(join(dir, '.uxmate/shots/x/one.png'), ''); writeState(dir, 'design-drawn', { of: designData(dir).sent.sentAt, at: '2999-01-01', screens: 3, ideas }); await at('Your agent has 3 ideas for a better look'); await look('ideas, all workflows'); await bar.getByRole('button', { name: 'Take a look' }).click(); await at('Which ideas do you like?'); await look('ideas'); await page.getByRole('button', { name: 'Take it' }).first().click(); await look('one idea taken');
+    for (let y = 0; y < 6; y++) { await page.evaluate(() => { const p = document.querySelector('#page'); p.scrollTop += p.clientHeight / 2; }); await look(`ideas, scrolled ${y + 1}`); }
+    await bar.getByRole('button', { name: 'Use it with 1 idea' }).click(); await at('Sent. It is in line'); await look('used, in line');
+    const shots = { desktop: 'shots/x/one.png', phone: 'shots/x/phone.png' }, use = more => writeState(dir, 'design-use', { ...readState(dir, 'design-use'), ...more });
+    use({ state: 'working' }); await at(/is changing your screens/); await look('being used');
+    use({ state: 'ready', note: 'The tag stays as small as it is, because the longer names would not fit in one line. '.repeat(2).trim(), missing: ['http://localhost/a/very/long/address/that/never/opened/again'], screens: ['Benachrichtigungseinstellungen für alle Arbeitsbereiche', 'Home', 'Home'].map((title, i) => ({ url: `http://localhost/${'long-part/'.repeat(8)}${i}`, title, before: shots, after: shots, changed: { desktop: 0.1, phone: 0.1 } })) });
+    await at(/still look right/); await look('before and after'); await page.getByRole('button', { name: /^Something’s off/ }).first().click(); await page.keyboard.type('Too pale'); await look('with a note');
+    for (let y = 0; await page.evaluate(() => { const p = document.querySelector('#page'), was = p.scrollTop; p.scrollTop += p.clientHeight / 2; return p.scrollTop > was; }); y++) await look(`before and after, scrolled ${y + 1}`);
+    await page.locator('.whole').first().click(); await look('one picture large'); await page.keyboard.press('Escape');
+    await page.keyboard.press('h'); await at('Your screens are ready to look at'); await look('before and after, all workflows'); use({ state: 'done' }); await bar.getByRole('heading', { name: /ready to look at/ }).waitFor({ state: 'detached' }); await look('used');
+    assert.deepEqual(found, []); assert.deepEqual(errors, []);
+  }
+});
 
 test('dragging the window to a new size gives the same board as opening it at that size', async t => {
   const where = page => page.evaluate(() => [...document.querySelectorAll('#labels .hit, #labels .foot, #labels .branch')].filter(e => e.style.display !== 'none').map(e => { const r = e.getBoundingClientRect(); return [Math.round(r.x), Math.round(r.y), Math.round(r.width)]; }));

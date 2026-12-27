@@ -106,16 +106,23 @@ const sent = {
   // What the person chose and wrote on the board, so taking it back brings that back too.
   'marks?': obj({ picks: map(bool), comments: map(str) }),
   // What the memory held about it before it was sent, for the same reason.
-  'had?': obj({ 'verdict?': verdict, 'accurate?': text, improvements: list(improvement) }),
+  'had?': obj({ 'verdict?': verdict, 'accurate?': text, 'skips?': list(problemAt), improvements: list(improvement) }),
   // The workflow before the person changed its steps or name, with what they changed, or the one they added.
   'was?': workflow, 'became?': workflow, 'edit?': edit, 'added?': addition,
-  'fixed?': list(text), 'left?': list(text), 'back?': bool,
+  'fixed?': list(text), 'left?': list(text), 'failed?': list(text), 'back?': bool,
   'note?': str,
 };
 const finding = obj({
   id, assignmentId: id, kind: one('bug', 'ux'), 'device?': one('Phone', 'Desktop', 'Both'), title: text, severity, steps: list(str), expected: text, actual: text, 'code?': code,
   evidence: list(str), foundBy: text, 'issueId?': id, 'reproduction?': obj({ by: text, reproduced: bool, notes: str }),
 });
+const styleKind = one('text', 'fill', 'line', 'size', 'weight', 'font', 'corner', 'space', 'shadow'), part = one('button', 'field', 'label', 'card');
+/** One named style. "merge" holds values that would become this one. "ask" is a question for the person, when its use is unclear. */
+const named = { id, name: text, value: text, 'merge?': list(text), 'use?': text, 'ask?': text };
+/** Something for each size of screen. */
+const sized = item => obj({ 'desktop?': item, 'phone?': item });
+const STYLES = ['sizes', 'weights', 'fonts', 'corners', 'spaces', 'shadows'];
+const renames = list(obj({ list: one('colors', ...STYLES, 'components'), id, name: text }));
 const schemas = {
   config: obj({
     platform: one('web', 'ios'), 'baseUrl?': str, allowedHosts: list(str), allowDestructive: bool, 'allowCleanup?': bool, 'phone?': bool, 'phones?': list(text),
@@ -132,7 +139,9 @@ const schemas = {
   // Where the process that holds the sign-in answers. The sign-in itself is never written down. For an iPhone app it is
   // on a simulator, named here so that it is deleted even if that process was stopped.
   signin: obj({ port: count, token: text, 'phone?': text }),
-  inventory: obj({ items: list(obj({ id, kind: one('route', 'screen', 'component', 'form', 'role', 'state'), name: text, 'path?': str, source: text })) }),
+  inventory: obj({ items: list(obj({ id, kind: one('route', 'screen', 'component', 'form', 'role', 'state'), name: text, 'path?': str, source: text })),
+    // Whether the code already names its colors, text styles and components in one place, and where.
+    'designSystem?': obj({ has: one('none', 'some', 'full'), 'source?': text }) }),
   exploration: obj({
     pages: list(obj({ url: text, title: str, 'screenshot?': str, 'captureOmitted?': text, 'path?': nativePath,
       'alternatePaths?': list(nativePath), 'screenId?': text, 'stateId?': text,
@@ -141,6 +150,29 @@ const schemas = {
     skipped: list(obj({ url: str, reason: text })), limitHit: bool,
     marks: list(obj({ itemId: id, status: one('reached', 'blocked', 'unreached'), reason: str })),
   }),
+  // How screens looked, read by one crawl or walk. No words from the app are kept.
+  styles: obj({ from: id, screens: list(obj({ screen: text, on: one('desktop', 'phone'), 'unread?': bool,
+    values: list(obj({ kind: styleKind, value: text, n: count, 'inline?': count })),
+    components: list(obj({ kind: part, look: map(text), n: count, code: text })) })) }),
+  // The design system an agent proposes from those styles. "seen" is how each component was listed, and "left" is what it leaves out.
+  design: obj({
+    colors: list(obj({ ...named, jobs: list(one('text', 'fill', 'line')) })),
+    ...Object.fromEntries(STYLES.map(k => [k, list(obj(named))])),
+    components: list(obj({ id, name: text, kind: part, seen: list(text), 'file?': text, 'use?': text, 'ask?': text })),
+    'left?': list(obj({ kind: one('text', 'fill', 'line', 'size', 'weight', 'font', 'corner', 'space', 'shadow', 'button', 'field', 'label', 'card'), value: text, why: text })),
+  }),
+  // The person asked for a design system, and the agent has not proposed one yet.
+  'design-ask': obj({ run: count, askedAt: text }),
+  // What the person said yes to on the board. "shown" is what they saw, and "keep" the kinds of style they did not want tidied up.
+  'design-answer': obj({ run: count, shown: obj({ hash: text, made: text, design: any }),  keep: list(text), answers: map(str), note: str, sentAt: text, state: one('waiting', 'working', 'done'), 'names?': renames, 'before?': any }),
+  // The names an agent wrote into the project that are not the ones on the board, such as those the person asked for.
+  'design-names': obj({ names: renames }),
+  // Using that design system on the app's screens. "of" says which one, and "ask" what the agent has to do. Each screen has its picture from before and after. "fixed" holds the notes the latest pictures answer, and "own" how much of a screen changed in a way that most others did not.
+  'design-use': obj({ run: count, of: text, sentAt: text, ask: one('use', 'fix', 'undo'), state: one('waiting', 'working', 'ready', 'done', 'back'), notes: map(text), 'fixed?': map(text), 'note?': str, 'device?': text, 'missing?': list(text), 'last?': any, 'ideas?': list(obj({ id, title: text, why: text, screen: text, css: text })), 'drawn?': text,
+    'screens?': list(obj({ url: text, title: str, before: sized(text), 'answers?': sized(num), 'after?': sized(text), 'changed?': sized(num), 'own?': sized(num) })) }),
+  // Ideas for a better look, each as CSS that shows it on one screen. "design-drawn" holds them with their pictures, and "of" says for which design system.
+  'design-ideas': obj({ ideas: list(obj({ id, title: text, why: text, screen: text, css: text })) }),
+  'design-drawn': obj({ of: text, at: text, screens: num, ideas: list(obj({ id, title: text, why: text, css: text, url: text, before: sized(text), after: sized(text), changed: sized(num), screens: num })) }),
   // "ranBy" says who did this research. "separate" is true only for an agent that saw no other researcher's work.
   proposals: obj({ persona: text, ranBy: obj({ agent: text, separate: bool }), workflows: list(workflow) }),
   workflows: obj({ workflows: list(workflow) }),
@@ -160,7 +192,9 @@ const schemas = {
     'unchecked?': list(id),
   }),
   // What the person sent from the board, in the order the agent takes it.
-  line: obj({ run: count, open: bool, 'finished?': bool, 'told?': bool, items: list(obj({ ...sent, 'before?': obj(sent) })),
+  line: obj({ run: count, open: bool, 'finished?': bool, 'told?': bool,
+    // The person wants a design system and no audit, so the workflows of an earlier one stay out.
+    'designOnly?': bool, items: list(obj({ ...sent, 'before?': obj(sent) })),
     // Everything fixed so far, over all rounds, for the report. A workflow that is sent again starts over in "items".
     'repaired?': list(obj({ workflowId: id, stepId: id, problem: text })) }),
   assignments: obj({ 'target?': id, assignments: list(obj({ id, workflowId: id, lens: one('ux', 'happy', 'edge', 'accessibility', 'device', 'recheck', 'verify'), 'issueId?': id })) }),
@@ -175,6 +209,10 @@ const schemas = {
     run: count,
     // Workflows whose steps a person called accurate, each with a hash of those steps.
     'accurate?': map(text),
+    // They said no thanks to a design system, so nobody offers one again.
+    'noDesign?': bool,
+    // The problems the person chose to leave in each workflow. This outlives their verdicts, which count for one version only.
+    'skips?': map(list(problemAt)),
     verdicts: map(verdict),
     issues: list(obj({ id, kind: one('bug', 'ux'), 'device?': one('Phone', 'Desktop', 'Both'), title: text, workflowId: id, severity, steps: list(str), expected: text, actual: text, 'findingId?': id, status: one('open', 'fixed', 'ignored'), 'reason?': str, firstRun: count, lastRun: count })),
     improvements: list(improvement),
@@ -194,6 +232,11 @@ function checkMeaning(kind, data, out) {
       checkSteps(w.steps, w.id, out);
       if (w.proposal) checkSteps(w.proposal.steps, `${w.id} proposal`, out);
     }
+  }
+  if (kind === 'design') {
+    for (const name of ['colors', ...STYLES, 'components']) for (const d of duplicates(data[name].map(i => i.id))) out.push(`${name} id "${d}" is repeated`);
+    for (const c of data.colors) if (!c.jobs.length) out.push(`color "${c.id}" needs a job: text, fill or line`);
+    for (const c of data.components) if (!c.seen.length) out.push(`component "${c.id}" needs what it was seen as`);
   }
   if (kind === 'inventory') for (const d of duplicates(data.items.map(i => i.id))) out.push(`inventory id "${d}" is repeated`);
   if (kind === 'exploration') for (const p of data.pages) {

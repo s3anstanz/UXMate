@@ -14,7 +14,7 @@ const board = {
     const code = module.split(/(\/\* @include \S+ \*\/)/).map(part => {
       const name = part.match(/^\/\* @include (\S+) \*\/$/)?.[1];
       // The server adds a few helpers that it shares with the board. Declared here so the board's uses are checked.
-      const body = name === 'shared' ? 'const editSteps = () => {}, fixRequest = () => {}, foundStep = () => {}, isVerified = () => {}, isTested = () => {}, isSettled = () => {}, isAbout = () => {}, standing = () => {};'
+      const body = name === 'shared' ? 'const editSteps = () => {}, fixRequest = () => {}, foundStep = () => {}, isVerified = () => {}, isTested = () => {}, isSettled = () => {}, failingSteps = () => [], isAbout = () => {}, standing = () => {}, asked = () => {}, choicesOf = () => {}, renamed = () => {}, tidied = () => {};'
         : name ? readFileSync(join(dirname(file), name), 'utf8') : part;
       body.split('\n').forEach((_, i) => from.push(name && name !== 'shared' ? [name, i + 1] : null));
       from.pop(); // the last line of each part continues on the next part's first line
@@ -42,7 +42,7 @@ export default [
   },
   // Code that Playwright runs inside the page, from page.evaluate(), sees the browser's globals.
   {
-    files: ['test/**', 'skills/uxmate/scripts/lib/drivers/web.mjs', 'skills/uxmate/scripts/lib/signin.mjs'],
+    files: ['test/**', 'skills/uxmate/scripts/lib/drivers/web.mjs', 'skills/uxmate/scripts/lib/drivers/page-styles.mjs', 'skills/uxmate/scripts/lib/pictures.mjs', 'skills/uxmate/scripts/lib/signin.mjs'],
     languageOptions: { globals: { ...globals.node, ...globals.browser } },
   },
   { files: ['skills/uxmate/scripts/assets/**/*.js'], languageOptions: { sourceType: 'script', globals: globals.browser } },

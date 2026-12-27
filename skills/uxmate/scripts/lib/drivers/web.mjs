@@ -3,6 +3,7 @@ import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { asksToSignIn, isAllowed, isOffLimits, isRiskyName, isSignInAddress, resolveValue } from '../safety.mjs';
+import { PAGE_STYLES } from './page-styles.mjs';
 import { expireSession, readSession, renewSession } from '../session.mjs';
 
 const SCRIPTS = fileURLToPath(new URL('../..', import.meta.url)).replace(/[\\/]$/, '');
@@ -33,6 +34,22 @@ export async function launchBrowser(dir, { window = false } = {}) {
   catch { throw new Error('No browser found. Run: npx playwright install chromium'); }
 }
 
+/**
+ * How large the page is, and how much its main part hides when that scrolls by itself. Main is what takes half of a window `tall` high.
+ * With `most`, a part that keeps its height in a taller window gets the height of what is in it. One whose content grows along with it is left alone.
+ */
+const SCROLLS = ({ tall, most }) => {
+  const main = [...document.querySelectorAll('body, body *')].filter(el => el.clientHeight > tall / 2 && el.clientWidth > innerWidth / 2 && /auto|scroll/.test(getComputedStyle(el).overflowY) && el !== document.scrollingElement), hides = el => el.scrollHeight - el.clientHeight, opened = window.__uxmateOpened ??= new Map();
+  if (most) for (const el of main) {
+    const hid = hides(el); if (hid <= 1 || el.clientHeight >= most) continue;
+    const was = opened.get(el) ?? el.getAttribute('style'), now = el.getAttribute('style'), to = Math.min(el.offsetHeight + hid, most);
+    for (const [k, v] of [['box-sizing', 'border-box'], ['height', `${to}px`], ['max-height', 'none'], ['flex', 'none'], ['transition', 'none']]) el.style.setProperty(k, v, 'important');
+    if (hides(el) < hid) opened.set(el, was); else if (now === null) el.removeAttribute('style'); else el.setAttribute('style', now);
+  }
+  return { hidden: Math.max(0, ...main.map(hides)), width: innerWidth, height: document.documentElement.scrollHeight };
+};
+/** Gives the parts that were opened for a picture their own height back. */
+const CLOSE = () => { for (const [el, was] of window.__uxmateOpened ?? []) if (was === null) el.removeAttribute('style'); else el.setAttribute('style', was); delete window.__uxmateOpened; };
 const PAGE_CONTROLS = () => {
   const roleOf = el => {
     if (el.getAttribute('role')) return el.getAttribute('role');
@@ -200,6 +217,8 @@ export async function openWeb(dir, config, { phone = false, signedOut = false, v
   // A click or key press can start loading a page just after it returns. Wait for that page, so
   // the next thing read is the new page and not the one being left.
   const main = page.mainFrame(), moves = { asked: 0, done: 0 };
+  let answer;
+  page.on('response', r => { if (r.request().isNavigationRequest() && r.frame() === main) answer = r.status(); });
   page.on('request', r => { if (r.isNavigationRequest() && r.frame() === main && !r.redirectedFrom()) moves.asked++; });
   page.on('framenavigated', f => { if (f === main) moves.done = moves.asked; });
   page.on('requestfailed', r => { if (r.isNavigationRequest() && r.frame() === main) moves.done = moves.asked; });
@@ -395,7 +414,8 @@ export async function openWeb(dir, config, { phone = false, signedOut = false, v
     asksToSignIn: () => walled,
     async start() {
       const before = refused.length;
-      try { await goto(config.baseUrl); walled = await asksToSignIn(page, config); if (session && walled) throw askedAgain(); }
+      // With a sign-in, goto() has already stopped at a wall. A login form it let through is only part of the app's first page.
+      try { await goto(config.baseUrl); walled = !session && await asksToSignIn(page, config); }
       catch (e) { walled ||= Boolean(e.walled) || refused.length > before && !isOffLimits(refused.at(-1), config); expired = Boolean(session) && walled; throw e; }
     },
     goto,
@@ -460,30 +480,77 @@ export async function openWeb(dir, config, { phone = false, signedOut = false, v
       return passed ? { passed } : { passed, saw: `The page was ${page.url()}` };
     },
     tree: () => page.evaluate(PAGE_CONTROLS),
+    styles: ({ each = false } = {}) => page.evaluate(PAGE_STYLES, each),
+    /** Puts CSS on top of the page's own, in place of what was put there before. It works where the app forbids styles from elsewhere. */
+    restyle: css => page.evaluate(text => { const s = window.__uxmateStyle ??= new CSSStyleSheet(); s.replaceSync(text); document.adoptedStyleSheets = [...document.adoptedStyleSheets.filter(x => x !== s), s]; }, css),
+    /**
+     * Ends the timers of the page and pauses its moving drawings, so nothing moves between two pictures. They never come back, so leave the page after.
+     * Its scripts stay on, because a chart draws itself again when its size changes.
+     */
+    async freeze() {
+      const still = () => {
+        const pause = root => { for (const el of root.querySelectorAll('*')) { if (el.localName === 'svg' && !el.ownerSVGElement) el.pauseAnimations(); if (el.shadowRoot) pause(el.shadowRoot); } }; pause(document);
+        for (const [start, stop] of [[setTimeout, clearTimeout], [requestAnimationFrame, cancelAnimationFrame], [requestIdleCallback, cancelIdleCallback]]) for (let id = start(() => {}); id > 0; id--) stop(id);
+      };
+      await Promise.all(page.frames().map(f => f.evaluate(still).catch(() => {}))); // a frame can go away meanwhile
+    },
+    /** Leaves the page, so the next one starts afresh even where the app keeps all its screens in one document. */
+    leave: () => page.goto('about:blank'),
     /** Where a heading, message, or piece of text is, as [x, y, width, height]. Controls are in tree(). */
     async where({ role, name }) {
       if (!name && (!role || role === 'text')) return undefined;
       const found = role && role !== 'text' ? page.getByRole(role, name ? { name, exact: true } : {}) : page.getByText(name, { exact: true });
       for (const el of await found.all().catch(() => [])) {
         const b = await el.isVisible() && await el.boundingBox();
+        // A heading is often as wide as the page, so its words say better where it is.
+        const words = b && (!role || ['heading', 'text'].includes(role)) ? await el.evaluate(el => {
+          const all = el.getBoundingClientRect(), range = document.createRange(), texts = document.createTreeWalker(el, NodeFilter.SHOW_TEXT), rects = [];
+          while (texts.nextNode()) { range.selectNodeContents(texts.currentNode); rects.push(...[...range.getClientRects()].filter(r => r.width && r.height)); }
+          const left = Math.max(all.left, Math.min(...rects.map(r => r.left))), top = Math.max(all.top, Math.min(...rects.map(r => r.top)));
+          const width = Math.min(all.right, Math.max(...rects.map(r => r.right))) - left, height = Math.min(all.bottom, Math.max(...rects.map(r => r.bottom))) - top;
+          // A marker needs a few pixels to point at, and a control is marked as a whole.
+          if (!rects.length || width < 8 || height < 8 || el.closest('button,a[href],input,select,textarea,label,[role=button],[role=link],[role=tab]')) return null;
+          return width > 0 && height > 0 ? [left - all.left, top - all.top, width, height] : null;
+        }).catch(() => null) : null;
+        if (words) return [b.x + words[0], b.y + words[1], words[2], words[3]];
         if (b) return [b.x, b.y, b.width, b.height];
       }
     },
-    /** Waits until two pictures in a row match, so drawers have arrived and totals have finished counting. */
-    async screenshot(path) {
+    /**
+     * Waits until two pictures in a row match, so drawers have arrived and totals have finished counting.
+     * With `whole` it goes on below the window, for up to six windows, since a page can load more without end.
+     * Where a part of the page scrolls instead of the page itself, the window grows until that part fits. A part that does not grow with it is opened.
+     */
+    async screenshot(path, { whole = false } = {}) {
+      const most = viewport.height * 6; let tall = viewport.height, stuck = 0;
+      const look = open => page.evaluate(SCROLLS, { tall: viewport.height, most: open && most });
+      const measure = async () => {
+        for (;;) {
+          const { hidden, width, height } = await look();
+          if (hidden <= 1 || hidden === stuck || tall >= most) return { x: 0, y: 0, width, height: Math.min(height, most) };
+          tall = Math.min(tall + hidden, most); await page.setViewportSize({ width: viewport.width, height: tall });
+          // What is as tall as the window grows along with it, and always hides as much.
+          if ((await look()).hidden >= hidden) stuck = (await look(true)).hidden;
+        }
+      };
       const end = Date.now() + STILL_MS;
       let last, shot;
-      do {
-        if (last) await page.waitForTimeout(150);
-        last = shot;
-        shot = await page.screenshot({ animations: 'disabled', timeout: 30000 }); // a busy computer can be slow to draw
-      } while (!last?.equals(shot) && Date.now() < end);
+      try {
+        do {
+          if (last) await page.waitForTimeout(150);
+          last = shot;
+          const all = whole && await measure();
+          shot = await page.screenshot({ animations: 'disabled', timeout: 30000, ...(all ? { fullPage: true, clip: all } : {}) }); // a busy computer can be slow to draw
+        } while (!last?.equals(shot) && Date.now() < end);
+      } finally { if (tall !== viewport.height) { await page.evaluate(CLOSE).catch(() => {}); await page.setViewportSize({ width: viewport.width, height: viewport.height }); } }
       writeFileSync(path, shot);
     },
     size,
     /** How wide the page is, if that is more than the window can show. */
     async wide() { const w = await page.evaluate(() => document.documentElement.scrollWidth); return w > viewport.width + 1 ? w : undefined; },
     location: () => page.url(),
+    /** What the server answered for the page that is open, such as 200. A move within a page keeps it. */
+    status: () => answer,
     title: () => page.title(),
     logs() { const out = logs; logs = { consoleErrors: [], failedRequests: [] }; return out; },
     async close() {

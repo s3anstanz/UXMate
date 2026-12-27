@@ -22,7 +22,8 @@ function fakeTools() {
     runtimes: { runtimes: [{ identifier: 'com.apple.iOS-27', version: '27.3', isAvailable: true, supportedDeviceTypes: [type] }] },
     devices: { devices: { 'com.apple.iOS-27': [{ udid: UDID, isAvailable: true, deviceTypeIdentifier: 'type' }] } },
   };
-  script(join(dir, 'bin/xcrun'), `const [, command, ...args] = process.argv.slice(2);
+  script(join(dir, 'bin/xcrun'), `const [, command, ...args] = process.argv.slice(2), killed = ${JSON.stringify(join(dir, 'killed'))};
+if (command === process.env.KILLED && !require('fs').existsSync(killed)) { require('fs').writeFileSync(killed, ''); process.kill(process.pid, 'SIGINT'); }
 require('fs').appendFileSync(${JSON.stringify(log)}, command + ' ' + args.join(' ') + '\\n');
 if (command === 'list') console.log(JSON.stringify(${JSON.stringify(lists)}[args.at(-1)]));
 if (command === 'create') console.log('${UDID}');
@@ -84,6 +85,15 @@ for (const slow of ['create', 'bootstatus', 'delete']) {
     assert.doesNotMatch(run.said, /FAILED/);
   });
 }
+
+test('a second Ctrl+C that stops the removal as it starts does not leave the simulator behind', onMac, async (t) => {
+  const tools = fakeTools(), run = startRun(t, tools, { KILLED: 'delete' });
+  await until(() => run.said.includes('ready'));
+  run.ctrlC();
+  assert.equal(await run.ended, 130);
+  assert.ok(tools.log().includes(`delete ${UDID}`), tools.log());
+  assert.doesNotMatch(run.said, /could not be removed/);
+});
 
 test('a canceled run does not report the request that the cancel cut off', onMac, async (t) => {
   const tools = fakeTools(), run = startRun(t, tools, {}, "await s.call('/slow');");

@@ -1,8 +1,9 @@
 import { existsSync, mkdirSync, renameSync, rmdirSync, rmSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
+import { isFresh } from './audit.mjs';
 import { loadMemory } from './memory.mjs';
-import { asOfNow, isNew, listed, isAbout, pathOf, samePath, wasSkipped } from './standing.mjs';
+import { asOfNow, failing, isNew, listed, isAbout, pathOf, samePath, wasSkipped } from './standing.mjs';
 import { testing } from './testing.mjs';
 import { hasState, listState, readState, stateDir, workflowHash, writeState } from './state.mjs';
 
@@ -15,8 +16,8 @@ export function loadLine(dir) {
   return line?.run === run ? line : { run, open: false, items: [] };
 }
 
-/** The board's server and the agent's commands both change the line, so each waits for the other. */
-function change(dir, fn) {
+/** The board's server and the agent's commands both change the line and what is sent with it, so each waits for the other. */
+export function alone(dir, act) {
   const lock = join(stateDir(dir), 'line.lock');
   for (const end = Date.now() + 5000; ;) {
     try { mkdirSync(lock); break; } catch (e) {
@@ -27,12 +28,22 @@ function change(dir, fn) {
       Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20);
     }
   }
-  // Written only when something changed, because the board draws itself again when this file does.
-  try { const line = loadLine(dir), was = JSON.stringify(line), out = fn(line); if (JSON.stringify(line) !== was) writeState(dir, 'line', line); return out; } finally { try { rmdirSync(lock); } catch {} }
+  try { return act(); } finally { try { rmdirSync(lock); } catch {} }
 }
+/** Changes the line. It is written only when something changed, because the board draws itself again when this file does. */
+const change = (dir, fn) => alone(dir, () => { const line = loadLine(dir), was = JSON.stringify(line), out = fn(line); if (JSON.stringify(line) !== was) writeState(dir, 'line', line); return out; });
+
+/** Makes this a review of nothing but a design system. One that ended before this starts again. */
+export const onlyDesign = dir => change(dir, line => { if (line.told) { delete line.finished; delete line.told; } line.designOnly = true; });
+/** Whether this review is, or was, one of only a design system. An audit that has its own workflows is not. */
+export const wasDesignOnly = dir => !!loadLine(dir).designOnly && !isFresh(dir, 'workflows');
+/** Whether it still is one. It ends once the agent knows the person is finished. */
+export const isDesignOnly = dir => wasDesignOnly(dir) && !loadLine(dir).told;
+/** The workflows this review is about. */
+export const workflowsNow = dir => isDesignOnly(dir) ? [] : readState(dir, 'workflows').workflows;
 
 /** Opens the line for the person. One they finished stays closed until the agent was told, or it would wait for them forever. */
-export const openLine = dir => { if (!loadLine(dir).open && !isFinished(dir)) change(dir, line => { if (line.finished && !line.told) return; line.open = true; delete line.finished; delete line.told; }); };
+export const openLine = dir => { if (!loadLine(dir).open && !isFinished(dir)) change(dir, line => { if (line.finished && !line.told) return; if (line.told) delete line.designOnly; line.open = true; delete line.finished; delete line.told; }); };
 /** The person has nothing more to send. */
 export const closeLine = dir => change(dir, line => {
   if (line.items.some(i => i.state !== 'done')) throw new Error('Your agent is still working on what you sent.');
@@ -73,11 +84,12 @@ export function settle(dir, id, skipped, seen) {
     if (seen.sentAt !== item.sentAt || seen.hash !== workflowHash([w])) throw new Error(`“${w.title}” changed while you were looking at it. This is the new version.`);
     // Another way they asked for, or a better one that was not built, ends here: they are fine with the workflow as it is.
     const dropped = isUnbuilt(item, w), over = item.decision?.proposal === 'retry' || dropped, as = over ? { proposal: 'keep_current', testCurrent: false } : {};
-    Object.assign(item, { back: false, skipped: [...item.skipped, ...skipped.filter(p => !wasSkipped(item, p, w))], ...(over ? { decision: { ...item.decision, ...as } } : {}) }); return { skipped: item.skipped, as, dropped };
+    Object.assign(item, { back: false, failed: failing(w), skipped: [...item.skipped, ...skipped.filter(p => !wasSkipped(item, p, w))], ...(over ? { decision: { ...item.decision, ...as } } : {}) }); return { skipped: item.skipped, as, dropped };
   });
   // The next audit starts from what the memory holds.
   const memory = loadMemory(dir), { skipped: skips, as, dropped } = all;
   if (memory.verdicts[id]) Object.assign(memory.verdicts[id], as, { skipped: skips });
+  memory.skips = { ...memory.skips, [id]: skips };
   if (dropped) memory.improvements = memory.improvements.filter(i => i.workflowId !== id || i.acceptedRun !== memory.run);
   writeState(dir, 'memory', memory);
 }
@@ -135,6 +147,7 @@ export function settleLine(dir, decisions) {
 }
 /** Work on one workflow can change the steps of another. What testing found there is about steps that are gone, so it no longer counts. */
 export function dropOutdated(dir) {
+  if (!loadLine(dir).items.length) return;
   const { workflows } = readState(dir, 'workflows'), old = [];
   for (const item of loadLine(dir).items.filter(i => i.state === 'done' && i.assigned)) {
     const w = workflows.find(w => w.id === item.id);
@@ -173,6 +186,9 @@ export function finishItem(dir, id, note = '') {
   if (once.length && !note.trim()) throw new Error(`Only one tester has seen: ${once.join('; ')}. Have another tester repeat it first, with notes and evidence, as references/testers.md says. If no other agent can, say so with --note "...". The person then sees that only one tester saw it.`);
   if (left.length && !note.trim()) throw new Error(`Still listed as a problem: ${left.join('; ')}. If it is fixed, walk the workflow again and remove it from workflows.json, or test it again and remove the finding. If not, say why with --note "...".`);
   if (isUnbuilt(item, w) && !note.trim()) throw new Error('The better way they chose is not built yet. Build it and remove the "proposal" from workflows.json. If you cannot, say why with --note "...".');
+  // The testers' word is not enough when the pictures say otherwise. The app may still run the old code.
+  const failed = failing(w);
+  if (failed.length && !note.trim()) throw new Error(`The latest recording still fails: ${failed.join('; ')}. Check that the app runs the new code, then walk the workflow again. If it cannot be made to work, say why with --note "...".`);
   if (testable) {
     const jobs = hasState(dir, 'assignments') ? readState(dir, 'assignments').assignments.filter(a => a.workflowId === id) : [], done = new Set(listState(dir, 'results').map(r => r.assignmentId));
     const open = jobs.filter(j => !done.has(j.id));
@@ -181,15 +197,15 @@ export function finishItem(dir, id, note = '') {
   }
   // Results from other steps, or from before the fixes, say nothing about the workflow as it is now.
   if (!testable) setAside(dir, item); else putAway(dir, item, f => repeated(old.find(x => x.id === f.id) ?? f));
-  // The person looks again at anything new: a better way they asked for, steps they changed, or a problem they did not already skip.
-  const back = !testable || waiting || item.decision?.proposal === 'retry' || left.length > 0 || isUnbuilt(item, w) || isNew(item, w) || [...of('confirmed'), ...once].some(problem => !wasSkipped(item, { problem }, w));
+  // The person looks again at anything new: a better way they asked for, steps they changed, a step that fails, or a problem they did not already skip.
+  const back = !testable || failed.length > 0 || waiting || item.decision?.proposal === 'retry' || left.length > 0 || isUnbuilt(item, w) || isNew(item, w) || [...of('confirmed'), ...once].some(problem => !wasSkipped(item, { problem }, w));
   dropOutdated(dir);
   return change(dir, line => {
     const mine = line.items.find(i => i.id === id);
     // A finding gets a new id each time a tester records it, so its title is what tells it apart.
     line.repaired ??= [];
     for (const { stepId, problem, finding } of gone) { const r = { workflowId: id, stepId: finding ? 'found' : stepId, problem }; if (!line.repaired.some(x => isDeepStrictEqual(x, r))) line.repaired.push(r); }
-    Object.assign(mine, { state: 'done', assigned: testable, ...(testable ? { steps: pathOf(w) } : {}), fixed, left, back, ...(note.trim() ? { note: note.trim() } : {}) });
+    Object.assign(mine, { state: 'done', assigned: testable, ...(testable ? { steps: pathOf(w) } : {}), fixed, left, failed, back, ...(note.trim() ? { note: note.trim() } : {}) });
     return mine;
   });
 }

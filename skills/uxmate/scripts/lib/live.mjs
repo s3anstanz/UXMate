@@ -1,8 +1,9 @@
 import { spawn } from 'node:child_process';
 import { chmodSync, existsSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { join } from 'node:path';
+import { forgetYes } from './designing.mjs';
 import { fileURLToPath } from 'node:url';
-import { auditStart } from './audit.mjs';
+import { auditStart, isFresh } from './audit.mjs';
 import { SIGN_IN_PHONE } from './drivers/simulator.mjs';
 import { openWeb } from './drivers/web.mjs';
 import { keepUnfinished } from './finish.mjs';
@@ -11,11 +12,12 @@ import { hasLoginSteps } from './safety.mjs';
 import { confirmSignIn, forgetSession, setSignInUrl, signInStatus, startSignIn } from './session.mjs';
 import { clearOldRecordings } from './recordings.mjs';
 import { boardData, serveBoard } from './review.mjs';
-import { loadLine } from './line.mjs';
+import { loadLine, wasDesignOnly } from './line.mjs';
 import { reviewData, reviewRoutes, roundOf, TAB } from './reviewing.mjs';
 import { hasState, readState, stateDir, workflowHash, writeState } from './state.mjs';
 import { foundSoFar, testing } from './testing.mjs';
 import { underway } from './underway.mjs';
+import { forgetUse } from './using.mjs';
 
 const CLI = fileURLToPath(new URL('../uxmate.mjs', import.meta.url));
 const MINUTE = 60000;
@@ -35,20 +37,24 @@ export const firstShot = dir => join(stateDir(dir), 'live-first.png');
  */
 export async function beginAudit(dir) {
   const { run } = loadMemory(dir), live = hasState(dir, 'live') ? readState(dir, 'live') : {};
-  // Running init again partway through does not start over while the page is up.
-  if (live.run === run && await serving(dir)) return 0;
+  // Running init again partway through does not start over while the page is up. A review that ended without tests is over, though its run never was,
+  // and one of only a design system never becomes an audit.
+  let ended = false; try { ended = wasDesignOnly(dir) || loadLine(dir).told && !isFresh(dir, 'assignments'); } catch { /* damaged, and removed below */ }
+  if (!ended && live.run === run && await serving(dir)) return 0;
   // What an earlier audit left may be damaged. That never stops a new one.
   let kept = 0; try { kept = keepUnfinished(dir); } catch {}
   try { clearOldRecordings(dir); } catch {}
   rmSync(firstShot(dir), { force: true });
-  rmSync(join(stateDir(dir), 'line.json'), { force: true }); // nobody is working on what was sent then
+  rmSync(join(stateDir(dir), 'line.json'), { force: true }); forgetYes(dir); forgetUse(dir); // nobody is working on what was sent then
   rmSync(join(stateDir(dir), 'looks.json'), { force: true }); // what an earlier audit looked at proves nothing about this one
   await forgetSession(dir); // a sign-in lasts for one audit
   saveLive(dir, { ...live, since: Date.now(), run: loadMemory(dir).run, skipSignIn: false });
+  // Files are dated by a clock that can run a few milliseconds behind, so without this, something saved right away could look older than the audit.
+  await new Promise(done => setTimeout(done, 10));
   return kept;
 }
 
-const DATA = ['inventory', 'exploration', 'looks', 'workflows', 'approval', 'assignments', 'memory', 'live', 'line'];
+const DATA = ['inventory', 'exploration', 'looks', 'workflows', 'approval', 'assignments', 'memory', 'live', 'line', 'design-ask'];
 /** Changes whenever the board has something new to show. */
 const versionOf = (dir, stage, { crawl, walks }) => [stage, ...[crawl, ...walks].filter(Boolean).map(r => `${r.file}:${r.n}`), ...DATA.map(n => changedAt(join(stateDir(dir), `${n}.json`))),
   ...(stage === 5 ? ['results', 'findings'].flatMap(f => jsonIn(join(stateDir(dir), f)).map(n => `${n}:${changedAt(join(stateDir(dir), f, n))}`)) : [])].join();
@@ -88,9 +94,11 @@ export function progress(dir, startedRun = loadMemory(dir).run) {
   const showing = (stage, doing, more) => at(stage, doing, { shows, running, ...more });
   // Workflows can be there already, written early or being recorded, while the app is still being explored.
   if (running.crawl && !running.crawl.stopped) return showing(1, exploring(running.crawl));
+  const line = loadLine(dir), over = () => showing(5, 'The review is finished', { over: true, note: 'Nothing was tested, so there is no report. Your agent tells you what changed.' });
+  if (wasDesignOnly(dir)) return line.finished ? over() : showing(2, 'Putting your design system together', { note: 'You see it here first. Nothing in your app changes.' });
   if (fresh('workflows')) {
     const { workflows } = readState(dir, 'workflows'), approval = fresh('approval') ? readState(dir, 'approval') : null;
-    if (fresh('line') && loadLine(dir).finished && !walks.length) return showing(5, 'The review is finished', { over: true, note: 'Nothing was tested, so there is no report. Your agent tells you what changed.' });
+    if (fresh('line') && line.finished && !walks.length) return over();
     if (approval?.status === 'changes_requested') return showing(4, walks.length ? recording(walks) : 'Working on your feedback');
     if (approval?.hash === workflowHash(workflows)) return showing(5, 'Handing out the tests');
     const n = workflows.filter(w => w.steps.some(s => s.screenshot || s.missed) && !walks.some(r => r.workflow.id === w.id)).length;

@@ -124,9 +124,10 @@ const GONE = 'Your agent is not listening right now. Your answers are kept on th
 // --- the list beside the screens ----------------------------------------------------
 /** Puts new content in a place without losing the scroll position or the control in use. */
 function swap(el, ...kids) {
-  const on = el.contains(document.activeElement) ? document.activeElement.dataset.k : null, y = el.scrollTop;
+  const was = document.activeElement, on = el.contains(was) ? was.dataset.k : null, at = was.matches?.('textarea, input:not([type])') ? [was.selectionStart, was.selectionEnd] : null, down = was.scrollTop, y = el.scrollTop;
   el.replaceChildren(...kids.flat(9).filter(Boolean)); el.scrollTop = y;
-  if (on) el.querySelector(`[data-k="${CSS.escape(on)}"]`)?.focus({ preventScroll: true });
+  const now = on && el.querySelector(`[data-k="${CSS.escape(on)}"]`); if (!now) return;
+  now.focus({ preventScroll: true }); if (at) { now.setSelectionRange?.(...at); now.scrollTop = down; }
 }
 const seg = (label, k, options) => h('div', { class: 'seg', role: 'group', 'aria-label': label }, options.map(([text, on, act, yes]) => h('button', { class: yes ? 'yes' : null, 'data-k': `${k}:${text}`, 'aria-pressed': String(on), onclick: act }, text)));
 const fixOrSkip = p => seg(`What to do about: ${p.f.problem}`, p.spot, [['Fix it', wanted(p), () => pick(p, true), true], ['Skip', !wanted(p), () => pick(p, false)]]);
@@ -226,10 +227,11 @@ function heading(w, { list, ideas, better, onIdeas, held }) {
 const restepped = w => { const i = lineOf(w); return !!i && !w.added && i.state === 'done' && i.back && i.test && !i.assigned && !X.ok[w.id]; };
 /** What came of the fixes the person sent. */
 function becameOf(w, { fixed = [], left = [], note }) {
-  const checks = lineOf(w).assigned ? testsOn(w.id)?.checks ?? [] : [], missed = checks.filter(c => c.outcome === 'blocked').length;
-  if (!fixed.length && !left.length && !note && !checks.length && !restepped(w)) return null;
+  const checks = lineOf(w).assigned ? testsOn(w.id)?.checks ?? [] : [], missed = checks.filter(c => c.outcome === 'blocked').length, broken = failingSteps({ steps: w.all });
+  if (!broken.length && !fixed.length && !left.length && !note && !checks.length && !restepped(w)) return null;
   return h('section', { class: 'became' }, fixed.length ? [h('h3', {}, 'Your agent fixed'), h('ul', {}, fixed.map(t => h('li', {}, icon('right'), t)))] : null,
     note || left.length ? [h('h3', {}, left.length ? `${plural(left.length, 'problem')} not fixed` : 'Your agent says'), note ? h('p', {}, note) : null] : null,
+    broken.length ? h('p', {}, `In the latest recording, ${broken.map(s => `“${s.label}”`).join(' and ')} did not work.`) : null,
     restepped(w) ? h('p', {}, 'Not tested yet. The fix changed the steps, so check them first.') : null,
     checks.length ? h('p', { class: 'soft' }, `Tested with ${plural(checks.length, 'check')}${missed ? `. ${missed} could not be done` : ''}.`) : null);
 }
@@ -316,7 +318,7 @@ function dropFix(p) {
 }
 function openSend() { giveBack(); hush(); Object.assign(at, { mode: 'home', wf: null, key: null }); page = 'send'; renderPage(); settle({ ms: 0 }); $('#page').scrollTop = 0; }
 let page = null;
-function closePage() { if (!page) return; page = null; renderPage(); }
+function closePage() { if (!page) return; if (page === 'design') at.problem = ''; page = null; renderPage(); }
 /** Every idea testers had, by workflow, each with the same two choices as a problem. */
 function ideasPage() {
   const flows = WF.filter(ideasIn), n = flows.reduce((a, w) => a + ideasIn(w), 0);
@@ -324,10 +326,14 @@ function ideasPage() {
     flows.map(w => h('section', {}, h('h3', {}, w.title), h('ul', { class: 'ideas' }, problemsOf(w).filter(isIdea).map(p => h('li', {}, h('span', {}, h('b', {}, p.f.problem), h('span', {}, dot(p.f.why)), h('button', { class: 'text', 'data-k': `see:${p.spot}`, 'aria-label': `See the screen: ${p.f.problem}`, onclick: async () => { closePage(); await visit(w.id); openProblem(p); } }, 'See the screen')), shut(w) ? null : fixOrSkip(p)))))));
 }
 function openIdeas() { giveBack(); hush(); Object.assign(at, { mode: 'home', wf: null, key: null }); page = 'ideas'; renderPage(); settle({ ms: 0 }); $('#page').scrollTop = 0; }
+/** Which page of the design system shows. Another one that takes its place starts at the top. */
+let designAt = null;
 function renderPage() {
+  const was = designAt; designAt = page === 'design' ? designView() : null;
   const el = $('#page'); el.hidden = !page; stage.classList.toggle('paged', !!page); stage.inert = !!page; if (!page) return el.replaceChildren();
-  el.setAttribute('aria-label', page === 'ideas' ? 'Ideas from testing' : 'What you are sending');
+  el.setAttribute('aria-label', page === 'ideas' ? 'Ideas from testing' : page === 'design' ? 'Design system' : 'What you are sending');
   if (page === 'ideas') return swap(el, ideasPage());
+  if (page === 'design') { swap(el, designPage()); if (was && was !== designAt) el.scrollTop = 0; return; }
   const mine = inStage('ready'), yes = mine.filter(w => !w.added && !reworded(w)), fixes = fixList(mine), way = v => yes.filter(w => wayOf(w) === v), build = way('accept'), rethink = way('retry');
   const redo = mine.filter(reworded), added = mine.filter(w => w.added), out = inStage('out'), open = inStage('check'), said = mine.flatMap(w => notesIn(w).filter(n => !n.problem).map(n => [w, n]));
   const part = (title, sub, ...kids) => h('section', {}, h('h3', {}, title), sub ? h('p', {}, sub) : null, kids);

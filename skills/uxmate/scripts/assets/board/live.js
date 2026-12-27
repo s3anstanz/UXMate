@@ -81,7 +81,7 @@ async function take(data, isCurrent) {
   // Workflows take over from screens when they first appear, and a review always starts from the whole board.
   if (had.live !== !!B.live) following = true;
   if (WF.length && !had.flows && (following || !had.pages) || had.live !== !!B.live || at.wf && !byId.has(at.wf)) Object.assign(at, { mode: 'home', wf: null, key: null });
-  if (!WF.length && at.mode === 'home' && pages.length) at.mode = 'map';
+  if (!WF.length && !B.designOnly && at.mode === 'home' && pages.length) at.mode = 'map';
   if (at.mode === 'map' && !pages.length) at.mode = 'home';
   build();
   if (at.key && !cards.has(at.key)) { at.key = null; if (at.mode === 'step') at.mode = 'route'; }
@@ -93,6 +93,7 @@ async function take(data, isCurrent) {
   // While testing, the workflow with the newest result lights up for a moment.
   if (before && B.testing) for (const is of islands) if (JSON.stringify(before[is.id]) !== JSON.stringify(B.testing[is.id])) { is.lit = 1; fresh = mainCards(is)[0]?.key ?? fresh; }
   if (B.live && had.pages && !still.matches) for (const c of island('map')?.web ?? []) if (!place.has(c.key)) c.tie = 0;
+  if (had.live && onlyDesign()) page = 'design';
   liveSig = ''; waitingRoom(); signInCard(); if (page) renderPage(); renderTop(); renderDock();
   // The first screens fade in where they belong. After that the view stays where the person left it.
   const settled = enter({ ms: 700, keep: at.mode === had.mode && (!stage || stage === stageOf(byId.get(at.wf) ?? open)) });

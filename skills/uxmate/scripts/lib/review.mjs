@@ -6,13 +6,13 @@ import { basename, join, resolve, sep } from 'node:path';
 import { agreement, agreementNote, researcherRuns } from './agreement.mjs';
 import { placeCode, withCode } from './code.mjs';
 import { coverage } from './coverage.mjs';
-import { shapeOf } from './crawl.mjs';
+import { shapeOf } from './shape.mjs';
 import { PHONE, phonesFor } from './drivers/web.mjs';
 import { compareFlows } from './compare.mjs';
 import { isVerified } from './evidence.mjs';
-import { carriedDecisions, loadMemory, markedAccurate, remember } from './memory.mjs';
-import { forget, isSent, joinLine, lineNow, loadLine, settle, settleLine, stillOpen, testedSoFar } from './line.mjs';
-import { isSettled, isTested, pathOf, standing } from './standing.mjs';
+import { carriedDecisions, keepSkips, loadMemory, markedAccurate, remember, skipsOf } from './memory.mjs';
+import { forget, isSent, joinLine, lineNow, loadLine, settle, settleLine, stillOpen, testedSoFar, workflowsNow } from './line.mjs';
+import { isAbout, isSettled, isTested, listed, pathOf, standing } from './standing.mjs';
 import { screenshot } from './results.mjs';
 import { hasState, listState, readState, stateDir, workflowHash, writeState } from './state.mjs';
 
@@ -154,7 +154,7 @@ const labelsOf = w => JSON.stringify(w.steps.map(s => s.label));
  * so nobody answers something that changed since. Workflows they left out are recorded, and the rest join the line.
  */
 export function send(dir, { run, workflows = [], added = [], notes = '' }) {
-  const state = readState(dir, 'workflows'), line = loadLine(dir), tests = testedSoFar(dir), items = [], now = {}, accurate = {}, out = [], memory = loadMemory(dir);
+  const state = readState(dir, 'workflows'), line = loadLine(dir), tests = testedSoFar(dir), items = [], now = {}, left = {}, accurate = {}, out = [], memory = loadMemory(dir);
   if (run !== loadMemory(dir).run) throw new Error('This audit is over. Reload the page to see the latest one.');
   if (!workflows.length && !added.length) throw new Error('There is nothing to send yet.');
   for (const { id, hash, sentAt, decision: given, edit, fixes = [], skipped: skips = [], notes = '', marks } of workflows) {
@@ -164,17 +164,20 @@ export function send(dir, { run, workflows = [], added = [], notes = '' }) {
     if (!w || hash !== workflowHash([w]) || sentAt !== last?.sentAt) throw new Error(`“${w?.title ?? id}” changed while you were looking at it. Reload the page to see the new version.`);
     if (!edit?.steps && !isSettled(decision)) throw new Error(`“${w.title}” still needs an answer.`);
     if (decision?.proposal === 'accept' && !w.proposal) throw new Error(`"${w.title}" has no proposal to accept`);
-    // A finding that was skipped before stays skipped, also while no test shows it.
-    const before = last?.skipped ?? memory.verdicts[id]?.skipped ?? [], shown = p => [...fixes, ...skips].some(x => x.problem === p.problem);
-    const skipped = [...skips, ...before.filter(p => p.stepId.startsWith('found-') && !shown(p))], labels = labelsOf(w);
+    const labels = labelsOf(w);
     if (edit?.title?.trim()) w.title = edit.title.trim();
     if (edit?.goal?.trim()) w.goal = edit.goal.trim();
     if (edit?.steps) w.steps = editSteps(w.steps, edit.steps.filter(s => s.label?.trim()));
     // Steps the person corrected have to be recorded, and looked at again, before anything is done with them.
     const redo = labels !== labelsOf(w);
-    if (redo) accurate[id] = false; else now[id] = skipped.length ? { ...decision, skipped } : decision;
+    // With changed steps the parcel names no problems, but the person may have chosen on the board. What they said nothing about stays as it was.
+    const pick = p => marks?.picks[`${id}/${p.stepId}/${p.problem}`], found = (tests[id]?.found ?? []).filter(x => x.state !== 'ux').map(x => ({ stepId: foundStep(x).id, problem: x.title }));
+    const picks = redo ? [...listed(was), ...found].filter(p => pick(p) !== undefined) : [], off = [...skips, ...picks.filter(p => !pick(p))];
+    const said = p => [...off, ...picks, ...fixes].some(x => isAbout(p, x, was));
+    const skipped = left[id] = [...off, ...(last?.skipped ?? skipsOf(memory, id)).filter(p => !said(p))].map(({ stepId, problem }) => ({ stepId, problem }));
+    if (redo) accurate[id] = false; else now[id] = { ...decision, skipped };
     if (decision?.verdict === 'not_real') { out.push(id); continue; }
-    items.push({ id, test: !redo && isTested(decision), steps: pathOf(w), ...(redo ? {} : { decision }), ...(marks ? { marks } : {}), ...(edit ? { was, became: structuredClone(w), edit } : {}), had: { ...(memory.verdicts[id] ? { verdict: memory.verdicts[id] } : {}), ...(memory.accurate?.[id] ? { accurate: memory.accurate[id] } : {}), improvements: memory.improvements.filter(i => i.workflowId === id) }, notes, skipped,
+    items.push({ id, test: !redo && isTested(decision), steps: pathOf(w), ...(redo ? {} : { decision }), ...(marks ? { marks } : {}), ...(edit ? { was, became: structuredClone(w), edit } : {}), had: { ...(memory.verdicts[id] ? { verdict: memory.verdicts[id] } : {}), ...(memory.accurate?.[id] ? { accurate: memory.accurate[id] } : {}), ...(memory.skips?.[id] ? { skips: memory.skips[id] } : {}), improvements: memory.improvements.filter(i => i.workflowId === id) }, notes, skipped,
       fixes: redo ? [] : findFixes([w], fixes.map(f => ({ ...f, workflowId: id, finding: tests[id]?.found.find(x => foundStep(x).id === f.stepId) }))).map(({ s, f, note, finding }) => ({ stepId: s.id, problem: f.problem, ...(note ? { comment: note } : {}), ...(finding ? { finding: copyOf(finding) } : {}) })) });
   }
   for (const a of added) {
@@ -187,7 +190,7 @@ export function send(dir, { run, workflows = [], added = [], notes = '' }) {
   if (out.length) try { for (const folder of ['results', 'findings', 'pending']) listState(dir, folder); } catch { throw new Error('Your agent is saving something right now. Try again in a moment.'); }
   if (added.length || workflows.some(w => w.edit)) writeState(dir, 'workflows', state);
   const ids = approvedIds(dir);
-  remember(dir, state.workflows, now, accurate);
+  keepSkips(dir, left); remember(dir, state.workflows, now, accurate);
   for (const id of out) forget(dir, id); // what testing found there is about something people do not do
   joinLine(dir, items);
   record(dir, stillCount(dir, [...ids, ...Object.keys(now)]), 'approved', notes);
@@ -209,6 +212,7 @@ export function withdraw(dir, { id, before, had, was, became, added }) {
   // The memory goes back to what it held before this was sent, a better way built in the earlier round included.
   if (had?.verdict) memory.verdicts[id] = had.verdict; else delete memory.verdicts[id];
   if (had?.accurate) memory.accurate = { ...memory.accurate, [id]: had.accurate }; else if (memory.accurate) delete memory.accurate[id];
+  if (had?.skips) memory.skips = { ...memory.skips, [id]: had.skips }; else if (memory.skips) delete memory.skips[id];
   memory.improvements = [...memory.improvements.filter(i => i.workflowId !== id), ...had?.improvements ?? []]; writeState(dir, 'memory', memory);
   record(dir, stillCount(dir, ids), 'approved', readState(dir, 'approval').notes);
   const now = state.workflows.find(w => w.id === id); return now && workflowHash([now]);
@@ -305,7 +309,7 @@ ${w.proposal.tradeoffs.map(t => `- ${t}`).join('\n') || '- None noted'}
 }
 
 export function writeReviewMarkdown(dir) {
-  const { workflows } = readState(dir, 'workflows'), found = agreements(dir, workflows);
+  const workflows = workflowsNow(dir), found = agreements(dir, workflows);
   writeFileSync(join(stateDir(dir), 'review.md'), `# Workflows to review\n\n${workflows.map(w => `## ${w.title} (\`${w.id}\`)
 
 ${w.persona}: ${w.goal}
@@ -315,7 +319,7 @@ ${w.proposal ? `\n**Proposed:** ${w.proposal.rationale}\n\n${numbered(w.proposal
 }
 
 /** For each workflow the researchers found, how many independent findings that is, in numbers and in words. */
-export function agreements(dir, workflows = readState(dir, 'workflows').workflows) {
+export function agreements(dir, workflows = workflowsNow(dir)) {
   const runs = researcherRuns(dir);
   return Object.fromEntries(workflows.filter(w => w.foundBy?.length).map(w => {
     const a = agreement(w.foundBy, runs);
@@ -335,7 +339,7 @@ const fromBaseline = s => s.screenshot ? { ...s, screenshot: `baseline/${s.scree
  */
 export function boardData(dir, live, { crawl, walks = [] } = {}) {
   const shows = name => !live?.shows || live.shows.includes(name), judged = !live || live.stage > 3;
-  const workflows = shows('workflows') && (!live || hasState(dir, 'workflows')) ? readState(dir, 'workflows').workflows.map(w => walks.find(r => r.workflow.id === w.id && workflowHash([r.workflow]) === workflowHash([w]))?.workflow ?? w) : [];
+  const workflows = shows('workflows') && (!live || hasState(dir, 'workflows')) ? workflowsNow(dir).map(w => walks.find(r => r.workflow.id === w.id && workflowHash([r.workflow]) === workflowHash([w]))?.workflow ?? w) : [];
   const memory = loadMemory(dir), decisions = judged && workflows.length ? carriedDecisions(dir) : {};
   // Nobody can have built an improvement in the run that accepted it, so the board says nothing about it until the next one.
   const checkable = memory.improvements.filter(i => i.acceptedRun < memory.run);
@@ -355,7 +359,7 @@ export function boardData(dir, live, { crawl, walks = [] } = {}) {
       const w = workflows.find(w => w.id === i.workflowId);
       return w ? [{ id: w.id, unchanged: i.hash === workflowHash([w]) }] : [];
     }),
-    project: basename(resolve(dir)), workflows: placeCode(dir, workflows), decisions, previous, compare,
+    project: basename(resolve(dir)), workflows: placeCode(dir, workflows), decisions, previous, skips: Object.fromEntries(workflows.map(w => [w.id, skipsOf(memory, w.id)])), compare,
     accurate: judged ? markedAccurate(dir, workflows).filter(id => !decisions[id]) : [], isFirstRun: !last.size,
     settledBefore: Object.keys(decisions).filter(id => memory.verdicts[id].run < memory.run), improvements: checkable, issues: memory.issues.filter(i => i.status === 'open'), base: workflowHash(workflows), runsPerWorkflow: LENSES.length, phone: phones[0] ?? PHONE, phones, ios,
     map: exploration ? buildMap(exploration, workflows) : null, limitHit: exploration?.limitHit ?? false,
@@ -374,7 +378,7 @@ ${walkAgain}
 ${fixRequest}
 ${foundStep}
 const isVerified = ${isVerified};
-${readFileSync(new URL('./standing.mjs', import.meta.url), 'utf8').replaceAll(/^export /gm, '')}`;
+${['standing', 'tidy'].map(f => readFileSync(new URL(`./${f}.mjs`, import.meta.url), 'utf8').replaceAll(/^export /gm, '')).join('\n')}`;
   return read('index.html').replace(/\/\* @include (\S+) \*\//g, (_, name) => name === 'shared' ? shared : read(name));
 }
 
