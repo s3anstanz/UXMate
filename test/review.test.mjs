@@ -540,10 +540,11 @@ test('what is sent can be copied instead, and app text in it stays text', async 
   await pressButton(dock, 'Copy instead');
   const copied = await page.evaluate(() => window.copied);
   assert.match(copied, /Go ahead: change the code.*Flow a.*Where is search.*Flow b.*Keep <strong>filters/s);
+  assert.equal(copied.match(/^ {4}Record it as — bad_ux --proposal keep_current$/gm).length, 2, 'nothing is recorded yet, so the text says how');
   assert.equal(loadLine(dir).items.length, 0, 'copying sends nothing');
   await sendIt(page);
   assert.match((await review.done).notes, /Where is search/);
-  assert.ok(readFileSync(join(dir, '.uxmate', 'review-feedback.md'), 'utf8').includes(copied));
+  assert.ok(readFileSync(join(dir, '.uxmate', 'review-feedback.md'), 'utf8').includes(copied.replaceAll(/^ {4}Record it as .*\n/gm, '')), 'what is sent is recorded already');
 });
 
 test('an earlier yes still counts when the board opens again, until the steps change', async t => {
