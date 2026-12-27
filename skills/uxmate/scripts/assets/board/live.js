@@ -212,13 +212,15 @@ function timing({ left, spent }) {
   if (left !== null) return [left < 60000 ? 'Less than a minute left' : `About ${plural(Math.round(left / 60000), 'minute')} left`, 'in this step'];
   return spent === null ? ['', ''] : [`${spell(spent)} so far`, 'on this step'];
 }
+/** How far the bar was last drawn, so it moves on from there when the panel is drawn again. */
+let filled = null;
 const share = part => `${Math.max(3, part * 100)}%`;
 /** The stages by name: a tick on each that is done, and the current one filled as far as it is. When that is not known, it moves while the agent works. */
 function track(busy) {
   const { stage, stages, part } = B.live;
   return [h('ol', { class: 'track', 'aria-label': 'Stages' }, stages.map((name, i) => h('li', { class: i < stage ? 'over' : i === stage ? 'here' : null, 'aria-current': i === stage ? 'step' : null },
-    h('i', { 'aria-hidden': 'true' }, i !== stage ? null : part !== null ? h('b', { style: `width:${share(part)}` }) : busy ? h('b', { class: 'busy' }) : null), h('span', {}, i < stage ? icon('right') : null, name, i < stage ? h('span', { class: 'sr' }, ' (done)') : null)))),
-  h('p', { class: 'nth' }, `Step ${stage + 1} of ${stages.length}: ${stages[stage]}`)];
+    h('i', { 'aria-hidden': 'true' }, i !== stage ? null : part !== null ? h('b', { style: `width:${share(filled?.stage === stage ? filled.part : part)}` }) : busy ? h('b', { class: 'busy', style: `animation-delay:-${Math.round(performance.now() % 3800)}ms` }) : null), h('span', {}, i < stage ? icon('right') : null, name, i < stage ? h('span', { class: 'sr' }, ' (done)') : null)))),
+  h('p', { class: 'nth', 'aria-hidden': 'true' }, `Step ${stage + 1} of ${stages.length}: ${stages[stage]}`)];
 }
 /** The bar while the audit runs: what the agent is doing, and whether the person has to do anything. */
 function liveBar() {
@@ -233,11 +235,15 @@ function liveBar() {
   if (busy && timing(B.live)[0]) bar.splice(2, 0, h('div', { class: 'when' }, timing(B.live).map((t, i) => h(i ? 'span' : 'strong', {}, t))));
   return over ? bar : [...track(busy), ...bar];
 }
+let dockTall = 0;
 /** Times and the filled part change all the time, so they change in place. */
 function retime() {
   const dock = $('#dock'), put = (q, text) => { const el = dock.querySelector(q); if (el && el.textContent !== text) el.textContent = text; }, [time, of] = timing(B.live), fill = dock.querySelector('.track .here b:not(.busy)');
   put('.ago', activity(B.live.quiet)); put('.when strong', time); put('.when span', of);
-  if (fill && B.live.part !== null) fill.style.width = share(B.live.part);
+  filled = B.live.part === null ? null : { stage: B.live.stage, part: B.live.part };
+  if (fill && filled) { fill.getBoundingClientRect(); fill.style.width = share(filled.part); }
+  // Longer words can take another line, and everything else keeps clear of the bar.
+  if (dock.offsetHeight !== dockTall) { dockTall = dock.offsetHeight; sizeDock(); }
 }
 /** Draws the panel again only when its words change, so it never takes the focus away. */
 function showLive() {
@@ -246,5 +252,5 @@ function showLive() {
   const now = h('div', {}, liveBar()); now.querySelectorAll('.ago, .when').forEach(el => el.remove());
   const sig = [now.textContent, B.live.stage, B.live.part === null, timing(B.live)[0] === ''].join();
   if (sig === liveSig) return retime(); const said = liveSig && B.live.doing; liveSig = sig;
-  renderDock(); if (said) say(said); wake();
+  renderDock(); retime(); if (said) say(said); wake();
 }

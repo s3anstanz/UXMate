@@ -6,7 +6,7 @@ const SURE = { share: .2, ms: 10000 };
  * Times the audit for the live page: how long it has been at this stage, how much of it is done, and how long is left.
  * It only knows what it saw itself. A time left is given only for work that can be counted and goes at an even speed
  * (`count.timed`), and never once some of it is done again, because nobody can tell how much more that will be.
- * `look` is called every few seconds. `waiting` says that the person has to do something first, which is not work.
+ * `look` is called every few seconds. `waiting` says that the agent cannot go on until the person does something, which is not work.
  */
 export function pace() {
   let stage, began, last, seen = null, start = null, again = false, guess = null;

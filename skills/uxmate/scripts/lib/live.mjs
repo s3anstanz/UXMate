@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { auditStart, isFresh } from './audit.mjs';
 import { SIGN_IN_PHONE } from './drivers/simulator.mjs';
 import { openWeb } from './drivers/web.mjs';
+import { isRecorded } from './evidence.mjs';
 import { keepUnfinished } from './finish.mjs';
 import { loadMemory } from './memory.mjs';
 import { hasLoginSteps } from './safety.mjs';
@@ -66,7 +67,8 @@ function lastChange(dir) {
   const root = stateDir(dir), shots = join(root, 'shots');
   const folders = !existsSync(shots) ? [] : [shots, ...readdirSync(shots, { recursive: true, withFileTypes: true }).filter(e => e.isDirectory()).map(e => join(e.parentPath, e.name))];
   const notes = ['proposals', 'results', 'findings'].flatMap(f => jsonIn(join(root, f)).map(n => join(root, f, n)));
-  return Math.max(...[...DATA.map(n => join(root, `${n}.json`)), ...notes, ...folders].map(changedAt));
+  // The page itself writes live.json, so only the start of the audit in it counts.
+  return Math.max(auditStart(dir), ...[...DATA.filter(n => n !== 'live').map(n => join(root, `${n}.json`)), ...notes, ...folders].map(changedAt));
 }
 
 const short = title => title.length > 32 ? `${title.slice(0, 30).trimEnd()}…` : title;
@@ -100,9 +102,9 @@ export function progress(dir, startedRun = loadMemory(dir).run) {
   if (fresh('assignments')) {
     const { assignments } = readState(dir, 'assignments'), saved = new Set(jsonIn(join(root, 'results')).map(f => f.slice(0, -5)));
     const n = assignments.filter(a => saved.has(a.id)).length;
-    // Testers repeat each other's bugs after the last check. Once the person has finished the review, nobody will.
+    // Testers repeat each other's bugs after the last check, before the report. Once the person has finished the review, nobody will.
     const tests = testing(dir), open = loadLine(dir).finished ? 0 : countOf(tests, 'checking');
-    const doing = n < assignments.length ? `Testing: ${n} of ${plural(assignments.length, 'check')} done` : open ? `Checks are done. ${plural(open, 'possible bug')} left to repeat` : 'Testing is done. Writing the report';
+    const doing = n < assignments.length ? `Testing: ${n} of ${plural(assignments.length, 'check')} done` : open ? `Checks are done. ${plural(open, 'possible bug')} not repeated yet` : 'Testing is done. Writing the report';
     // Results land many at a time, so how fast they came says nothing about the rest.
     return at(5, doing, { shows: ['exploration', 'workflows'], note: foundSoFar(tests), count: { done: n, of: assignments.length } });
   }
@@ -117,7 +119,7 @@ export function progress(dir, startedRun = loadMemory(dir).run) {
     if (fresh('line') && line.finished && !walks.length) return over();
     if (approval?.status === 'changes_requested') return showing(4, walks.length ? recording(walks) : 'Working on your feedback');
     if (approval?.hash === workflowHash(workflows)) return showing(5, 'Handing out the tests');
-    const isDone = w => w.steps.some(s => s.screenshot || s.missed) && !walks.some(r => r.workflow.id === w.id), n = workflows.filter(isDone).length, count = stepsDone(workflows, walks, isDone);
+    const isDone = w => isRecorded(w) && !walks.some(r => r.workflow.id === w.id), n = workflows.filter(isDone).length, count = stepsDone(workflows, walks, isDone);
     if (walks.length) return showing(3, recording(walks), { count, note: `${n} of ${plural(workflows.length, 'workflow')} recorded so far.${walks.length === 1 && walks[0].on ? ` Now on ${walks[0].on}.` : ''}` });
     return showing(3, n < workflows.length ? `Recording the workflows: ${n} of ${workflows.length} done` : `${plural(n, 'workflow')} recorded. Getting them ready for you`, { count });
   }
@@ -230,8 +232,8 @@ export async function serveLive(dir, { idle = 30 * MINUTE, after = 10 * MINUTE }
   const saved = { since: 0, run: loadMemory(dir).run, ...(hasState(dir, 'live') ? readState(dir, 'live') : {}) };
   // Read every time, because a new audit can start while the page is still up.
   const startedRun = () => { try { return readState(dir, 'live').run; } catch { return saved.run; } };
-  const timed = pace();
-  let asked = 0, last = null, running, handed = false, close, needs, signIn = null, skipped = saved.skipSignIn ?? false, requested = false;
+  const timed = pace(), asksPerson = () => ['needed', 'open'].includes(signIn?.state);
+  let waited = 0, asked = 0, last = null, running, handed = false, close, needs, signIn = null, skipped = saved.skipSignIn ?? false, requested = false;
   const skip = on => { skipped = on; requested = !on; saveLive(dir, { ...readState(dir, 'live'), skipSignIn: on }); };
   /** Whether the person should sign in, asked again on every beat because a window may be open. */
   const lookAtSignIn = async () => {
@@ -246,12 +248,14 @@ export async function serveLive(dir, { idle = 30 * MINUTE, after = 10 * MINUTE }
   const ended = new Promise(r => { close = r; });
   const now = () => {
     // An agent may be halfway through writing a file. Keep the last good answer until it is whole.
-    try { const { running: r = { crawl: null, walks: [] }, ...at } = progress(dir, startedRun()); running = r; last = { ...at, version: versionOf(dir, at.stage, r), changed: lastChange(dir), ...timed(at, auditStart(dir), ['needed', 'open'].includes(signIn?.state)) }; } catch (e) { if (!last) throw e; }
-    return { ...last, quiet: Math.max(0, Date.now() - last.changed), first: changedAt(firstShot(dir)), signIn };
+    try { const { running: r = { crawl: null, walks: [] }, ...at } = progress(dir, startedRun()); running = r; last = { ...at, version: versionOf(dir, at.stage, r), changed: lastChange(dir), ...timed(at, auditStart(dir), asksPerson() && at.stage > 0) }; } catch (e) { if (!last) throw e; }
+    // Time spent waiting for the person is not the agent being quiet.
+    if (asksPerson()) waited = Date.now();
+    return { ...last, quiet: Math.max(0, Date.now() - Math.max(last.changed, waited)), first: changedAt(firstShot(dir)), signIn };
   };
   let good = null;
   /** Whether the person can answer now. Signing in comes first, because the agent cannot go on without it. */
-  const reviewing = () => { try { return loadLine(dir).open && !['needed', 'open'].includes(signIn?.state); } catch { return false; } };
+  const reviewing = () => { try { return loadLine(dir).open && !asksPerson(); } catch { return false; } };
   const server = await serveBoard(dir, {
     port: saved.port, token: saved.token,
     data: () => { try { if (reviewing()) return good = reviewData(dir); const live = now(); good = { ...boardData(dir, live, running), live, follow: true, testing: live.stage === 5 ? testing(dir) : null }; } catch (e) { if (!good) throw e; } return good; },
