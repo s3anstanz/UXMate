@@ -116,13 +116,13 @@ test('where the person said the app signs in is kept while the audit goes on, an
 });
 
 /** One copy of an app. It asks for a password first, unless it is open to anyone. */
-async function copy(t, name, { open = false } = {}) {
+async function copy(t, name, { open = false, links = '' } = {}) {
   const app = { opened: [] }, server = createServer((q, r) => {
     app.opened.push(q.url);
     if (q.url === '/in') { r.writeHead(303, { location: '/', 'set-cookie': `${name}=1; Path=/` }); return r.end(); }
     const inside = open || (q.headers.cookie ?? '').includes(`${name}=1`);
     r.writeHead(200, { 'content-type': 'text/html' });
-    r.end(`<link rel="icon" href="data:,"><title>${name}</title><h1>${name}</h1>${inside ? '<a href="/reports">Reports</a>' : '<input type="password"><a href="/in">Enter</a>'}`);
+    r.end(`<link rel="icon" href="data:,"><title>${name}</title><h1>${name}</h1>${inside ? `<a href="/reports">Reports</a>${links}` : '<input type="password"><a href="/in">Enter</a>'}`);
   });
   await new Promise(r => server.listen(0, '127.0.0.1', r)); t.after(() => { server.close(); server.closeAllConnections(); });
   return Object.assign(app, { site: `127.0.0.1:${server.address().port}`, url: `http://127.0.0.1:${server.address().port}` });
@@ -245,6 +245,16 @@ test('a copy that needs no sign-in can be chosen without one', async t => {
   assert.ok(!hasSession(await signInStatus(dir)));
 });
 const hasSession = s => s?.state === 'done';
+
+test('a link back to the first copy is not followed', async t => {
+  const first = await copy(t, 'first', { open: true }), second = await copy(t, 'second', { open: true, links: `<a href="${first.url}/admin">Old</a>` });
+  const dir = tempProject(first.url, { phone: false }); move(dir, second.url);
+  const { pages, skipped } = await crawl(dir, config(dir));
+  assert.deepEqual([pages.map(p => p.url), skipped.map(s => s.reason)], [[`${second.url}/`, `${second.url}/reports`], [`${first.site} is not an allowed host`]]);
+  const w = flow('w', { steps: [step('one', [['two', 'Old']], { action: { type: 'goto', url: '/' } }), step('two', [], { action: { type: 'click', role: 'link', name: 'Old' } })] });
+  writeState(dir, 'workflows', { workflows: [w] }); await walk(dir, 'w');
+  assert.deepEqual(first.opened, [], 'not by pressing it either');
+});
 
 test('a crawl that began before the choice stops instead of saving screens of the other copy', async t => {
   const local = await copy(t, 'local', { open: true }), dir = tempProject(local.url, { phone: false }), before = config(dir);

@@ -4,6 +4,9 @@ export function isAllowed(url, config) {
   let u;
   try { u = new URL(url); } catch { return false; }
   if (!/^https?:$/.test(u.protocol)) return false;
+  // Once the person chose another copy of the app, a link back to the first one would mix the two.
+  const left = config.chosen && new URL(config.chosen.baseUrl).origin;
+  if (left && u.origin === left && left !== new URL(config.baseUrl).origin) return false;
   return [...LOCAL, ...(config.allowedHosts ?? [])].some(h => h === u.hostname || h === u.host);
 }
 
