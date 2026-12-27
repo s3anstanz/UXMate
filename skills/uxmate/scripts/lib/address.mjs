@@ -41,7 +41,7 @@ export const withoutChoice = ({ chosen, ...config }) => !chosen ? config
  */
 export function testInstead(dir, at) {
   if (hasLooked(dir)) throw new Error('The audit already has screens from the other address. Ask your agent to start again at this one.');
-  const config = withoutChoice(readState(dir, 'config')), { origin, pathname } = new URL(config.baseUrl);
+  const config = withoutChoice(readState(dir, 'config')), start = new URL(config.baseUrl), { origin } = start;
   const bare = at.pathname === '/' && !at.search && !at.hash;
   const within = url => url.href.slice(url.origin.length), old = config.signInUrl && new URL(config.signInUrl);
   const signsIn = isSignInAddress(origin + within(at), config);
@@ -49,7 +49,7 @@ export function testInstead(dir, at) {
   // A copy of the same app has its pages in the same places, so its sign-in page is where it was.
   const allowed = isAllowed(at.href, config) ? undefined : at.host;
   writeState(dir, 'config', { ...config,
-    baseUrl: (signsIn || bare ? at.origin + pathname : at.href).replace(/\/$/, ''),
+    baseUrl: (signsIn || bare ? at.origin + within(start) : at.href).replace(/\/$/, ''),
     signInUrl: signsIn ? at.href : bare && old?.origin === origin ? at.origin + within(old) : undefined,
     allowedHosts: allowed ? [...config.allowedHosts, allowed] : config.allowedHosts,
     chosen: { baseUrl: config.baseUrl, signInUrl: config.signInUrl, allowed } });

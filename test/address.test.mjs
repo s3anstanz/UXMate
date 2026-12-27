@@ -68,6 +68,14 @@ test('a sign-in site on another host is not carried along to another copy', () =
   assert.equal(config(dir).signInUrl, 'https://auth.example.com/login');
 });
 
+test('an app that opens at a query or a hash route opens there in another copy too', () => {
+  for (const typed of ['staging.example.com', 'staging.example.com/login']) {
+    const dir = tempProject('http://localhost:3000/app?team=north#/dashboard');
+    move(dir, typed);
+    assert.equal(config(dir).baseUrl, 'https://staging.example.com/app?team=north#/dashboard');
+  }
+});
+
 test('going back without typing the scheme finds the copy the agent set up', () => {
   const dir = tempProject('https://localhost:3000');
   move(dir, 'staging.example.com/users/sign_in');
