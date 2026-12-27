@@ -291,7 +291,7 @@ const commands = {
     const { workflows } = readState(dir, from);
     for (const id of ids) {
       const w = workflows.find(x => x.id === id);
-      if (w && repeatsNames(w)) say(`${id} types fixed values with no ${UNIQUE} and has no cleanup. If it creates records, every walk adds more with the same names.`);
+      if (w && repeatsNames(w, readState(dir, 'config'))) say(`${id} types fixed values with no ${UNIQUE} and has no cleanup. If it creates records, every walk adds more with the same names.`);
       const walked = await walk(dir, id, { from, ...(only ? { screens: [only] } : {}), approveActions: opt['approve-actions'] });
       const main = phonesFor(readState(dir, 'config'))[0];
       const runs = [[walked.platform === 'ios' ? 'iOS' : 'desktop', walked.steps, walked.outcomes.desktop, walked.desktopNotes],
@@ -313,11 +313,15 @@ const commands = {
           for (const e of [...(s.consoleErrors ?? []), ...(s.failedRequests ?? [])]) say(`  ${s.id} problem: ${e}`);
         }
       }
+      if (from === 'looks') say(`  pictures: .uxmate/${walked.folder}/`);
     }
     if (from === 'workflows') for (const p of evidenceProblems(workflows.filter(w => ids.includes(w.id)))) say(`Check again: ${p}`);
     if (from === 'workflows') for (const p of nameProblems(workflows)) say(`Name to fix before anyone sees it: ${p}`);
     if (opt.all && from === 'workflows') say('Next, show the person the workflow board: "uxmate review" if they are at this computer, or "uxmate report" and send them .uxmate/report.html. A text list is not enough to judge workflows.');
-    if (failed) process.exitCode = 2;
+    if (failed) {
+      process.exitCode = 2;
+      say(`Exit code 2, because ${failed} step${failed === 1 ? ' or expected outcome' : 's or expected outcomes'} failed. Everything else was recorded and saved.`);
+    }
   },
   async review() {
     const weak = Object.entries(agreements(dir)).filter(([, a]) => a.independent < a.researchers);
@@ -360,7 +364,7 @@ const commands = {
     say(`Done. Send the person this file: ${file}\nIt opens on the workflow board, with the findings beside it. No verdicts were recorded for them.${next ? `\n${next}` : ''}`);
   },
   assign() {
-    const jobs = args[0] ? assignSent(dir, args[0]) : assign(dir);
+    const jobs = args[0] ? assignSent(dir, args[0], say) : assign(dir);
     say(`${jobs.length} assignments`);
     for (const j of jobs) say(`  ${j.id}`);
   },

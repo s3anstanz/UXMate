@@ -52,6 +52,21 @@ test('a workflow goes back with what was fixed, and has to be tested first', () 
   assert.deepEqual([done.state, done.fixed, done.left, done.back], ['done', ['Extra screen'], [], false], 'nothing new to look at');
 });
 
+test('the next audit hears what was fixed in a workflow that was called bad, and when', () => {
+  const dir = projectWith([troubled('a')]), bad = { ...right, verdict: 'bad_ux', proposal: 'keep_current', testCurrent: true };
+  const round = (fixes, friction, note) => { sendOne(dir, 'a', bad, fixes); nextStep(dir); change(dir, 'a', w => { w.steps[0].friction = friction; }); pass(dir, assignSent(dir, 'a')); finishItem(dir, 'a', note); };
+  round(fix(extra), [wordy]); assert.doesNotMatch(describeMemory(dir), /Fixed in run/, 'not before the audit ends');
+  round(fix(wordy), [wordy], 'Not possible'); finish(dir);
+  assert.match(describeMemory(dir), /Called bad UX.*:\n- Flow a \(a\)\. Fixed in run 1: Extra screen\n/, 'and not what is still there');
+  // A new answer is about the workflow as it is then.
+  sendOne(dir, 'a', bad, fix(wordy)); assert.match(describeMemory(dir), /- Flow a \(a\)\n/); withdraw(dir, takeBack(dir, 'a')); assert.match(describeMemory(dir), /Fixed in run 1/);
+});
+
+test('a new round says what it set aside', () => {
+  const dir = projectWith([flow('a')]), said = []; sendOne(dir, 'a'); nextStep(dir); pass(dir, assignSent(dir, 'a', x => said.push(x))); assert.deepEqual(said, []); finishItem(dir, 'a');
+  sendOne(dir, 'a'); nextStep(dir); assignSent(dir, 'a', x => said.push(x)); assert.match(said.join(), /set aside: 5 results and 0 findings/);
+});
+
 test('a confirmed bug brings a workflow back, an idea does not, and a bug is fixed once testers no longer find it', () => {
   const dir = projectWith([flow('a')]), found = (kind, title, rest = {}) => writeState(dir, `findings/a--ux--${kind}`, { id: `a--ux--${kind}`, assignmentId: 'a--ux', kind, title, severity: 'low', steps: ['Look'], expected: 'x', actual: 'y', evidence: ['seen'], foundBy: 't1', ...rest });
   const round = more => { sendOne(dir, 'a', right, more); nextStep(dir); pass(dir, assignSent(dir, 'a')); };
@@ -74,7 +89,7 @@ test('a second round of the same workflow keeps the first one aside, so only the
   const dir = projectWith([troubled('a'), flow('b')]);
   sendOne(dir, 'a'); nextStep(dir); const first = assignSent(dir, 'a'); pass(dir, first, 'issues');
   writeState(dir, 'findings/a--happy--x', { id: 'a--happy--x', assignmentId: 'a--happy', kind: 'bug', title: 'Lost', severity: 'high', steps: ['Open'], expected: 'x', actual: 'y', evidence: ['Saw y'], foundBy: 'qa-1', reproduction: { by: 'qa-2', reproduced: true, notes: 'again' } });
-  assert.equal(assignSent(dir, 'a').length, first.length, 'asking again changes nothing');
+  const said = []; assert.equal(assignSent(dir, 'a', x => said.push(x)).length, first.length, 'asking again changes nothing'); assert.deepEqual(said, []);
   assert.equal(readdirSync(join(dir, '.uxmate', 'results')).length, first.length);
   finishItem(dir, 'a');
   sendOne(dir, 'b'); nextStep(dir); pass(dir, assignSent(dir, 'b')); finishItem(dir, 'b');

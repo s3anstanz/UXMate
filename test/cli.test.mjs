@@ -94,6 +94,11 @@ test('walk counts expected outcomes and fails when one is not seen', async t => 
   assert.equal(r.code, 2);
   assert.match(r.out, /1 of 1 actions completed.*1 of 2 expected outcomes seen/);
   assert.match(r.out, /open expected "Task saved" shows\. The page was .*\/tasks/);
+  assert.match(r.out, /Exit code 2, because 1 step or expected outcome failed\. Everything else was recorded/);
+  assert.doesNotMatch(r.out, /pictures:/);
+  writeState(dir, 'looks', { workflows: [flow('peek', { steps: [{ id: 'open', label: 'Tasks', action: { type: 'goto', url: '/tasks' }, friction: [], next: [] }] })] });
+  const look = await run(dir, 'look', 'peek', '--only', 'desktop'), [, folder] = look.out.match(/pictures: (\S+)/);
+  assert.equal(look.code, 0, look.err); assert.ok(existsSync(join(dir, folder, 'open.png')));
 });
 
 test('CLI hands off a saved issue and reports a single blocked recheck as partial', async () => {

@@ -65,7 +65,7 @@ export function onlySignIn(dir, at) {
 export const isElsewhere = ({ baseUrl, chosen }) => Boolean(chosen) && isOtherSite(new URL(baseUrl), chosen);
 
 /** An address from the agent, moved to the copy the person chose if it names the one that was set up. */
-export const onChosen = (url, { baseUrl, chosen }) => {
+export const onChosen = (url, { baseUrl, chosen } = {}) => {
   const from = chosen && new URL(chosen.baseUrl).origin;
   return from && URL.canParse(url) && new URL(url).origin === from ? new URL(baseUrl).origin + new URL(url).href.slice(from.length) : url;
 };

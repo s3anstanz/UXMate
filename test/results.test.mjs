@@ -9,7 +9,7 @@ import { approveFirstRound, submit } from '../skills/uxmate/scripts/lib/review.m
 import { finish } from '../skills/uxmate/scripts/lib/finish.mjs';
 import { report } from '../skills/uxmate/scripts/lib/report.mjs';
 import { readState, writeState } from '../skills/uxmate/scripts/lib/state.mjs';
-import { flow, projectWith, PNG } from './helpers.mjs';
+import { flow, projectWith, PNG, step } from './helpers.mjs';
 
 let browser;
 before(async () => {
@@ -394,10 +394,25 @@ test('a copy of the board can hand back a review that leaves every workflow out'
   await board.getByText('You left these workflows out').waitFor();
   await p.evaluate(() => { document.querySelector('#board').contentWindow.navigator.clipboard.writeText = async text => { window.copied = text; }; });
   await board.getByRole('button', { name: 'Copy for your agent' }).click();
-  await p.waitForFunction(() => /Left out \(not_real\)/.test(window.copied));
+  await p.waitForFunction(() => /Record it as — not_real$/m.test(window.copied));
   await board.getByRole('button', { name: 'All workflows' }).click();
   await board.getByRole('heading', { name: '1 workflow ready to copy' }).waitFor();
   assert.equal(await board.getByRole('button', { name: 'Finish the review' }).count(), 0);
+});
+
+test('a copied review says how to record each answer', async (t) => {
+  const dir = projectWith([flow('a', { steps: [step('one', [], { friction: [{ problem: 'Too slow', why: 'It waits', severity: 'high' }] })] }), flow('b')]);
+  report(dir);
+  const p = await open(t, dir, undefined, 'light', null), board = p.frameLocator('#board'), next = () => board.getByRole('button', { name: /^Yes/ }).click();
+  await board.getByRole('button', { name: 'Start with Flow a' }).click(); await next(); await next();
+  await p.evaluate(() => { document.querySelector('#board').contentWindow.navigator.clipboard.writeText = async text => { window.copied = text; }; });
+  await board.getByRole('button', { name: 'Copy for your agent' }).click(); await p.waitForFunction(() => window.copied);
+  const text = await p.evaluate(() => window.copied);
+  assert.match(text, /\(a\)\n {4}Checked\. The steps are right\n {4}Record it as — bad_ux --proposal keep_current\n {4}To test — 5 checks/); assert.match(text, /\(b\)\n.*\n {4}Record it as — right\n/);
+  // A review that is over is only a record.
+  const done = fixture(); finish(done); const old = await open(t, done, 'runs/1/report.html', 'light', null), was = old.frameLocator('#board'); await was.getByRole('button', { name: 'Copy review' }).waitFor();
+  await old.evaluate(() => { document.querySelector('#board').contentWindow.navigator.clipboard.writeText = async text => { window.copied = text; }; }); await was.getByRole('button', { name: 'Copy review' }).click(); await old.waitForFunction(() => window.copied);
+  const record = await old.evaluate(() => window.copied); assert.match(record, /Checked\. The steps are right/); assert.doesNotMatch(record, /Record it as|To test/);
 });
 
 test('a first round that nobody reviewed still asks for a review', async (t) => {

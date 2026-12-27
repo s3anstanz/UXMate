@@ -96,6 +96,9 @@ const JOBS = { text: 'Text colors', fill: 'Background colors', line: 'Line color
 const NAMES = { fonts: 'Fonts', sizes: 'Text sizes', weights: 'Text weights', corners: 'Corners', spaces: 'Spacing', shadows: 'Shadows' };
 const plural = (n, one) => `${n} ${one}${n === 1 ? '' : 's'}`;
 
+/** How a component is written in the code. Where every element has a class of its own there can be hundreds, and any one of them names the component. */
+const codesOf = ({ codes }) => { const few = codes.length > 5 ? codes.slice(0, 3) : codes; return `${few.map(code => `<${code}>`).join(' or ')}${codes.length > few.length ? ` (and ${codes.length - few.length} more that look the same)` : ''}`; };
+
 /** The inventory as plain text. */
 export function describeStyles(x) {
   const often = v => `${plural(v.uses, 'use')} on ${plural(v.screens, 'screen')}${v.only ? `, only on ${v.only}` : ''}`;
@@ -106,7 +109,7 @@ export function describeStyles(x) {
     `Read the styles of ${plural(x.screens, 'kind')} of screen. Pages that share a layout count as one.${x.unread ? ` ${plural(x.unread, 'screen')} could not be read.` : ''} Hover, focus, dark mode, icons and embedded pages were not checked.`,
     ...Object.entries(JOBS).flatMap(([job, name]) => block(name, x.colors[job])),
     ...Object.entries(NAMES).flatMap(([key, name]) => block(name, x[key])),
-    ...(x.components.length ? [`Components: ${x.components.length}`, ...x.components.map(c => `  ${c.kind} ${c.codes.map(code => `<${code}>`).join(' or ')}, ${often(c)}: ${look(c.look)}`)] : []),
+    ...(x.components.length ? [`Components: ${x.components.length}`, ...x.components.map(c => `  ${c.kind} ${codesOf(c)}, ${often(c)}: ${look(c.look)}`)] : []),
     ...(x.close.length ? ['Nearly the same color, doing the same job:', ...x.close.map(c => `  ${c.job}: ${c.values.join(', ')}`)] : []),
   ].join('\n');
 }

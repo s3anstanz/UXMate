@@ -83,9 +83,24 @@ function checkSafe(action, config) {
  * so records a walk creates can be told apart and found again to remove.
  */
 export const UNIQUE = '{unique}';
+/** Whether a step opens a page to sign in on. */
+const opensSignIn = ({ action }, config) => !!action?.url && (/login|sign-?in|^\/sso\b/i.test(action.url) || isNamedSignIn(onChosen(action.url, config), config));
+const SEARCH = /\b(search|filter)|\bfind\b/i, SECRET = /password|passcode|\bcode\b/i, ACCOUNT = /e-?mail|user/i, SIGN_UP = /sign.?up|register|join|(create|new).*account/i;
+/** The values a workflow types that could end up in a record. Searching, signing in and emptying a field create nothing. */
+function savedValues(steps, config) {
+  const values = []; let signingIn = false, given = false;
+  for (const step of steps) {
+    const a = step.action, says = a?.name ?? a?.accessibilityIdentifier ?? '';
+    if (a?.type === 'goto') { signingIn = opensSignIn(step, config); given = false; }
+    else if (a?.type === 'click' || a?.type === 'press') signingIn &&= !given && !SIGN_UP.test(says); // the password or code was sent, so the rest happens in the app
+    if (a?.type !== 'fill' || !a.value?.trim() || a.role === 'searchbox' || SEARCH.test(says)) continue;
+    if (signingIn && SECRET.test(says)) given = true; else if (!signingIn || !ACCOUNT.test(says) || a.value.includes(UNIQUE)) values.push(a.value);
+  }
+  return values;
+}
 /** Whether every walk would leave more records with the same names. One field with a new value each time is enough to tell them apart. */
-export const repeatsNames = w => {
-  const typed = w.steps.filter(s => s.action?.type === 'fill').map(s => s.action.value ?? '');
+export const repeatsNames = (w, config) => {
+  const typed = savedValues(w.steps, config);
   return !w.cleanup?.length && typed.some(v => !/^\$[A-Z_]/.test(v)) && !typed.some(v => v.includes(UNIQUE));
 };
 const withTag = (action, tag) => Object.fromEntries(Object.entries(action).map(([k, v]) => [k, typeof v === 'string' ? v.replaceAll(UNIQUE, tag) : v]));
@@ -135,7 +150,7 @@ export async function walkSteps(dir, config, steps, shotFolder, { open, approveA
   notes.tags = []; notes.cleanup = [];
   for (const [n, path] of paths.entries()) {
     // A workflow about signing in starts signed out.
-    const aboutSignIn = path.some(s => s.action?.url && (/login|sign-?in|^\/sso\b/i.test(s.action.url) || isNamedSignIn(onChosen(s.action.url, config), config)));
+    const aboutSignIn = path.some(s => opensSignIn(s, config));
     const driver = await open(dir, config, { viewport, phone, approveActions, signedOut: ios ? skipLogin : aboutSignIn });
     const pathTag = paths.length > 1 ? `${tag}${n + 1}` : tag;
     const tagged = a => withTag(a, pathTag);
@@ -278,6 +293,7 @@ async function record(dir, workflowId, { screens = ['desktop', 'phone'], from = 
   };
   // No workflow id starts with "_", so these pictures never share a folder with a workflow's.
   const own = from === 'looks' ? `shots/_looks/${workflowId}` : `shots/${workflowId}`, folder = ios ? `${own}/ios-${Date.now()}` : own, root = join(stateDir(dir), folder);
+  out.folder = folder;
   if (screens.includes('desktop')) {
     tried.push('desktop');
     if (!ios && existsSync(root)) for (const f of readdirSync(root)) if (f !== 'phone' && f !== 'phones') rmSync(join(root, f), { recursive: true, force: true });

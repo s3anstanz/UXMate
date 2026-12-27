@@ -113,11 +113,13 @@ export const sameSteps = (item, w) => !item.assigned && item.decision?.proposal 
 /**
  * Makes room for a new round of testing on a workflow. Its checks stay listed, so without new results the report calls it untested.
  * What testers found stays open in "pending" until a test settles it, so a check that is blocked never makes a finding disappear.
+ * Tells how many of each it moved.
  */
 export function setAside(dir, { id, sentAt }) {
-  const old = checksOf(dir, id), earlier = join('earlier', sentAt.replace(/\D/g, ''));
-  for (const x of listState(dir, 'results')) if (old.has(x.assignmentId)) move(dir, 'results', x.assignmentId, join(earlier, 'results'));
-  for (const x of listState(dir, 'findings')) if (old.has(x.assignmentId)) move(dir, 'findings', x.id, 'pending');
+  const old = checksOf(dir, id), earlier = join('earlier', sentAt.replace(/\D/g, '')), of = folder => listState(dir, folder).filter(x => old.has(x.assignmentId)), results = of('results'), findings = of('findings');
+  for (const x of results) move(dir, 'results', x.assignmentId, join(earlier, 'results'));
+  for (const x of findings) move(dir, 'findings', x.id, 'pending');
+  return { results: results.length, findings: findings.length };
 }
 const checksOf = (dir, id) => new Set((hasState(dir, 'assignments') ? readState(dir, 'assignments').assignments : []).filter(a => a.workflowId === id).map(a => a.id));
 function move(dir, from, name, to) {
