@@ -39,10 +39,17 @@ export function findCode(dir, { file, snippet, line }) {
   return { file: name, line: start + 1, snippet: found.map(l => l.slice(indent).trimEnd()).join('\n') };
 }
 
+/** The files that code was looked up in, for each project, so a board that is open can tell when one changes. */
+const lookedIn = new Map();
+/** Changes whenever a file that the board shows lines of has changed, or was added or removed. */
+export const codeVersion = dir => [...lookedIn.get(resolve(dir)) ?? []].map(file => { try { return statSync(resolve(dir, file)).mtimeMs; } catch { return 0; } }).join();
+
 /** A problem or a finding with its code looked up now. Code that has changed or moved away since is left out. */
 export function withCode(dir, item) {
   if (!item.code) return item;
-  const { code, ...rest } = item, place = findCode(dir, code);
+  const { code, ...rest } = item, project = resolve(dir), place = findCode(dir, code);
+  if (!lookedIn.has(project)) lookedIn.set(project, new Set());
+  lookedIn.get(project).add(code.file);
   return place.wrong ? rest : { ...rest, code: { ...code, ...place } };
 }
 const placed = (dir, steps) => steps.map(s => s.friction.some(f => f.code) ? { ...s, friction: s.friction.map(f => withCode(dir, f)) } : s);

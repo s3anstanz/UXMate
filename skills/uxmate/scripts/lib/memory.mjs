@@ -76,7 +76,7 @@ export function describeMemory(dir) {
   return [
     `This is run ${m.run}.\n`,
     section('Rejected as not real (do not propose these again):', verdicts.filter(([, v]) => v.verdict === 'not_real').map(([id, v]) => `${v.title} (${id})${said(v)}`)),
-    section('Called bad UX:', verdicts.filter(([, v]) => v.verdict === 'bad_ux').map(([id, v]) => `${v.title} (${id})${said(v)}`)),
+    section('Called bad UX (look at each as it is now, because some of it may be fixed):', verdicts.filter(([, v]) => v.verdict === 'bad_ux').map(([id, v]) => `${v.title} (${id})${v.fixed ? `. Fixed in run ${v.fixed.run}: ${v.fixed.problems.join('; ')}` : ''}${said(v)}`)),
     section('Seemed right:', verdicts.filter(([, v]) => v.verdict === 'right').map(([id, v]) => `${v.title} (${id})${said(v)}`)),
     section('Problems they chose to leave (use the same words if one is still there, so it stays skipped):', [...new Set([...Object.keys(m.skips ?? {}), ...Object.keys(m.verdicts)])].flatMap(id => skipsOf(m, id).map(p => `${p.problem} (${id})`))),
     section('Accepted improvements:', m.improvements.map(i => `${i.title} (${i.workflowId}), ${i.status.replace('_', ' ')}. Checks: ${i.checks.join('; ')}`)),

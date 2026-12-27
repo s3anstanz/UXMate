@@ -54,6 +54,14 @@ async function watch(t, url, { width = 1280, height = 900, motion = false } = {}
   return { page, errors, loads: () => loads };
 }
 
+test('the live page hears when a file it shows code from changes', async t => {
+  const dir = await project(), code = { file: 'deals.js', snippet: 'parseInt(value)', why: 'It cuts', sure: true };
+  writeFileSync(join(dir, 'deals.js'), 'parseInt(value)\n'); writeState(dir, 'workflows', { workflows: [flow('a', { steps: [step('one', [], { friction: [{ problem: 'Wrong', why: 'It is cut off', severity: 'high', code }] })] })] });
+  const { port, token } = await live(t, dir), get = async path => (await fetch(`http://127.0.0.1:${port}/${path}?t=${token}`)).json(), line = async () => (await get('data')).workflows[0].steps[0].friction[0].code.line, version = async () => (await get('pulse')).live.version;
+  assert.equal(await line(), 1); const was = await version(); assert.equal(await version(), was);
+  writeFileSync(join(dir, 'deals.js'), '// New\nparseInt(value)\n'); assert.notEqual(await version(), was); assert.equal(await line(), 2);
+});
+
 test('a browser is only tried where somebody could see it', () => {
   assert.match(noBrowser({ CI: 'true' }, 'darwin'), /build server/);
   assert.match(noBrowser({ SSH_CONNECTION: '1' }, 'darwin'), /remote/);

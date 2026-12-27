@@ -206,7 +206,7 @@ function question(w) {
   return COPY ? turn(true, ...ask, no, go('Yes, next', () => confirm(w.id), icon('next'))) : turn(true, ...ask, no, line('Save, send later', () => confirm(w.id)), go(sending ? 'Sending' : 'Send now', () => sendNow(w.id)));
 }
 /** The board inside a finished report: nothing is left to decide on it. */
-const turnOver = w => [h('div', { class: 'q' }, h('h2', {}, w && !B.tested.includes(w.id) ? 'This one was not tested' : 'This review is finished'), h('p', {}, w && !B.tested.includes(w.id) ? stageOf(w) === 'out' ? 'It was left out of this audit.' : 'Nobody approved it in this review. The next audit asks about it again.' : 'What testing found is under Findings.')), h('div', { class: 'acts' }, copyButton('Copy review', () => reviewText(WF.filter(reviewed)), 'btn quiet'))];
+const turnOver = w => [h('div', { class: 'q' }, h('h2', {}, w && !B.tested.includes(w.id) ? 'This one was not tested' : 'This review is finished'), h('p', {}, w && !B.tested.includes(w.id) ? stageOf(w) === 'out' ? 'It was left out of this audit.' : 'Nobody approved it in this review. The next audit asks about it again.' : 'What testing found is under Findings.')), h('div', { class: 'acts' }, copyButton('Copy review', () => copyText(WF.filter(reviewed)), 'btn quiet'))];
 const readyToSee = () => looksReady() ? 'Your screens are ready to look at, under More, Design system.' : designReady() ? 'Your design system is ready to look at, under More.' : '';
 function homeBar() {
   if (B.over) return turnOver();
@@ -223,8 +223,8 @@ function homeBar() {
 function sendBar() {
   const n = (COPY ? toCopy() : inStage('ready')).length, busy = inStage('working')[0];
   if (!n) return turn(true, 'Nothing to send yet', COPY ? 'Check at least one workflow first.' : 'Save at least one workflow first.', go('Back to workflows', goHome));
-  if (COPY) return turn(true, 'Ready to copy', 'Paste it into the chat with your agent.', copyButton('Copy for your agent', () => reviewText(), 'btn go'));
-  return turn(true, sending ? 'Sending' : 'Ready to send', busy ? `Your agent finishes “${busy.title}” first.` : 'Your agent starts right away.', copyButton('Copy instead', () => reviewText(), 'btn quiet'), go(n === 1 ? 'Send it' : `Send all ${n}`, sendAll));
+  if (COPY) return turn(true, 'Ready to copy', 'Paste it into the chat with your agent.', copyButton('Copy for your agent', () => copyText(), 'btn go'));
+  return turn(true, sending ? 'Sending' : 'Ready to send', busy ? `Your agent finishes “${busy.title}” first.` : 'Your agent starts right away.', copyButton('Copy instead', () => copyText(), 'btn quiet'), go(n === 1 ? 'Send it' : `Send all ${n}`, sendAll));
 }
 function ideasBar() {
   const n = WF.filter(ideasIn).reduce((a, w) => a + problemsOf(w).filter(p => isIdea(p) && wanted(p)).length, 0);
