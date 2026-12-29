@@ -13,9 +13,8 @@ import { compareFlows } from './compare.mjs';
 import { isVerified } from './evidence.mjs';
 import { carriedDecisions, keepSkips, loadMemory, markedAccurate, remember, reopened, skipsOf } from './memory.mjs';
 import { forget, isSent, joinLine, lineNow, loadLine, settle, settleLine, stillOpen, testedSoFar, withNames, workflowsNow } from './line.mjs';
-import { isSettled, isTested, isSame, listed, pathOf, placeOf, standing, toSkip } from './standing.mjs';
-import { doubt } from './report.mjs';
-import { wasOf } from './testing.mjs';
+import { isOnBoard, isSettled, isTested, isSame, listed, pathOf, placeOf, standing, toSkip } from './standing.mjs';
+import { stateOf, wasOf } from './testing.mjs';
 import { screenshot } from './results.mjs';
 import { hasState, listState, readState, stateDir, workflowHash, writeState } from './state.mjs';
 
@@ -133,7 +132,7 @@ export function decisionsNow(dir) {
  */
 export function skipsFrom(dir, id, texts) {
   const w = readState(dir, 'workflows').workflows.find(w => w.id === id), flat = s => s.replace(/\s+/g, ' ').trim();
-  const tests = shownBugs(dir, id).map(f => ({ s: foundStep(f), idea: f.state === 'ux' || f.kind === 'ux', unsure: f.state === 'checking' }));
+  const tests = shownBugs(dir, id).map(f => ({ s: foundStep(f), idea: f.state === 'ux', unsure: !f.shown }));
   const spots = [...w.steps.map(s => ({ s })), ...tests].flatMap(({ s, idea, unsure }) => s.friction.map(f => ({ stepId: s.id, problem: f.problem, was: f.was, idea, unsure, places: [undefined, 'phone', 'desktop'].map(only => flat(`${f.problem} (${placeOf(s, only)})`)) })));
   const picked = new Set();
   if (texts.length !== 1 || flat(texts[0]) !== 'none') for (const text of texts.map(flat)) {
@@ -144,14 +143,15 @@ export function skipsFrom(dir, id, texts) {
   const gone = skipsNow(dir, id).filter(s => !spots.some(p => !p.unsure && isSame({ ...s, only: false }, p, w)));
   return [...toSkip([...picked].filter(p => !p.idea), spots.filter(p => !p.idea && !p.unsure && !picked.has(p))), ...gone];
 }
-/** The bugs and ideas from testing that the latest board shows on a workflow. One that only its finder saw (`checking`) may not be on it. Once a run is saved they are in its folder, until something new is recorded. */
+/** The bugs and ideas from testing that the latest board shows on a workflow. `shown` is false for one that only its finder saw and that it leaves out. Once a run is saved they are in its folder, until something new is recorded. */
 function shownBugs(dir, id) {
-  if (hasState(dir, 'assignments')) return (testedSoFar(dir)[id]?.found ?? []).filter(f => f.state !== 'unconfirmed');
+  const seen = (found, line) => found.filter(f => f.state !== 'unconfirmed').map(f => ({ ...f, shown: isOnBoard(f, line?.items.find(i => i.id === id)) }));
+  if (hasState(dir, 'assignments')) return seen(testedSoFar(dir)[id]?.found ?? [], loadLine(dir));
   if (!justSaved(dir)) return [];
   const { run: next, issues } = loadMemory(dir), run = join(stateDir(dir), 'runs', String(next - 1)), read = f => JSON.parse(readFileSync(join(run, f), 'utf8'));
   if (!existsSync(join(run, 'findings')) || !existsSync(join(run, 'assignments.json'))) return [];
   const own = new Set(read('assignments.json').assignments.filter(a => a.workflowId === id).map(a => a.id));
-  return readdirSync(join(run, 'findings')).filter(f => f.endsWith('.json')).map(f => read(join('findings', f))).filter(f => own.has(f.assignmentId) && (f.kind === 'ux' || !doubt(f))).map(f => ({ ...f, ...wasOf(f, issues) }));
+  return seen(readdirSync(join(run, 'findings')).filter(f => f.endsWith('.json')).map(f => read(join('findings', f))).filter(f => own.has(f.assignmentId)).map(f => ({ ...f, state: stateOf(f), ...wasOf(f, issues) })), existsSync(join(run, 'line.json')) ? read('line.json') : null);
 }
 const skipsNow = (dir, id) => loadLine(dir).items.find(i => i.id === id)?.skipped ?? skipsOf(loadMemory(dir), id);
 

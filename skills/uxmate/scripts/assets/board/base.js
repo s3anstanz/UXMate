@@ -109,9 +109,7 @@ const WORST = ['critical', 'high', 'medium', 'low'];
 /** What testers confirmed or suggest on a workflow, as steps with one problem each. While the agent tests it again, the old ones are out of date. */
 function foundIn(w) {
   if (B.live || sentOf(w)?.assigned) return [];
-  // A bug that only one tester saw counts once the workflow is back, because then no other agent could repeat it.
-  const back = lineOf(w)?.state === 'done';
-  return (B.testing?.[w.id]?.found ?? []).filter(f => ['confirmed', 'ux', back && 'checking'].includes(f.state)).sort((a, b) => (a.state === 'ux') - (b.state === 'ux') || WORST.indexOf(a.severity) - WORST.indexOf(b.severity)).map(foundStep).map(s => hasPhone && s.found && !s.phone ? { ...s, friction: s.friction.map(f => ({ ...f, only: 'desktop' })) } : s);
+  return (B.testing?.[w.id]?.found ?? []).filter(f => isOnBoard(f, lineOf(w))).sort((a, b) => (a.state === 'ux') - (b.state === 'ux') || WORST.indexOf(a.severity) - WORST.indexOf(b.severity)).map(foundStep).map(s => hasPhone && s.found && !s.phone ? { ...s, friction: s.friction.map(f => ({ ...f, only: 'desktop' })) } : s);
 }
 /** The found ones that show at the current size. A picture from a phone shows on any phone. */
 const foundNow = w => w.found.filter(s => !hasPhone || (device === 'phone') === !!s.phone).map(s => s.phone ? { ...s, ...s.phone } : s);

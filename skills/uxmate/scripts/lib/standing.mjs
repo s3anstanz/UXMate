@@ -10,6 +10,9 @@ export const isSettled = d => d?.verdict === 'not_real' || (d?.accurate !== fals
 /** Where a problem is, in the words of the copied review. Reading a pasted one asks here too. */
 export const placeOf = ({ label, found }, only) => found ? `found by testing${only ? ` on ${only === 'phone' ? 'a phone' : 'desktop'}` : ''}` : `step: ${label}${only ? `, only on ${only === 'phone' ? 'phones' : 'desktop'}` : ''}`;
 
+/** Whether the board shows something testing found. A bug that only one tester saw counts once the workflow is back, because then no other agent could repeat it. */
+export const isOnBoard = (f, item) => ['confirmed', 'ux', item?.state === 'done' && 'checking'].includes(f.state);
+
 /** Every problem on the steps of a workflow. */
 export const listed = w => w.steps.flatMap(s => s.friction.map(f => ({ stepId: s.id, problem: f.problem })));
 /** Whether a fix that was asked for is about this problem. The same words on another step are another problem, unless the step is gone. */

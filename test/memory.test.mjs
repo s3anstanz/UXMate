@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { assign, handoff } from '../skills/uxmate/scripts/lib/assign.mjs';
 import { compareFlows } from '../skills/uxmate/scripts/lib/compare.mjs';
@@ -11,6 +11,7 @@ import { beginAudit } from '../skills/uxmate/scripts/lib/live.mjs';
 import { report } from '../skills/uxmate/scripts/lib/report.mjs';
 import { approveFirstRound, boardData, decisionsNow, send, skipsFrom, submit } from '../skills/uxmate/scripts/lib/review.mjs';
 import { startReview } from '../skills/uxmate/scripts/lib/reviewing.mjs';
+import { pathOf } from '../skills/uxmate/scripts/lib/standing.mjs';
 import { hasState, readState, workflowHash, writeState } from '../skills/uxmate/scripts/lib/state.mjs';
 import { flow, step, proposal, projectWith, PNG } from './helpers.mjs';
 
@@ -380,6 +381,17 @@ test('a skip counts for a bug a tester worded in another way, in the report and 
   writeState(dir, 'findings/twin', bug('twin', { title: 'Bug one', issueId: 'issue-1' })); const same = { ...twin, problem: 'Bug one' };
   assert.deepEqual(skipsFrom(dir, 'a', ['Bug one']), [{ ...same, only: true }]);
   go([p], [same]); assert.deepEqual(skips(), [{ ...same, only: true }]); assert.deepEqual(report(dir).leftAlone, []);
+});
+
+test('a skipped bug that only one tester saw can be unskipped from a pasted review once the workflow is back', () => {
+  const dir = projectWith([flow('a')]), one = { stepId: 'found-one', problem: 'Bug one' }, right = { verdict: 'right', comment: '', testCurrent: false };
+  submit(dir, { action: 'approve', decisions: { a: right } }); assign(dir); writeState(dir, 'findings/one', bug('one', { reproduction: undefined }));
+  const back = state => { writeState(dir, 'line', { run: 1, open: true, items: [{ id: 'a', sentAt: new Date().toISOString(), state, test: true, assigned: true, back: false, decision: right, steps: pathOf(flow('a')), notes: '', fixes: [], skipped: [one] }] }); return skipsFrom(dir, 'a', ['none']); };
+  assert.deepEqual(back('working'), [one], 'the board does not show it yet'); assert.deepEqual(back('done'), []);
+  assert.deepEqual(report(dir).leftAlone.map(p => p.problem), ['Bug one']);
+  const again = projectWith([flow('a')]); cpSync(join(dir, '.uxmate'), join(again, '.uxmate'), { recursive: true }); finish(again);
+  writeState(again, 'memory', { ...readState(again, 'memory'), skips: { a: [one] } }); assert.deepEqual(skipsFrom(again, 'a', ['none']), [], 'also from the finished report');
+  submit(dir, { action: 'approve', decisions: { a: { ...right, skipped: skipsFrom(dir, 'a', ['none']) } } }); assert.deepEqual([readState(dir, 'memory').skips.a, report(dir).leftAlone], [[], []]);
 });
 
 test('the board asks again about a workflow that stopped working', async t => {
