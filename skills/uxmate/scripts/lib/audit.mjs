@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { loadMemory } from './memory.mjs';
 import { hasState, readState, stateDir } from './state.mjs';
 
-const changedAt = path => { try { return statSync(path).mtimeMs; } catch { return 0; } };
+export const changedAt = path => { try { return statSync(path).mtimeMs; } catch { return 0; } };
 
 /** When this audit began: at the last "uxmate init", or when the previous run was saved. */
 export function auditStart(dir) {

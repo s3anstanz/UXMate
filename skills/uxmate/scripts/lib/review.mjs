@@ -3,7 +3,7 @@ import { appendFileSync, existsSync, readdirSync, readFileSync, rmSync, statSync
 import { createServer } from 'node:http';
 import { isDeepStrictEqual } from 'node:util';
 import { basename, join, resolve, sep } from 'node:path';
-import { justSaved } from './audit.mjs';
+import { changedAt, justSaved } from './audit.mjs';
 import { agreement, agreementNote, researcherRuns } from './agreement.mjs';
 import { placeCode, withCode } from './code.mjs';
 import { coverage } from './coverage.mjs';
@@ -140,18 +140,19 @@ export function skipsFrom(dir, id, texts) {
     if (!hits.length) throw new Error(`"${w.title}" has no problem "${text}". ${spots.length ? `It has: ${[...new Set(spots.map(p => p.problem))].join('; ')}` : 'It has none'}`);
     hits.forEach(p => picked.add(p));
   }
-  const gone = skipsNow(dir, id).filter(s => !spots.some(p => !p.unsure && isSame({ ...s, only: false }, p, w)));
+  const gone = skipsNow(dir, id).filter(s => !spots.some(p => (!p.unsure || picked.has(p)) && isSame({ ...s, only: false }, p, w)));
   return [...toSkip([...picked].filter(p => !p.idea), spots.filter(p => !p.idea && !p.unsure && !picked.has(p))), ...gone];
 }
-/** The bugs and ideas from testing that the latest board shows on a workflow. `shown` is false for one that only its finder saw and that it leaves out. Once a run is saved they are in its folder, until something new is recorded. */
+/** The bugs and ideas from testing that the latest board shows on a workflow. `shown` is false for one that only its finder saw and that it leaves out. Once a run is saved they are in its folder, until something new is recorded. A board or report made after that leaves them all out. */
 function shownBugs(dir, id) {
-  const seen = (found, line) => found.filter(f => f.state !== 'unconfirmed').map(f => ({ ...f, shown: isOnBoard(f, line?.items.find(i => i.id === id)) }));
+  const seen = (found, line, later = false) => found.filter(f => f.state !== 'unconfirmed').map(f => ({ ...f, shown: !later && isOnBoard(f, line?.items.find(i => i.id === id)) }));
   if (hasState(dir, 'assignments')) return seen(testedSoFar(dir)[id]?.found ?? [], loadLine(dir));
   if (!justSaved(dir)) return [];
   const { run: next, issues } = loadMemory(dir), run = join(stateDir(dir), 'runs', String(next - 1)), read = f => JSON.parse(readFileSync(join(run, f), 'utf8'));
   if (!existsSync(join(run, 'findings')) || !existsSync(join(run, 'assignments.json'))) return [];
+  const later = ['report.html', 'review.md'].some(f => changedAt(join(stateDir(dir), f)) > changedAt(run));
   const own = new Set(read('assignments.json').assignments.filter(a => a.workflowId === id).map(a => a.id));
-  return seen(readdirSync(join(run, 'findings')).filter(f => f.endsWith('.json')).map(f => read(join('findings', f))).filter(f => own.has(f.assignmentId)).map(f => ({ ...f, state: stateOf(f), ...wasOf(f, issues) })), existsSync(join(run, 'line.json')) ? read('line.json') : null);
+  return seen(readdirSync(join(run, 'findings')).filter(f => f.endsWith('.json')).map(f => read(join('findings', f))).filter(f => own.has(f.assignmentId)).map(f => ({ ...f, state: stateOf(f), ...wasOf(f, issues) })), existsSync(join(run, 'line.json')) ? read('line.json') : null, later);
 }
 const skipsNow = (dir, id) => loadLine(dir).items.find(i => i.id === id)?.skipped ?? skipsOf(loadMemory(dir), id);
 

@@ -9,7 +9,7 @@ import { carriedDecisions, describeMemory, ignoreIssue, improvementStatus } from
 import { finish } from '../skills/uxmate/scripts/lib/finish.mjs';
 import { beginAudit } from '../skills/uxmate/scripts/lib/live.mjs';
 import { report } from '../skills/uxmate/scripts/lib/report.mjs';
-import { approveFirstRound, boardData, decisionsNow, send, skipsFrom, submit } from '../skills/uxmate/scripts/lib/review.mjs';
+import { approveFirstRound, boardData, decisionsNow, send, skipsFrom, submit, writeReviewMarkdown } from '../skills/uxmate/scripts/lib/review.mjs';
 import { startReview } from '../skills/uxmate/scripts/lib/reviewing.mjs';
 import { pathOf } from '../skills/uxmate/scripts/lib/standing.mjs';
 import { hasState, readState, workflowHash, writeState } from '../skills/uxmate/scripts/lib/state.mjs';
@@ -391,6 +391,10 @@ test('a skipped bug that only one tester saw can be unskipped from a pasted revi
   assert.deepEqual(report(dir).leftAlone.map(p => p.problem), ['Bug one']);
   const again = projectWith([flow('a')]); cpSync(join(dir, '.uxmate'), join(again, '.uxmate'), { recursive: true }); finish(again);
   writeState(again, 'memory', { ...readState(again, 'memory'), skips: { a: [one] } }); assert.deepEqual(skipsFrom(again, 'a', ['none']), [], 'also from the finished report');
+  for (const [file, make] of [['report.html', () => report(again)], ['review.md', () => writeReviewMarkdown(again)]]) {
+    make(); const at = join(again, '.uxmate', file); utimesSync(at, new Date(Date.now() + 5000), new Date(Date.now() + 5000));
+    assert.deepEqual([skipsFrom(again, 'a', ['none']), skipsFrom(again, 'a', ['Bug one'])], [[one], [one]], `${file} made later does not show it`); rmSync(at);
+  }
   submit(dir, { action: 'approve', decisions: { a: { ...right, skipped: skipsFrom(dir, 'a', ['none']) } } }); assert.deepEqual([readState(dir, 'memory').skips.a, report(dir).leftAlone], [[], []]);
 });
 
