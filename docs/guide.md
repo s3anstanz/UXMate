@@ -36,13 +36,15 @@ Records a walk creates get their own names, and can be removed afterwards if you
 
 ## Sign in
 
-If your app needs signing in, the live page has a **Sign in with Chrome** button. Press it and sign in the way you normally do, whether that is a password, a code, a magic link or single sign-on. The window closes by itself and the audit carries on. UXMate never sees your password and never saves the sign-in: it stays in memory and is gone when the audit ends. A test account is best, because walks create records in the account you use. Some providers, Google among them, may refuse to sign in inside an automated browser; use another way in if that happens.
+If your app needs signing in, the live page has a **Sign in with Chrome** button. To test a dev or staging copy instead of the one your assistant set up, type its address in the bar above that button. UXMate asks whether to test that copy or only sign in there. You can switch until the first screens are in. After that, ask your assistant to start a new audit.
+
+Press the button and sign in the way you normally do, whether that is a password, a code, a magic link or single sign-on. The window closes by itself and the audit carries on. UXMate never sees your password and never saves the sign-in: it stays in memory and is gone when the audit ends. A test account is best, because walks create records in the account you use. Some providers, Google among them, may refuse to sign in inside an automated browser; use another way in if that happens.
 
 For an agent running where nobody can sign in, set a test account's `UXMATE_EMAIL` and `UXMATE_PASSWORD` as environment variables there.
 
 ## Watch it work
 
-When you run it on your own computer, a page opens in your browser at the start. It shows what the agent is doing, and your screens and workflows land on it one by one as they are reached. The same tab becomes the board you review, then shows the tests as they run and turns into the report at the end. Closing it does not stop the audit, and `uxmate live` opens it again. `uxmate auto` skips the page and sends you the report.
+When you run it on your own computer, a page opens in your browser at the start. It shows what the agent is doing, which of the six steps it is at and, when that can be worked out, how long is left in that step. Your screens and workflows land on it one by one as they are reached. The same tab becomes the board you review, then shows the tests as they run and turns into the report at the end. Closing it does not stop the audit, and `uxmate live` opens it again. `uxmate auto` skips the page and sends you the report.
 
 Three independent reviewers work out the key workflows from different evidence: the code, the live app, and the docs and tests. A judge merges their answers and keeps any disagreements visible. Each reviewer records whether it ran as a separate agent. When one agent played every role, the board says so and counts their agreement as one finding.
 

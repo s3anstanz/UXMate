@@ -1,6 +1,7 @@
 import { join } from 'node:path';
 import { assign } from './assign.mjs';
 import { justSaved } from './audit.mjs';
+import { isRecorded } from './evidence.mjs';
 import { finish } from './finish.mjs';
 import { loadMemory } from './memory.mjs';
 import { approveFirstRound } from './review.mjs';
@@ -21,7 +22,7 @@ export function auto(dir) {
   if (!hasState(dir, 'exploration')) return todo('Stage 2: run "uxmate crawl", explore what it missed, and check "uxmate coverage".');
   if (!hasState(dir, 'workflows') || !readState(dir, 'workflows').workflows.length) return todo('Stage 3: research the workflows and write workflows.json.');
   const { workflows } = readState(dir, 'workflows');
-  if (!workflows.some(w => w.steps.some(s => s.screenshot || s.missed || s.phone))) return todo('Stage 3: run "uxmate walk --all" to record every workflow.');
+  if (!workflows.some(isRecorded)) return todo('Stage 3: run "uxmate walk --all" to record every workflow.');
 
   const approval = hasState(dir, 'approval') ? readState(dir, 'approval') : null;
   const current = approval?.status === 'approved' && approval.hash === workflowHash(workflows);

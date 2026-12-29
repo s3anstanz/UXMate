@@ -44,9 +44,11 @@ export function testing(dir) {
   return out;
 }
 
+/** How many findings of this round are in one state. */
+export const countOf = (tests, state) => Object.values(tests).flatMap(w => w.found).filter(f => !f.again && f.state === state).length;
 /** The findings so far in one line, or nothing before the first. */
 export function foundSoFar(tests) {
-  const all = Object.values(tests).flatMap(w => w.found.filter(f => !f.again)), of = state => all.filter(f => f.state === state).length;
+  const of = state => countOf(tests, state);
   const bugs = of('confirmed'), checking = of('checking'), ux = of('ux');
   const parts = [bugs && `${bugs} confirmed ${bugs === 1 ? 'bug' : 'bugs'}`, checking && `${checking} possible ${checking === 1 ? 'bug' : 'bugs'} to repeat`, ux && `${ux} ${ux === 1 ? 'idea' : 'ideas'}`].filter(Boolean);
   return parts.length ? `So far: ${parts.join(', ')}.` : undefined;

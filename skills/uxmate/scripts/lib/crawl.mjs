@@ -3,11 +3,12 @@ import { basename, join } from 'node:path';
 import { openWeb, phonesFor } from './drivers/web.mjs';
 import { currentMarks } from './audit.mjs';
 import { reopen } from './pictures.mjs';
-import { stateDir, writeState } from './state.mjs';
+import { readState, stateDir, writeState } from './state.mjs';
 import { normalise, shapeOf } from './shape.mjs';
 import { readStyles, saveStyles } from './styles.mjs';
 import { isAllowed, isOffLimits, isRiskyLink } from './safety.mjs';
 import { reporter } from './underway.mjs';
+import { onChosen } from './address.mjs';
 
 /** An address on another site can hold a key anywhere in it, such as a payment link, so only the site is kept. */
 const shareable = (url, config) => {
@@ -73,7 +74,7 @@ async function exploreWeb(dir, config, { seeds = [] }, report) {
     await driver.stayed();
     mkdirSync(join(stateDir(dir), shots), { recursive: true });
     offer(config.baseUrl, '', true);
-    for (const s of seeds) offer(s, '', true);
+    for (const s of seeds) offer(onChosen(s, config), '', true);
 
     while (queue.length) {
       const url = queue.shift();
@@ -98,11 +99,13 @@ async function exploreWeb(dir, config, { seeds = [] }, report) {
       const links = tree.filter(c => c.href).map(c => ({ url: normalise(c.href, config.baseUrl), text: c.name }));
       pages.push({ url: landed, title: await driver.title(), screenshot, controls: tree.map(({ role, name }) => ({ role, name })), links: links.map(l => ({ ...l, url: shareable(l.url, config) })), ...driver.logs() });
       for (const l of links) offer(l.url, l.text);
+      // Until the first screen is reported, the person can still choose another copy of the app on the live page.
+      if (pages.length === 1 && readState(dir, 'config').baseUrl !== config.baseUrl) throw new Error('The person just chose another address to test. Run this again.');
       report.save({ pages: brief(pages) });
     }
   } finally { await driver.close(); }
 
-  if (pages.length) for (const [i, device] of phonesFor(config).entries()) await photographOnPhone(dir, config, pages, device, !i, shots, n => report.save({ pages: brief(pages), on: device.name, done: n }), styles);
+  if (pages.length) for (const [i, device] of phonesFor(config).entries()) await photographOnPhone(dir, config, pages, device, !i, shots, n => report.save({ pages: brief(pages), on: device.name, done: n, turn: i + 1, turns: phonesFor(config).length + 1 }), styles);
 
   const marks = currentMarks(dir);
   const result = { pages, skipped, limitHit, marks };

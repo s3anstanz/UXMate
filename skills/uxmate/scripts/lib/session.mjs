@@ -2,6 +2,7 @@ import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { rmSync } from 'node:fs';
 import { join } from 'node:path';
+import { readAddress } from './address.mjs';
 import { removePhone } from './drivers/simulator.mjs';
 import { hasState, readState, stateDir, writeState } from './state.mjs';
 
@@ -47,10 +48,7 @@ export async function forgetSession(dir, sim) {
 
 /** Saves the address the person signs in at. A path belongs to the app itself. */
 export function setSignInUrl(dir, url) {
-  const config = readState(dir, 'config');
-  let at;
-  try { at = new URL(url.trim(), `${config.baseUrl}/`); } catch { /* explained below */ }
-  if (!at || !/^https?:$/.test(at.protocol)) throw new Error(`${/@/.test(url) ? 'That' : `"${url}"`} is not an address to sign in at. Use one such as ${config.baseUrl}/login`);
+  const config = readState(dir, 'config'), at = readAddress(url, config);
   if (config.signInUrl !== at.href) writeState(dir, 'config', { ...config, signInUrl: at.href });
 }
 

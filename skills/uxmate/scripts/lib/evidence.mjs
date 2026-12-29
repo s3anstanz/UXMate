@@ -1,3 +1,6 @@
+/** Whether a workflow was recorded, on any size of screen. */
+export const isRecorded = w => w.steps.some(s => s.screenshot || s.missed || s.phone || s.captureOmitted);
+
 /**
  * Whether a problem was seen on this screen in this run. It counts only when the agent says so and the walk got here.
  * A step that failed when it was tried still shows something. One that was never tried shows nothing. The board uses this too.

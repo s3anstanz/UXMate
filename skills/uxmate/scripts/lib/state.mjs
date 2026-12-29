@@ -133,6 +133,8 @@ const schemas = {
     // Parts of the app to leave alone, as paths. "setup" is what was agreed, or assumed, before the audit began.
     'offLimits?': list(area), 'mustShow?': obj({ 'role?': str, name: text }), 'setup?': obj({ 'focus?': str, 'limits?': str, 'assumed?': list(text) }),
     maxPages: count, maxPerRoute: count, maxWorkflows: count, 'login?': list(action), 'signInUrl?': address,
+    // Set when the person picked another copy of the app, or another site to sign in at, on the live page: what the agent had set, and the host allowed for it.
+    'chosen?': obj({ baseUrl: address, 'signInUrl?': address, 'allowed?': text }),
     'ios?': obj({ bundleId: text, appPath: text, device: text, testBackendConfirmed: bool,
       'navigation?': list(destination), 'maxActions?': count, 'maxDepth?': count, 'maxDurationSeconds?': count,
       'resetStrategy?': one('relaunch','reinstall','fixture'), 'fixtureArguments?': list(text),

@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { launchBrowser } from './drivers/web.mjs';
 import { verifiedBuild } from './drivers/ios-build.mjs';
 import { isBooted, newPhone, removePhone, showPhone, SIGN_IN_PHONE, simctl, turnOff } from './drivers/simulator.mjs';
+import { isElsewhere } from './address.mjs';
 import { firstShot, serving } from './live.mjs';
 import { answerPrompt, asksToSignIn, isAllowed, isSignInAddress } from './safety.mjs';
 import { hasState, readState, stateDir, writeState } from './state.mjs';
@@ -92,6 +93,9 @@ async function signInWindow(dir, config, { launch, wait, confirmed, stopped, tel
     const start = config.signInUrl ?? config.baseUrl;
     try { await first.goto(start, { timeout: 20000 }); }
     catch (e) { if (/ERR_CONNECTION|ERR_NAME|ERR_ADDRESS/.test(e.message)) throw new Error(`Could not reach ${start}. Is the app running, and is that the right address?`, { cause: e }); }
+    // A typed "example.com" often leads to "www.example.com", which was not chosen, so nothing there counts as being in.
+    const typed = new URL(start).hostname, { hostname = '', host } = URL.canParse(first.url()) ? new URL(first.url()) : {};
+    if (isElsewhere(config) && !isAllowed(first.url(), config) && (hostname.endsWith(`.${typed}`) || typed === `www.${hostname}`)) tell(`${typed} leads to ${host}. If your app is there, close the window and type that address instead.`);
     await first.bringToFront().catch(() => {});
     let steady = null, tried = null;
     for (const end = Date.now() + wait; ; await sleep(250)) {
@@ -168,7 +172,7 @@ export async function serveSignIn(dir, { launch = launchBrowser, phone = {}, wai
   /** A sign-in on a simulator is only gone once that simulator is. */
   const forget = async old => { if (old?.phone) { await removePhone(old.phone, phone.sim).catch(() => {}); keep(undefined); } };
   const open = () => {
-    const at = readState(dir, 'config').signInUrl;
+    const { signInUrl, baseUrl } = readState(dir, 'config'), at = [signInUrl, baseUrl].join();
     // A different address closes the window that is open and starts again there.
     if (busy) { restart ||= at !== opened; return; }
     opened = at; restart = false;

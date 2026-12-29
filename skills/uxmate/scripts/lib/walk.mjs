@@ -4,6 +4,7 @@ import { dirname, join } from 'node:path';
 import { DESKTOP, openWeb, PHONE, phonesFor } from './drivers/web.mjs';
 import { readState, stateDir, writeState } from './state.mjs';
 import { isNamedSignIn, isRiskyLink, isRiskyName } from './safety.mjs';
+import { onChosen } from './address.mjs';
 import { readStyles, saveStyles } from './styles.mjs';
 import { reporter } from './underway.mjs';
 
@@ -83,7 +84,7 @@ function checkSafe(action, config) {
  */
 export const UNIQUE = '{unique}';
 /** Whether a step opens a page to sign in on. */
-const opensSignIn = ({ action }, config) => !!action?.url && (/login|sign-?in|^\/sso\b/i.test(action.url) || isNamedSignIn(action.url, config));
+const opensSignIn = ({ action }, config) => !!action?.url && (/login|sign-?in|^\/sso\b/i.test(action.url) || isNamedSignIn(onChosen(action.url, config), config));
 const SEARCH = /\b(search|filter)|\bfind\b/i, SECRET = /password|passcode|\bcode\b/i, ACCOUNT = /e-?mail|user/i, SIGN_UP = /sign.?up|register|join|(create|new).*account/i;
 /** The values a workflow types that could end up in a record. Searching, signing in and emptying a field create nothing. */
 function savedValues(steps, config) {
@@ -275,10 +276,12 @@ async function record(dir, workflowId, { screens = ['desktop', 'phone'], from = 
   } else if (actions.some(a => a.type === 'back' || a.accessibilityIdentifier || a.container) || workflow.steps.some(s => expected(s).some(e => e.on !== undefined || e.value !== undefined) || s.friction.some(f => f.at && f.at.name === undefined))) {
     throw Error('Native locators (accessibilityIdentifier and container), back, and checks of a switch or of what a text field holds require an iOS project');
   }
+  // One turn for each size of screen it is recorded on.
+  const phones = screens.includes('phone') ? phonesFor(config) : [], first = screens.includes('desktop') ? 1 : 0, turns = first + phones.length;
   /** Puts each result in place as it comes, and tells the live page which step is next. */
-  const follow = (on, keep) => {
+  const follow = (on, keep, turn = 0) => {
     const done = new Set();
-    const say = () => report.save({ workflow, on, done: done.size, of: workflow.steps.length });
+    const say = () => report.save({ workflow, on, done: done.size, of: workflow.steps.length, turn, turns });
     say();
     return r => { keep(r); done.add(r.id); say(); };
   };
@@ -315,7 +318,6 @@ async function record(dir, workflowId, { screens = ['desktop', 'phone'], from = 
     const onStep = follow(undefined, keep);
     out.steps = await kept(walkSteps(dir, config, workflow.steps, folder, { cleanup: workflow.cleanup, ...options, styles, notes: out.desktopNotes, onStep }), keep);
   }
-  const phones = screens.includes('phone') ? phonesFor(config) : [];
   if (screens.includes('phone')) tried.push('phone');
   // Phones that were turned off leave nothing behind, or their old recordings would count forever.
   if (screens.includes('phone')) {
@@ -340,7 +342,7 @@ async function record(dir, workflowId, { screens = ['desktop', 'phone'], from = 
           (step.otherPhones ??= {})[device.id] = { ...shot, ...(r.actionBox ? { actionBox: r.actionBox } : {}), ...(boxes ? { boxes } : {}) };
         }
       };
-      const results = await kept(walkSteps(dir, config, workflow.steps, i ? `${folder}/phones/${device.id}` : `${folder}/phone`, { cleanup: workflow.cleanup, ...options, ...(i ? {} : { styles }), phone: true, viewport, notes, onStep: follow(device.name, keep) }), keep);
+      const results = await kept(walkSteps(dir, config, workflow.steps, i ? `${folder}/phones/${device.id}` : `${folder}/phone`, { cleanup: workflow.cleanup, ...options, ...(i ? {} : { styles }), phone: true, viewport, notes, onStep: follow(device.name, keep, first + i) }), keep);
       if (!i) Object.assign(out, { phone: results, phoneNotes: notes, phoneName: device.name });
       else out.otherPhones.push({ device, steps: results, notes });
     }

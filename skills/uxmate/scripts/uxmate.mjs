@@ -1,6 +1,8 @@
 #!/usr/bin/env node
 import { resolve } from 'node:path';
+import { rmSync } from 'node:fs';
 import { parseArgs } from 'node:util';
+import { isElsewhere, isOtherSite, onChosen, withoutChoice } from './lib/address.mjs';
 import { assign, assignSent, handoff } from './lib/assign.mjs';
 import { isFresh } from './lib/audit.mjs';
 import { auto } from './lib/auto.mjs';
@@ -14,7 +16,7 @@ import { launchBrowser, phonesFor } from './lib/drivers/web.mjs';
 import { codeProblems, findFile, findingCodeProblems } from './lib/code.mjs';
 import { evidenceProblems } from './lib/evidence.mjs';
 import { completeFinish, finish } from './lib/finish.mjs';
-import { askOnPage, awaitSignIn, beginAudit, noBrowser, openBrowser, serveLive, serving, showSignIn, startLive, wasSeen } from './lib/live.mjs';
+import { askOnPage, awaitSignIn, beginAudit, firstShot, goesOn, noBrowser, openBrowser, serveLive, serving, showSignIn, startLive, wasSeen } from './lib/live.mjs';
 import { describeMemory, ignoreIssue, loadMemory } from './lib/memory.mjs';
 import { nameProblems } from './lib/names.mjs';
 import { report } from './lib/report.mjs';
@@ -116,11 +118,15 @@ const commands = {
     say('Test backend confirmed for this build.');
   },
   async init() {
+    const before = hasState(dir, 'config') ? readState(dir, 'config') : {};
+    /** A sign-in and a picture from another copy of the app say nothing about this one, also when the audit goes on. */
+    const leave = async () => { await forgetSession(dir); rmSync(firstShot(dir), { force: true }); };
     if (opt.ios) {
       const { inspectBuild } = await import('./lib/drivers/ios-build.mjs');
       const ios = { appPath: resolve(dir, need(opt.app,'--app')), bundleId: need(opt.bundle,'--bundle'), device: await choosePhone(opt.device), testBackendConfirmed:false, resetStrategy:'reinstall' };
       const build = inspectBuild(dir, ios);
-      const { gitignore } = initProject(dir, { platform:'ios', ios, login:[], allowDestructive:false, setup:undefined });
+      const { gitignore } = initProject(dir, { ...withoutChoice(before), platform:'ios', ios, login:[], allowDestructive:false, setup:undefined });
+      if (before.platform === 'web') await leave();
       sayKept(await beginAudit(dir));
       if (gitignore) say('Added ".uxmate/*" and "!.uxmate/memory.json" to .gitignore, so screenshots and results stay out of git and only memory is shared.');
       say(`Audits run on a temporary ${ios.device} simulator.`);
@@ -129,8 +135,12 @@ const commands = {
     }
     const url = new URL(need(opt.url, '--url'));
     // What was agreed for the last audit does not carry over to this one.
-    const { gitignore } = initProject(dir, { platform: 'web', baseUrl: url.href.replace(/\/$/, ''), setup: undefined });
+    const other = !before.baseUrl || before.platform !== 'web' || isOtherSite(url, before);
+    // Where the person said the app signs in lasts for one audit too. A new one starts from what the agent had set.
+    const restore = other || !isElsewhere(before) && !await goesOn(dir);
+    const { gitignore } = initProject(dir, { ...(restore ? withoutChoice(before) : before), platform: 'web', baseUrl: url.href.replace(/\/$/, ''), setup: undefined });
     if (opt['sign-in']) setSignInUrl(dir, opt['sign-in']);
+    if (other) await leave();
     sayKept(await beginAudit(dir));
     say('Ready. Settings are in .uxmate/config.json');
     if (gitignore) say('Added ".uxmate/*" and "!.uxmate/memory.json" to .gitignore, so screenshots and results stay out of git and only memory is shared.');
@@ -147,7 +157,7 @@ const commands = {
     if (ios) verifiedBuild(dir, config.ios);
     if (ios && opt.url) throw new Error('An iPhone app has no sign-in address. Leave out --url');
     if (opt.done && !await confirmSignIn(dir)) throw new Error('Nobody is signing in. Run "uxmate login" first.');
-    if (opt.url) setSignInUrl(dir, opt.url);
+    if (opt.url) setSignInUrl(dir, onChosen(opt.url, config));
     const page = await serving(dir), now = (await signInStatus(dir))?.state;
     if (now === 'done' && !opt.url) return say('Already signed in.');
     // There is only ever one place to sign in: the live page when it is up, and Chrome directly when it is not.

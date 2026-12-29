@@ -210,15 +210,15 @@ test('the live page asks for the sign-in, holds the crawl until it is there, and
   const page = await browser.newPage({ reducedMotion: 'reduce' });
   await page.goto(`http://127.0.0.1:${up.port}/?t=${up.token}`);
   await page.getByRole('heading', { name: 'Sign in to Sample project' }).waitFor();
-  assert.equal(await page.getByLabel('Sign-in page').inputValue(), app.url);
+  assert.equal(await page.getByLabel('Address').inputValue(), app.url);
   // The first window is closed again without signing in. The page says so, and offers another.
   let tries = 0; const opens = (...a) => (tries++ ? signsIn : person(async p => { await p.getByRole('link', { name: 'Verify' }).waitFor(); await p.close(); }))(...a);
   await holder(t, dir, { launch: opens });
   await page.locator('#signin').getByText('The window was closed').waitFor();
-  await page.getByLabel('Sign-in page').fill('ftp://nope');
+  await page.getByLabel('Address').fill('ftp://nope');
   await page.getByRole('button', { name: /with Chrome|again in Chrome/ }).click();
   await page.locator('#signin').getByText('is not an address to sign in at').waitFor();
-  await page.getByLabel('Sign-in page').fill('/enter');
+  await page.getByLabel('Address').fill('/enter');
   await page.getByRole('button', { name: /with Chrome|again in Chrome/ }).click();
   await page.locator('#signin').getByText('Over to Chrome').waitFor();
   const [r] = await Promise.all([run(dir, 'crawl'), page.locator('#signin').getByText('You\u2019re in').waitFor()]);
