@@ -8,7 +8,7 @@ const spotOf = (...parts) => parts.join('/');
 /** Every problem of a workflow at every size of screen, worst first, and the ideas testers had. */
 const problemsOf = w => [...w.all, ...w.found].flatMap(s => s.friction.map(f => ({ w, s, f, spot: spotOf(w.id, s.id, f.problem) }))).sort((a, b) => RANK[a.f.severity] - RANK[b.f.severity]);
 const isIdea = p => p.s.found === 'idea';
-const asProblem = p => ({ stepId: p.s.id, problem: p.f.problem, idea: isIdea(p) });
+const asProblem = p => ({ stepId: p.s.id, problem: p.f.problem, was: p.f.was, idea: isIdea(p) });
 const wanted = p => standOf(p.w).wants(asProblem(p));
 /** The problems the agent is asked to fix, worst first. */
 const chosen = w => { const { fixes } = standOf(w); return problemsOf(w).filter(p => fixes.some(f => f.stepId === p.s.id && f.problem === p.f.problem)); };

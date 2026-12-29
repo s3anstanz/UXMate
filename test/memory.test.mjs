@@ -9,9 +9,9 @@ import { carriedDecisions, describeMemory, ignoreIssue, improvementStatus } from
 import { finish } from '../skills/uxmate/scripts/lib/finish.mjs';
 import { beginAudit } from '../skills/uxmate/scripts/lib/live.mjs';
 import { report } from '../skills/uxmate/scripts/lib/report.mjs';
-import { approveFirstRound, boardData, decisionsNow, skipsFrom, submit } from '../skills/uxmate/scripts/lib/review.mjs';
+import { approveFirstRound, boardData, decisionsNow, send, skipsFrom, submit } from '../skills/uxmate/scripts/lib/review.mjs';
 import { startReview } from '../skills/uxmate/scripts/lib/reviewing.mjs';
-import { hasState, readState, writeState } from '../skills/uxmate/scripts/lib/state.mjs';
+import { hasState, readState, workflowHash, writeState } from '../skills/uxmate/scripts/lib/state.mjs';
 import { flow, step, proposal, projectWith, PNG } from './helpers.mjs';
 
 const d = (verdict, more = {}) => ({ verdict, comment: '', testCurrent: false, ...more });
@@ -352,6 +352,30 @@ test('the board shows before and after, visual changes, and what was settled bef
   await visit(/Flow calm/);
   await page.getByText('You checked this before, and nothing has changed.').waitFor();
   await page.getByRole('heading', { name: 'Saved, not sent yet' }).waitFor();
+});
+
+test('a skip counts for a bug a tester worded in another way, in the report and until the person asks for the fix', async t => {
+  const way = d('bad_ux', { proposal: 'keep_current' }), dir = firstRun([flow('a')], { a: way }, [bug('one')]);
+  submit(dir, { action: 'approve', decisions: { a: { ...way, skipped: skipsFrom(dir, 'a', ['Bug one']) } } });
+  assign(dir); writeState(dir, 'findings/again', bug('again', { title: 'Other words', issueId: 'issue-1' })); report(dir);
+  const browser = await launchBrowser(process.cwd()); t.after(() => browser.close()); const page = await browser.newPage({ reducedMotion: 'reduce' });
+  const copied = async file => {
+    await page.goto(`file://${join(dir, '.uxmate', file)}`); const frame = page.frameLocator('iframe'); await frame.locator('html[data-ready]').waitFor();
+    await page.evaluate(() => { document.querySelector('iframe').contentWindow.navigator.clipboard.writeText = async text => { window.copied = text; }; });
+    await frame.getByRole('button', { name: 'Copy review' }).first().click(); await page.waitForFunction(() => window.copied); return page.evaluate(() => window.copied);
+  };
+  assert.match(await copied('report.html'), /Skip — Other words/); finish(dir); assert.match(await copied('runs/2/report.html'), /Skip — Other words/);
+  // In the next audit it has a third name, and this time the person wants it fixed.
+  submit(dir, { action: 'approve', kept: decisionsNow(dir) }); assign(dir); writeState(dir, 'findings/third', bug('third', { title: 'Third name', issueId: 'issue-1' }));
+  const go = (fixes, skipped) => send(dir, { run: 3, workflows: [{ id: 'a', hash: workflowHash([flow('a')]), decision: way, fixes, skipped }] }), p = { stepId: 'found-third', problem: 'Third name' }, before = readState(dir, 'memory'), undo = () => { rmSync(join(dir, '.uxmate', 'line.json')); writeState(dir, 'memory', before); }, skips = () => readState(dir, 'memory').skips.a;
+  go([], [p]); assert.deepEqual(skips(), [{ ...p, was: 'Bug one' }]); undo();
+  writeState(dir, 'memory', { ...before, skips: { a: [{ stepId: 'found-again', problem: 'Other words', was: 'Bug one' }] } });
+  go([p], []); assert.deepEqual(skips(), [], 'no earlier name keeps it skipped'); undo();
+  // Two testers report the same bug, and the person skips only one of the two.
+  writeState(dir, 'findings/twin', bug('twin', { title: 'Twin', issueId: 'issue-1' })); const twin = { stepId: 'found-twin', problem: 'Twin' };
+  assert.deepEqual(skipsFrom(dir, 'a', ['Twin']), [twin]); assert.deepEqual(skipsFrom(dir, 'a', ['Twin', 'Third name']).map(s => s.was), ['Bug one', 'Bug one']);
+  go([p], [twin]); assert.deepEqual(skips(), [twin], 'the bug itself is not skipped');
+  assert.deepEqual(report(dir).leftAlone, []);
 });
 
 test('the board asks again about a workflow that stopped working', async t => {

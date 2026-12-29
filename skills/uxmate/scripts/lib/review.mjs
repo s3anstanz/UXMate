@@ -12,9 +12,10 @@ import { PHONE, phonesFor } from './drivers/web.mjs';
 import { compareFlows } from './compare.mjs';
 import { isVerified } from './evidence.mjs';
 import { carriedDecisions, keepSkips, loadMemory, markedAccurate, remember, reopened, skipsOf } from './memory.mjs';
-import { forget, isSent, joinLine, lineNow, loadLine, settle, settleLine, stillOpen, testedSoFar, workflowsNow } from './line.mjs';
-import { isAbout, isSettled, isTested, listed, pathOf, placeOf, standing } from './standing.mjs';
+import { forget, isSent, joinLine, lineNow, loadLine, settle, settleLine, stillOpen, testedSoFar, withNames, workflowsNow } from './line.mjs';
+import { isSettled, isTested, isSame, listed, pathOf, placeOf, standing, toSkip } from './standing.mjs';
 import { doubt } from './report.mjs';
+import { wasOf } from './testing.mjs';
 import { screenshot } from './results.mjs';
 import { hasState, listState, readState, stateDir, workflowHash, writeState } from './state.mjs';
 
@@ -23,9 +24,9 @@ export const LENSES = ['ux', 'happy', 'edge', 'accessibility', 'device'];
 
 /** What a tester found, in the shape of a step with one problem, so the board and the fix requests treat both alike. */
 export function foundStep(f) {
-  const { id, title, state, severity, steps, expected, actual, screenshot, phone, again, code } = f, shot = screenshot ? { screenshot } : { missed: 'The tester left no picture' };
+  const { id, title, state, severity, steps, expected, actual, screenshot, phone, again, code, was } = f, shot = screenshot ? { screenshot } : { missed: 'The tester left no picture' };
   return { id: `found-${id}`, label: title, found: state === 'ux' ? 'idea' : 'bug', next: [], ...(phone ? { phone: shot } : shot),
-    friction: [{ problem: title, why: actual, severity, expected, steps, verified: true, ...(state === 'checking' ? { once: true } : {}), ...(again ? { again } : {}), ...(phone ? { only: 'phone' } : {}), ...(code ? { code } : {}) }] };
+    friction: [{ problem: title, why: actual, severity, expected, steps, verified: true, ...(state === 'checking' ? { once: true } : {}), ...(again ? { again } : {}), ...(phone ? { only: 'phone' } : {}), ...(code ? { code } : {}), ...(was ? { was } : {}) }] };
 }
 
 /** A fix request for one flagged problem, ready to paste into any coding agent. The board shows the same text under "What your agent gets". */
@@ -132,25 +133,25 @@ export function decisionsNow(dir) {
  */
 export function skipsFrom(dir, id, texts) {
   const w = readState(dir, 'workflows').workflows.find(w => w.id === id), flat = s => s.replace(/\s+/g, ' ').trim();
-  const { issues } = loadMemory(dir), tests = shownBugs(dir, id).map(f => ({ s: foundStep(f), idea: f.state === 'ux' || f.kind === 'ux', unsure: f.state === 'checking', known: issues.find(i => i.id === f.issueId)?.title }));
-  const spots = [...w.steps.map(s => ({ s })), ...tests].flatMap(({ s, idea, unsure, known }) => s.friction.map(f => ({ stepId: s.id, problem: f.problem, idea, unsure, known, places: [undefined, 'phone', 'desktop'].map(only => flat(`${f.problem} (${placeOf(s, only)})`)) })));
+  const tests = shownBugs(dir, id).map(f => ({ s: foundStep(f), idea: f.state === 'ux' || f.kind === 'ux', unsure: f.state === 'checking' }));
+  const spots = [...w.steps.map(s => ({ s })), ...tests].flatMap(({ s, idea, unsure }) => s.friction.map(f => ({ stepId: s.id, problem: f.problem, was: f.was, idea, unsure, places: [undefined, 'phone', 'desktop'].map(only => flat(`${f.problem} (${placeOf(s, only)})`)) })));
   const picked = new Set();
   if (texts.length !== 1 || flat(texts[0]) !== 'none') for (const text of texts.map(flat)) {
     const same = spots.filter(p => flat(p.problem) === text), hits = same.length ? same : spots.filter(p => p.places.includes(text));
     if (!hits.length) throw new Error(`"${w.title}" has no problem "${text}". ${spots.length ? `It has: ${[...new Set(spots.map(p => p.problem))].join('; ')}` : 'It has none'}`);
     hits.forEach(p => picked.add(p));
   }
-  const gone = skipsNow(dir, id).filter(s => !spots.some(p => !p.unsure && (isAbout(s, p, w) || p.known === s.problem)));
-  return [...[...picked].filter(p => !p.idea).flatMap(({ stepId, problem, known }) => [problem, known].filter((n, i, all) => n && all.indexOf(n) === i).map(problem => ({ stepId, problem }))), ...gone];
+  const gone = skipsNow(dir, id).filter(s => !spots.some(p => !p.unsure && isSame(s, p, w)));
+  return [...toSkip([...picked].filter(p => !p.idea), spots.filter(p => !p.idea && !p.unsure && !picked.has(p))), ...gone];
 }
 /** The bugs and ideas from testing that the latest board shows on a workflow. One that only its finder saw (`checking`) may not be on it. Once a run is saved they are in its folder, until something new is recorded. */
 function shownBugs(dir, id) {
   if (hasState(dir, 'assignments')) return (testedSoFar(dir)[id]?.found ?? []).filter(f => f.state !== 'unconfirmed');
   if (!justSaved(dir)) return [];
-  const run = join(stateDir(dir), 'runs', String(loadMemory(dir).run - 1)), read = f => JSON.parse(readFileSync(join(run, f), 'utf8'));
+  const { run: next, issues } = loadMemory(dir), run = join(stateDir(dir), 'runs', String(next - 1)), read = f => JSON.parse(readFileSync(join(run, f), 'utf8'));
   if (!existsSync(join(run, 'findings')) || !existsSync(join(run, 'assignments.json'))) return [];
   const own = new Set(read('assignments.json').assignments.filter(a => a.workflowId === id).map(a => a.id));
-  return readdirSync(join(run, 'findings')).filter(f => f.endsWith('.json')).map(f => read(join('findings', f))).filter(f => own.has(f.assignmentId) && (f.kind === 'ux' || !doubt(f)));
+  return readdirSync(join(run, 'findings')).filter(f => f.endsWith('.json')).map(f => read(join('findings', f))).filter(f => own.has(f.assignmentId) && (f.kind === 'ux' || !doubt(f))).map(f => ({ ...f, ...wasOf(f, issues) }));
 }
 const skipsNow = (dir, id) => loadLine(dir).items.find(i => i.id === id)?.skipped ?? skipsOf(loadMemory(dir), id);
 
@@ -208,8 +209,9 @@ export function send(dir, { run, workflows = [], added = [], notes = '' }) {
     // With changed steps the parcel names no problems, but the person may have chosen on the board. What they said nothing about stays as it was.
     const pick = p => marks?.picks[`${id}/${p.stepId}/${p.problem}`], found = (tests[id]?.found ?? []).filter(x => x.state !== 'ux').map(x => ({ stepId: foundStep(x).id, problem: x.title }));
     const picks = redo ? [...listed(was), ...found].filter(p => pick(p) !== undefined) : [], off = [...skips, ...picks.filter(p => !pick(p))];
-    const said = p => [...off, ...picks, ...fixes].some(x => isAbout(p, x, was));
-    const skipped = left[id] = [...off, ...(last?.skipped ?? skipsOf(memory, id)).filter(p => !said(p))].map(({ stepId, problem }) => ({ stepId, problem }));
+    const names = list => withNames(list, tests[id]?.found), answered = names([...off, ...picks, ...fixes]), wanted = names([...fixes, ...picks.filter(pick)]);
+    const said = p => answered.some(x => isSame(p, x, was));
+    const skipped = left[id] = [...toSkip(names(off), wanted), ...(last?.skipped ?? skipsOf(memory, id)).filter(p => !said(p))];
     if (redo) accurate[id] = false; else now[id] = { ...decision, skipped };
     if (decision?.verdict === 'not_real') { out.push(id); continue; }
     items.push({ id, test: !redo && isTested(decision), steps: pathOf(w), ...(redo ? {} : { decision }), ...(marks ? { marks } : {}), ...(edit ? { was, became: structuredClone(w), edit } : {}), had: { ...(memory.verdicts[id] ? { verdict: memory.verdicts[id] } : {}), ...(memory.accurate?.[id] ? { accurate: memory.accurate[id] } : {}), ...(memory.skips?.[id] ? { skips: memory.skips[id] } : {}), improvements: memory.improvements.filter(i => i.workflowId === id) }, notes, skipped,

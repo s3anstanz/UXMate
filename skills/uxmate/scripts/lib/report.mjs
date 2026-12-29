@@ -112,7 +112,7 @@ export function report(dir, { issueIds } = {}) {
   // A bug that testing shows is in its own list already. It is named here as well when the person chose to leave it.
   for (const f of [...bugs, ...known, ...unconfirmed]) {
     const w = workflows.find(w => w.id === about(f)), p = { workflowId: w?.id, stepId: `found-${f.id}`, problem: f.title };
-    if (w && leaves(w, p) && !leftAlone.some(x => x.workflowId === p.workflowId && x.problem === p.problem)) leftAlone.push(p);
+    if (w && leaves(w, { ...p, was: issueOf(f)?.title }) && !leftAlone.some(x => x.workflowId === p.workflowId && x.problem === p.problem)) leftAlone.push(p);
   }
   const out = { partial: target, bugs, known, fixed, repaired, open, leftAlone, ignored, ux, unconfirmed, untested, improvements };
 

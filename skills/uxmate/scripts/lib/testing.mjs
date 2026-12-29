@@ -20,6 +20,9 @@ function pictureOf({ evidence, device }) {
   return { ...(screenshot ? { screenshot } : {}), phone: /phone|mobile/i.test(device ?? '') || /\/phone\//.test(screenshot ?? '') };
 }
 
+/** The name a finding has in memory, when a tester worded it in another way. */
+export const wasOf = (f, issues) => { const was = issues.find(i => i.id === f.issueId)?.title; return was && was !== f.title ? { was } : {}; };
+
 /** What testing has shown so far: for each tested workflow, its checks and the findings, newest first. `again` marks one from an earlier round, not tested again yet. */
 export function testing(dir) {
   if (!hasState(dir, 'assignments')) return {};
@@ -32,7 +35,7 @@ export function testing(dir) {
     const result = results.find(r => r.assignmentId === a.id);
     w.checks.push({ name: LENS[a.lens], outcome: result?.outcome ?? null, done: !whyUndone(a, result, now), ...(a.issueId ? { issueId: a.issueId } : {}) });
     w.found.push(...findings.filter(f => f.assignmentId === a.id).map(f => withCode(dir, f)).map(f => ({
-      id: f.id, check: LENS[a.lens], title: f.title, severity: f.severity, steps: f.steps, expected: f.expected, actual: f.actual, at: f.at, known: !!known(f), ...(f.issueId ? { issueId: f.issueId } : {}), ...(f.again ? { again: true } : {}), ...pictureOf(f), ...(f.code ? { code: f.code } : {}),
+      id: f.id, check: LENS[a.lens], title: f.title, severity: f.severity, steps: f.steps, expected: f.expected, actual: f.actual, at: f.at, known: !!known(f), ...(f.issueId ? { issueId: f.issueId } : {}), ...wasOf(f, issues), ...(f.again ? { again: true } : {}), ...pictureOf(f), ...(f.code ? { code: f.code } : {}),
       // A bug counts once somebody other than its finder repeats it, exactly as in the report.
       state: f.kind === 'ux' ? 'ux' : !f.reproduction || f.reproduction.reproduced && doubt(f) ? 'checking' : doubt(f) ? 'unconfirmed' : 'confirmed',
     })));

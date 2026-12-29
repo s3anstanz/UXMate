@@ -128,7 +128,7 @@ test('a repeat crawl keeps marks; seeds reach unlinked pages', async t => {
 
 test('a sign-in in the address is refused, and one for the browser\'s own prompt is never saved', async t => {
   const dir = tempProject(), saved = () => readFileSync(join(dir, '.uxmate', 'config.json'), 'utf8'), before = saved();
-  for (const url of ['http://ada:s3cret@localhost:3000', 'http://s3cret@localhost:3000', 'ada:s3cret@localhost:3000']) for (const key of ['baseUrl', 'signInUrl'])
+  for (const url of ['http://ada:s3cret@localhost:3000', 'http://s3cret@localhost:3000', 'ada:s3cret@localhost:3000', ' http://ada:s3cret@localhost:3000', 'http:/ada:s3cret@localhost:3000', 'http:///ada:s3cret@localhost:3000', 'ht\ntp://ada:s3cret@localhost:3000', '\\\\ada:s3cret@localhost:3000']) for (const key of ['baseUrl', 'signInUrl'])
     assert.throws(() => writeState(dir, 'config', { ...readState(dir, 'config'), [key]: url }), e => e.message.includes(`config.${key} has a user name or password`) && !e.message.includes('s3cret'));
   assert.equal(saved(), before);
   assert.throws(() => writeState(dir, 'config', { ...readState(dir, 'config'), basicAuth: { username: 'ada', password: 's3cret' } }), /name of an environment variable/);

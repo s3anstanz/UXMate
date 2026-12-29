@@ -3,10 +3,10 @@ import { join } from 'node:path';
 import { designWaits } from './designing.mjs';
 import { useWaits } from './using.mjs';
 import { loadLine } from './line.mjs';
-import { loadMemory, skipsOf } from './memory.mjs';
+import { loadMemory } from './memory.mjs';
 import { clearOldRecordings } from './recordings.mjs';
 import { report } from './report.mjs';
-import { hasState, listPending, listState, readState, stateDir, writeState } from './state.mjs';
+import { hasState, readState, stateDir, writeState } from './state.mjs';
 
 const ARCHIVED = ['findings', 'results', 'assignments.json', 'approval.json', 'review-feedback.md', 'review-draft.json', 'line.json', 'earlier', 'looks.json', 'report.md', 'report.html'];
 
@@ -79,11 +79,7 @@ export function finish(dir) {
   const r = report(dir, { issueIds }), memory = loadMemory(dir), { run } = memory;
   const { assignments } = readState(dir, 'assignments');
   const workflowOf = f => assignments.find(a => a.id === f.assignmentId)?.workflowId ?? 'unknown';
-  const seen = [...listState(dir, 'findings'), ...listPending(dir)];
   for (const i of memory.issues) {
-    // Testers may word a known bug in another way. Skipping it under one name skips it under both.
-    const names = [i.title, ...seen.filter(f => f.issueId === i.id).map(f => f.title)], skips = skipsOf(memory, i.workflowId);
-    if (names.length > 1 && skips.some(s => names.includes(s.problem))) memory.skips = { ...memory.skips, [i.workflowId]: [...skips, ...names.filter((n, at) => names.indexOf(n) === at && !skips.some(s => s.problem === n)).map(problem => ({ stepId: 'found', problem }))] };
     if (r.known.some(k => k.id === i.id)) Object.assign(i, { status: 'open', lastRun: run });
     else if (r.fixed.some(k => k.id === i.id)) i.status = 'fixed';
   }

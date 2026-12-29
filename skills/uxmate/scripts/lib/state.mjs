@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, writeFileSync, renameSync, readdirSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { dirname, join } from 'node:path';
-import { withoutSignIn } from './shape.mjs';
+import { hasSignIn, withoutSignIn } from './shape.mjs';
 
 export const stateDir = dir => join(dir, '.uxmate');
 const ID = /^[A-Za-z0-9][\w-]*$/;
@@ -16,7 +16,7 @@ const num = is(v => Number.isFinite(v), 'a number');
 const count = is(v => Number.isInteger(v) && v > 0, 'a whole number above 0');
 const area = is(v => typeof v === 'string' && /^(\/[^/]|\?[^=&]+)/.test(v), 'a path such as "/admin", or a query such as "?team="');
 /** What is in an address ends up in screenshots, state files and the report, so a sign-in may not be in one. */
-const address = (v, at, out) => { str(v, at, out); if (/^([a-z][\w+.-]*:)?(\/\/)?[^/?#]*@/i.test(v)) out.push(`${at} has a user name or password in the address, which would end up in the report. Take it out. If the browser asks for one before the app opens, use "basicAuth", as references/schemas.md shows`); };
+const address = (v, at, out) => { str(v, at, out); if (typeof v === 'string' && hasSignIn(v)) out.push(`${at} has a user name or password in the address, which would end up in the report. Take it out. If the browser asks for one before the app opens, use "basicAuth", as references/schemas.md shows`); };
 const secret = is(v => typeof v === 'string' && /^\$[A-Z_][A-Z0-9_]*$/.test(v), 'the name of an environment variable, such as "$APP_PASSWORD"');
 const bool = is(v => typeof v === 'boolean', 'true or false');
 const any = () => {};
@@ -33,8 +33,8 @@ const obj = shape => (v, at, out) => {
   }
 };
 
-/** A problem on one step. The same words on another step are another problem. */
-const problemAt = obj({ stepId: id, problem: text });
+/** A problem on one step. The same words on another step are another problem. `was` is the name a bug has in memory, when a tester worded it in another way. */
+const problemAt = obj({ stepId: id, problem: text, 'was?': text });
 const decision = obj({ verdict: one('right', 'bad_ux', 'not_real'), 'accurate?': bool, comment: str, 'proposal?': one('accept', 'retry', 'keep_current'), testCurrent: bool, 'on?': one('phone', 'desktop'), 'skipped?': list(problemAt) });
 const severity = one('critical', 'high', 'medium', 'low');
 const locator = { 'role?': str, 'name?': str, 'accessibilityIdentifier?': text, 'container?': text };

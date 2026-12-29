@@ -3,6 +3,13 @@ export function withoutSignIn(url, base) {
   try { const u = new URL(url, base); if (!u.username && !u.password) return u.href; u.username = u.password = ''; return u.href; } catch { return url; }
 }
 
+/** Whether an address has a user name or password in it, also when it is written in an odd way that a browser still opens. */
+export function hasSignIn(url) {
+  // On its own and as a link on a page, because the two can be read differently.
+  for (const base of [undefined, 'http://app']) try { const u = new URL(url, base); if (u.username || u.password) return true; } catch { /* the words can still show it */ }
+  return /^([a-z][\w+.-]*:)?(\/\/)?[^/?#]*@/i.test(url.trim());
+}
+
 /** Same page, same key. Plain anchors are dropped; "#/route" addresses are kept. */
 export function normalise(url, base) {
   const u = new URL(withoutSignIn(url, base));
