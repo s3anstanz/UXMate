@@ -23,7 +23,7 @@ export function reopened(dir, workflows) {
       && !confirmed.some(f => f.issueId === i.id) && !checks.some(c => c.issueId === i.id && c.done && c.outcome === 'passed'));
     // A bug is on no step, so its words alone say whether it was skipped.
     const left = (problem, was) => isLeft({ stepId: 'found', problem, was }, w, { decision: v, skipped: skipsOf(memory, w.id) });
-    const failed = failing(w), bugs = [...new Set([...confirmed, ...open].filter(b => !left(b.title, b.was)).map(b => b.title))];
+    const failed = failing(w), bugs = [...new Set([...confirmed, ...open.map(i => ({ title: i.title, bug: true }))].filter(b => !left(b.bug ? undefined : b.title, b.bug ? b.title : b.was)).map(b => b.title))];
     return failed.length || bugs.length ? [[w.id, { failed, bugs }]] : [];
   }));
 }

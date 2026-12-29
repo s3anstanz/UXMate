@@ -141,7 +141,7 @@ export function skipsFrom(dir, id, texts) {
     if (!hits.length) throw new Error(`"${w.title}" has no problem "${text}". ${spots.length ? `It has: ${[...new Set(spots.map(p => p.problem))].join('; ')}` : 'It has none'}`);
     hits.forEach(p => picked.add(p));
   }
-  const gone = skipsNow(dir, id).filter(s => !spots.some(p => !p.unsure && isSame(s, p, w)));
+  const gone = skipsNow(dir, id).filter(s => !spots.some(p => !p.unsure && isSame({ ...s, only: false }, p, w)));
   return [...toSkip([...picked].filter(p => !p.idea), spots.filter(p => !p.idea && !p.unsure && !picked.has(p))), ...gone];
 }
 /** The bugs and ideas from testing that the latest board shows on a workflow. One that only its finder saw (`checking`) may not be on it. Once a run is saved they are in its folder, until something new is recorded. */
@@ -210,7 +210,7 @@ export function send(dir, { run, workflows = [], added = [], notes = '' }) {
     const pick = p => marks?.picks[`${id}/${p.stepId}/${p.problem}`], found = (tests[id]?.found ?? []).filter(x => x.state !== 'ux').map(x => ({ stepId: foundStep(x).id, problem: x.title }));
     const picks = redo ? [...listed(was), ...found].filter(p => pick(p) !== undefined) : [], off = [...skips, ...picks.filter(p => !pick(p))];
     const names = list => withNames(list, tests[id]?.found), answered = names([...off, ...picks, ...fixes]), wanted = names([...fixes, ...picks.filter(pick)]);
-    const said = p => answered.some(x => isSame(p, x, was));
+    const said = p => answered.some(x => isSame({ ...p, only: false }, x, was));
     const skipped = left[id] = [...toSkip(names(off), wanted), ...(last?.skipped ?? skipsOf(memory, id)).filter(p => !said(p))];
     if (redo) accurate[id] = false; else now[id] = { ...decision, skipped };
     if (decision?.verdict === 'not_real') { out.push(id); continue; }

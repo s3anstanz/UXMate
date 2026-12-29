@@ -21,10 +21,14 @@ export const isAbout = (fix, p, w) => fix.problem === p.problem && (fix.stepId =
  */
 export const pathOf = w => w.steps.map(s => [s.label, s.action?.type, s.action?.url, ...s.next.map(n => `${n.label}: ${n.to}`)].filter(Boolean).join('\n'));
 export const samePath = (item, w) => JSON.stringify(item.steps) === JSON.stringify(pathOf(w));
-/** Whether two problems are the same one. Testers may word a known bug in another way, and `was` is then the name it has in memory. */
-export const isSame = (a, b, w) => [a.problem, a.was].some(x => x && [b.problem, b.was].some(y => isAbout({ ...a, problem: x }, { ...b, problem: y }, w)));
-/** The problems to skip as they are saved. When the person wants another report of the same bug fixed, only these words are skipped and not the bug. */
-export const toSkip = (problems, wanted) => problems.map(({ stepId, problem, was }) => ({ stepId, problem, ...(was && !wanted.some(x => [x.problem, x.was].includes(was)) ? { was } : {}) }));
+/**
+ * Whether two problems are the same one. Testers may word a known bug in another way, and `was` is then the name it has in memory.
+ * A skip with `only` is about one report of a bug and no other, so there only its own words count.
+ */
+export const isSame = (a, b, w) => a.only || b.only ? isAbout(a, b, w) : [a.problem, a.was].some(x => x && [b.problem, b.was].some(y => isAbout({ ...a, problem: x }, { ...b, problem: y }, w)));
+/** The problems to skip, as they are saved. When the person wants another report of the same bug fixed, the bug itself is not skipped. */
+export const toSkip = (problems, wanted) => problems.map(({ stepId, problem, was }) => ({ stepId, problem, ...(was ? { was } : {}),
+  ...(wanted.some(x => (was || x.was) && x.problem !== problem && (x.was ?? x.problem) === (was ?? problem)) ? { only: true } : {}) }));
 /** `from` is a sent workflow, or a decision from before. Both keep the problems that were skipped. */
 export const wasSkipped = (from, p, w) => !!from.skipped?.some(s => isSame(s, p, w));
 /** Whether the person chose to leave a problem: in what they sent, or else in an answer that still counts or in any earlier version (`skipped`). The board and the report both ask here. */

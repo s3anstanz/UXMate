@@ -33,8 +33,8 @@ const obj = shape => (v, at, out) => {
   }
 };
 
-/** A problem on one step. The same words on another step are another problem. `was` is the name a bug has in memory, when a tester worded it in another way. */
-const problemAt = obj({ stepId: id, problem: text, 'was?': text });
+/** A problem on one step. The same words on another step are another problem. `was` is the name a bug has in memory, when a tester worded it in another way, and `only` marks a skip of one report of a bug. */
+const problemAt = obj({ stepId: id, problem: text, 'was?': text, 'only?': bool });
 const decision = obj({ verdict: one('right', 'bad_ux', 'not_real'), 'accurate?': bool, comment: str, 'proposal?': one('accept', 'retry', 'keep_current'), testCurrent: bool, 'on?': one('phone', 'desktop'), 'skipped?': list(problemAt) });
 const severity = one('critical', 'high', 'medium', 'low');
 const locator = { 'role?': str, 'name?': str, 'accessibilityIdentifier?': text, 'container?': text };
@@ -297,11 +297,16 @@ export function listState(dir, folder) {
 /** Findings of an earlier round that no test has settled yet. One that was recorded again counts as new. */
 export const listPending = dir => listState(dir, 'pending').filter(f => !hasState(dir, `findings/${f.id}`));
 
+/** The settings as they are now, without a sign-in in an address. New settings can so repair a file that readState refuses. */
+export function savedConfig(dir) {
+  const config = hasState(dir, 'config') ? parsed(fileFor(dir, 'config'), 'config') : {};
+  for (const x of [config, config.chosen]) for (const key of ['baseUrl', 'signInUrl']) if (x?.[key]) x[key] = hasSignIn(x[key]) ? withoutSignIn(x[key]).replace(/\/$/, '') : x[key];
+  return config;
+}
+
 export function initProject(dir, settings = {}) {
   const defaults = { platform: 'web', allowedHosts: [], allowDestructive: false, maxPages: 100, maxPerRoute: 3, maxWorkflows: 20 };
-  const current = hasState(dir, 'config') ? parsed(fileFor(dir, 'config'), 'config') : {}; // new settings can repair a file that readState refuses
-  if (current.signInUrl) current.signInUrl = withoutSignIn(current.signInUrl);
-  writeState(dir, 'config', { ...defaults, ...current, ...settings });
+  writeState(dir, 'config', { ...defaults, ...savedConfig(dir), ...settings });
   // The whole folder is already ignored, for example in .git/info/exclude: leave the project's own file alone.
   // A rule for only some of the files is not enough, because screenshots would still be open to a commit.
   try { execFileSync('git', ['check-ignore', '-q', '.uxmate/'], { cwd: dir, stdio: 'ignore' }); return { gitignore: false }; } catch { /* not ignored, or not a repository */ }

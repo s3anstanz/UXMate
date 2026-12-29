@@ -1,12 +1,14 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import { createServer } from 'node:http';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { startSampleApp } from '../sample-app/server.mjs';
 import { crawl } from '../skills/uxmate/scripts/lib/crawl.mjs';
 import { openWeb } from '../skills/uxmate/scripts/lib/drivers/web.mjs';
-import { initProject, readState, writeState } from '../skills/uxmate/scripts/lib/state.mjs';
+import { readState, writeState } from '../skills/uxmate/scripts/lib/state.mjs';
 import { walk } from '../skills/uxmate/scripts/lib/walk.mjs';
 import { flow, step, tempProject } from './helpers.mjs';
 
@@ -155,5 +157,7 @@ test('a sign-in in the address is refused, and one for the browser\'s own prompt
   // A project from before this rule is repaired with a new address.
   writeFileSync(join(dir, '.uxmate', 'config.json'), saved().replace(/"baseUrl": "http:..(.*?)"/, '"baseUrl": "http://ada:s3cret@$1", "signInUrl": "http://ada:s3cret@$1/login"'));
   assert.throws(() => readState(dir, 'config'), /has a user name or password/);
-  initProject(dir, { baseUrl: 'http://localhost:3000' }); assert.equal(readState(dir, 'config').baseUrl, 'http://localhost:3000'); assert.ok(!saved().includes('s3cret'));
+  const old = JSON.parse(saved()); writeFileSync(join(dir, '.uxmate', 'config.json'), JSON.stringify({ ...old, chosen: { baseUrl: old.baseUrl, signInUrl: old.signInUrl } }));
+  execFileSync(process.execPath, [fileURLToPath(new URL('../skills/uxmate/scripts/uxmate.mjs', import.meta.url)), 'init', '--url', 'http://localhost:3000'], { cwd: dir });
+  assert.equal(readState(dir, 'config').baseUrl, 'http://localhost:3000'); assert.ok(!saved().includes('s3cret'));
 });

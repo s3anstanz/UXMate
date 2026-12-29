@@ -30,7 +30,7 @@ import { verifiedBuild } from './lib/drivers/ios-build.mjs';
 import { checkIos, choosePhone, fixNext, runProgram } from './lib/setup-ios.mjs';
 import { serveSignIn } from './lib/signin.mjs';
 import { describeStyles, inventory } from './lib/styles.mjs';
-import { hasState, initProject, listState, readState, writeState } from './lib/state.mjs';
+import { hasState, initProject, listState, readState, savedConfig, writeState } from './lib/state.mjs';
 import { update } from './lib/update.mjs';
 import { VERSION } from './lib/version.mjs';
 import { repeatsNames, UNIQUE, walk } from './lib/walk.mjs';
@@ -118,7 +118,7 @@ const commands = {
     say('Test backend confirmed for this build.');
   },
   async init() {
-    const before = hasState(dir, 'config') ? readState(dir, 'config') : {};
+    const before = savedConfig(dir);
     /** A sign-in and a picture from another copy of the app say nothing about this one, also when the audit goes on. */
     const leave = async () => { await forgetSession(dir); rmSync(firstShot(dir), { force: true }); };
     if (opt.ios) {

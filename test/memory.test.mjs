@@ -373,9 +373,13 @@ test('a skip counts for a bug a tester worded in another way, in the report and 
   go([p], []); assert.deepEqual(skips(), [], 'no earlier name keeps it skipped'); undo();
   // Two testers report the same bug, and the person skips only one of the two.
   writeState(dir, 'findings/twin', bug('twin', { title: 'Twin', issueId: 'issue-1' })); const twin = { stepId: 'found-twin', problem: 'Twin' };
-  assert.deepEqual(skipsFrom(dir, 'a', ['Twin']), [twin]); assert.deepEqual(skipsFrom(dir, 'a', ['Twin', 'Third name']).map(s => s.was), ['Bug one', 'Bug one']);
-  go([p], [twin]); assert.deepEqual(skips(), [twin], 'the bug itself is not skipped');
-  assert.deepEqual(report(dir).leftAlone, []);
+  assert.deepEqual(skipsFrom(dir, 'a', ['Twin']), [{ ...twin, was: 'Bug one', only: true }]); assert.deepEqual(skipsFrom(dir, 'a', ['Twin', 'Third name']).map(s => s.was), ['Bug one', 'Bug one']);
+  go([p], [twin]); assert.deepEqual(skips(), [{ ...twin, was: 'Bug one', only: true }]);
+  assert.deepEqual(report(dir).leftAlone, [], 'the bug itself is not skipped'); undo();
+  // The same when the skipped one has the name from memory.
+  writeState(dir, 'findings/twin', bug('twin', { title: 'Bug one', issueId: 'issue-1' })); const same = { ...twin, problem: 'Bug one' };
+  assert.deepEqual(skipsFrom(dir, 'a', ['Bug one']), [{ ...same, only: true }]);
+  go([p], [same]); assert.deepEqual(skips(), [{ ...same, only: true }]); assert.deepEqual(report(dir).leftAlone, []);
 });
 
 test('the board asks again about a workflow that stopped working', async t => {
