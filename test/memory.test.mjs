@@ -4,14 +4,15 @@ import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, utimesSync, writeF
 import { join } from 'node:path';
 import { assign, assignSent, handoff } from '../skills/uxmate/scripts/lib/assign.mjs';
 import { compareFlows } from '../skills/uxmate/scripts/lib/compare.mjs';
-import { finishItem, takeBack, takeNext } from '../skills/uxmate/scripts/lib/line.mjs';
+import { finishItem, loadLine, takeBack, takeNext } from '../skills/uxmate/scripts/lib/line.mjs';
 import { launchBrowser } from '../skills/uxmate/scripts/lib/drivers/web.mjs';
-import { carriedDecisions, describeMemory, ignoreIssue, improvementStatus } from '../skills/uxmate/scripts/lib/memory.mjs';
+import { carriedDecisions, describeMemory, ignoreIssue, improvementStatus, loadMemory } from '../skills/uxmate/scripts/lib/memory.mjs';
 import { finish } from '../skills/uxmate/scripts/lib/finish.mjs';
 import { beginAudit } from '../skills/uxmate/scripts/lib/live.mjs';
 import { report } from '../skills/uxmate/scripts/lib/report.mjs';
 import { approveFirstRound, boardData, decisionsNow, send, skipsFrom, submit, withdraw, writeReviewMarkdown } from '../skills/uxmate/scripts/lib/review.mjs';
 import { startReview } from '../skills/uxmate/scripts/lib/reviewing.mjs';
+import { testing } from '../skills/uxmate/scripts/lib/testing.mjs';
 import { pathOf } from '../skills/uxmate/scripts/lib/standing.mjs';
 import { hasState, readState, workflowHash, writeState } from '../skills/uxmate/scripts/lib/state.mjs';
 import { flow, step, proposal, projectWith, PNG } from './helpers.mjs';
@@ -277,6 +278,104 @@ test('a finished report shows no answers this browser still holds', async t => {
   assert.equal(await done.getByRole('button', { name: /Ready to/ }).count(), 0); assert.equal(await done.getByRole('button', { name: /^Flow a\. No problems found/ }).count(), 1);
 });
 
+test('a bug that two testers report counts once, everywhere', () => {
+  const dir = projectWith([flow('a'), flow('b')]); submit(dir, { action: 'approve', decisions: { a: d('right'), b: d('right') } }); assign(dir);
+  const file = (id, more) => writeState(dir, `findings/${id}`, bug(id, more)), once = { reproduction: undefined };
+  file('one', { severity: 'low' }); file('two', { title: 'Same thing in other words', sameAs: 'one', assignmentId: 'a--edge', ...once }); file('three', { title: ' bug  ONE', assignmentId: 'a--device', severity: 'critical' });
+  file('idea', { kind: 'ux', title: 'Bug one', assignmentId: 'a--ux' }); file('other', { title: 'Bug one', assignmentId: 'b--happy' });
+  const r = report(dir); assert.deepEqual([r.bugs.map(f => f.id), r.ux.length, r.unconfirmed.length], [['three', 'other'], 1, 0], 'the worst proven one, an idea apart, and each workflow on its own');
+  const { found } = testing(dir).a; assert.deepEqual(found.map(f => f.id).sort(), ['idea', 'three']); assert.deepEqual(found.find(f => f.id === 'three').also.sort(), ['Bug one', 'Same thing in other words']);
+  finish(dir); assert.deepEqual(readState(dir, 'memory').issues.map(i => i.title), [' bug  ONE', 'Bug one', 'Bug one']);
+  // In the next audit one tester knows it as an old bug and the other does not.
+  nextRun(dir, {}); file('x', { title: 'Again', issueId: 'issue-1', ...once }); file('y', { title: 'New words', sameAs: 'x', assignmentId: 'a--edge' });
+  const later = report(dir); assert.deepEqual([later.bugs.length, later.known.map(i => i.id), later.unconfirmed.length], [0, ['issue-1'], 0]);
+  ignoreIssue(dir, 'issue-1', 'by design'); assert.deepEqual([report(dir).bugs.length, testing(dir).a.found.length], [0, 0]);
+});
+
+test('a fix for a bug two testers reported is done only when both checks are, whatever the next tester calls it', () => {
+  const start = () => { const dir = projectWith([flow('a')]); approveFirstRound(dir); assign(dir); for (const [id, lens] of [['one', 'happy'], ['two', 'edge']]) writeState(dir, `findings/${id}`, bug(id, { title: 'Bug one', assignmentId: `a--${lens}` }));
+    send(dir, { run: 1, workflows: [{ id: 'a', hash: workflowHash([flow('a')]), decision: d('right'), fixes: [{ stepId: 'found-one', problem: 'Bug one' }] }] }); takeNext(dir); assignSent(dir, 'a').forEach(j => result(dir, j.id, 'passed')); return dir; };
+  const gone = start(); assert.deepEqual(finishItem(gone, 'a').fixed, ['Bug one']); assert.deepEqual(report(gone).bugs, []);
+  const half = start(); result(half, 'a--edge', 'blocked', { notes: 'No network' }); const item = finishItem(half, 'a'); assert.deepEqual([item.fixed, item.back, report(half).bugs.length], [[], true, 1]);
+  const again = start(); writeState(again, 'findings/new', bug('new', { title: 'Other words', sameAs: 'one' })); assert.throws(() => finishItem(again, 'a'), /Still listed as a problem: Bug one/);
+});
+
+/** One round on workflow a: the person sends it with these answers, and testers then record these findings. The rest passes. */
+const roundOn = (dir, answers, found, note, blocked = []) => {
+  const last = loadLine(dir).items[0]?.sentAt; send(dir, { run: loadMemory(dir).run, workflows: [{ id: 'a', hash: workflowHash([flow('a')]), ...(last ? { sentAt: last } : {}), decision: d('right'), ...answers }] }); takeNext(dir);
+  assignSent(dir, 'a').forEach(j => result(dir, j.id, blocked.includes(j.lens) ? 'blocked' : 'passed', { notes: 'x' })); for (const [id, more] of found) writeState(dir, `findings/${id}`, bug(id, more)); return finishItem(dir, 'a', note);
+};
+const twins = (...found) => { const dir = projectWith([flow('a')]); approveFirstRound(dir); assign(dir); for (const [id, more] of found) writeState(dir, `findings/${id}`, bug(id, more)); return dir; };
+const two = { title: 'Bug two', sameAs: 'one', assignmentId: 'a--edge' }, askOne = { fixes: [{ stepId: 'found-one', problem: 'Bug one' }] }, bugsIn = dir => report(dir).bugs.map(f => f.title);
+
+test('a bug two testers reported stays one, and stays skipped, after its first report was put away', () => {
+  const dir = twins(['one']); roundOn(dir, askOne, [['x', { title: 'Words X', sameAs: 'one' }], ['y', { title: 'Words Y', sameAs: 'one', assignmentId: 'a--edge' }]], 'Not possible');
+  assert.deepEqual(bugsIn(dir), ['Words X']); assert.equal(testing(dir).a.found[0].also.includes('Bug one'), true, 'its first name is still known');
+  const left = twins(['one'], ['two', two]); roundOn(left, { skipped: [{ stepId: 'found-one', problem: 'Bug one' }] }, [['again', { title: 'Bug two', assignmentId: 'a--edge' }]]);
+  assert.deepEqual(report(left).leftAlone.map(p => p.problem), ['Bug two']); assert.deepEqual(boardData(left).reopened, {});
+});
+
+test('reports of one bug stay one when they name different reports of an earlier round', () => {
+  const dir = twins(['one'], ['two', two]); roundOn(dir, askOne, [['same', { title: 'Bug one' }], ['x', { title: 'Words X', sameAs: 'two', assignmentId: 'a--edge' }], ['y', { title: 'Words Y', sameAs: 'one', assignmentId: 'a--device' }]], 'Not possible');
+  assert.equal(bugsIn(dir).length, 1); finish(dir); assert.equal(readState(dir, 'memory').issues.length, 1);
+});
+
+test('a skipped bug that is saved under another title stays skipped in the next audit', () => {
+  const dir = twins(['one']); roundOn(dir, { skipped: [{ stepId: 'found-one', problem: 'Bug one' }] }, [['x', { title: 'Words X', sameAs: 'one' }]]); finish(dir);
+  assert.deepEqual([readState(dir, 'memory').issues.map(i => i.title), boardData(dir).reopened], [['Words X'], {}]);
+});
+
+test('neither an idea nor an unproven report takes the place of a bug whose check was blocked', () => {
+  const idea = twins(['one'], ['idea', { kind: 'ux', title: 'Bug one', assignmentId: 'a--edge' }]); assert.deepEqual([roundOn(idea, askOne, [], '', ['happy']).back, bugsIn(idea)], [true, ['Bug one']]);
+  const twice = twins(['one'], ['idea', { kind: 'ux', title: 'Bug one', assignmentId: 'a--edge' }]); roundOn(twice, askOne, [['idea2', { kind: 'ux', title: 'Bug one', assignmentId: 'a--edge' }]], 'No network', ['happy']); assert.deepEqual(bugsIn(twice), ['Bug one']);
+  const other = twins(['one']); assert.throws(() => roundOn(other, askOne, [['idea', { kind: 'ux', title: 'Bug one' }]]), /Still listed as a problem: Bug one/, 'still there, now called an idea');
+  const weak = twins(['one']); roundOn(weak, askOne, [['weak', { ...two, id: 'weak', reproduction: undefined }]], 'Nobody else could look', ['happy']); assert.deepEqual(bugsIn(weak), ['Bug one']);
+});
+
+test('a fix still counts when a worse report of the same bug came in while the person looked', () => {
+  const dir = twins(['one', { severity: 'low' }], ['two', two]); send(dir, { run: 1, workflows: [{ id: 'a', hash: workflowHash([flow('a')]), decision: d('right'), ...askOne }] });
+  assert.deepEqual(loadLine(dir).items[0].fixes.map(f => f.problem), ['Bug two']);
+});
+
+test('a pasted review of a finished audit still knows that differently named reports are one bug', () => {
+  const dir = twins(['one'], ['two', two]); roundOn(dir, askOne, [['x', { title: 'Words X', sameAs: 'two', assignmentId: 'a--edge' }], ['y', { title: 'Words Y', sameAs: 'one', assignmentId: 'a--device' }]], 'Not possible'); finish(dir);
+  const saved = readState(dir, 'memory').issues[0].title, skipped = skipsFrom(dir, 'a', [saved === 'Words X' ? 'Words Y' : 'Words X']);
+  submit(dir, { action: 'feedback', decisions: { a: d('bad_ux', { proposal: 'keep_current', skipped }) } });
+  assert.deepEqual(boardData(dir).reopened, {});
+});
+
+test('a name that two testers linked is still known two rounds later', () => {
+  const dir = twins(['one'], ['two', two]); roundOn(dir, askOne, [['again', { title: 'Bug two', assignmentId: 'a--edge' }]], 'Not possible');
+  assert.deepEqual(testing(dir).a.found[0].also, ['Bug one']);
+  roundOn(dir, { fixes: [{ stepId: 'found-again', problem: 'Bug two' }] }, [['p', { title: 'Bug one' }], ['q', { title: 'Bug two', assignmentId: 'a--edge' }]], 'Not possible');
+  assert.equal(bugsIn(dir).length, 1); finish(dir); assert.equal(readState(dir, 'memory').issues.length, 1);
+});
+
+test('a known bug stays known after the report that named it was put away', () => {
+  const dir = firstRun([flow('a')], { a: d('right') }, [bug('old', { title: 'Bug one' })]);
+  approveFirstRound(dir); assign(dir); writeState(dir, 'findings/one', bug('one', { issueId: 'issue-1' }));
+  roundOn(dir, askOne, [['again', { assignmentId: 'a--edge', title: 'Bug one' }]], 'Not possible', ['recheck']);
+  const r = report(dir); assert.deepEqual([r.bugs.length, r.known.map(i => i.id)], [0, ['issue-1']]);
+});
+
+test('a report that could be either of two known bugs is not taken for one, and an ignored bug stays ignored', () => {
+  const old = [bug('p', { title: 'Save fails' }), bug('q', { title: 'Save breaks', assignmentId: 'a--edge' })], again = (dir, ...ids) => { approveFirstRound(dir); assign(dir); ids.forEach((n, i) => writeState(dir, `findings/k${n}`, bug(`k${n}`, { title: 'Save fails', issueId: `issue-${n}`, assignmentId: `a--${['happy', 'edge'][i]}` }))); return { fixes: [{ stepId: `found-k${ids[0]}`, problem: 'Save fails' }] }; };
+  const dir = firstRun([flow('a')], { a: d('right') }, old); roundOn(dir, again(dir, 1, 2), [['new', { title: 'Save fails' }]], 'Not possible');
+  assert.equal(readState(dir, 'findings/new').issueId, undefined);
+  const hidden = firstRun([flow('a')], { a: d('right') }, old.slice(0, 1)); again(hidden, 1); ignoreIssue(hidden, 'issue-1', 'by design'); roundOn(hidden, { skipped: [] }, [['new', { title: 'Save fails' }]]);
+  assert.deepEqual(report(hidden).bugs, []); finish(hidden); assert.deepEqual(readState(hidden, 'memory').issues.map(i => i.status), ['ignored']);
+});
+
+test('another bug saved under the id of an old one learns nothing from it', () => {
+  const dir = twins(['one']); roundOn(dir, { skipped: [{ stepId: 'found-one', problem: 'Bug one' }] }, [['one', { title: 'Brand new' }]], 'Not possible');
+  assert.equal(readState(dir, 'findings/one').also, undefined); assert.deepEqual([bugsIn(dir), report(dir).leftAlone], [['Brand new'], []]);
+});
+
+test('two known bugs with one name stay two, whatever else is reported', () => {
+  const dir = firstRun([flow('a')], { a: d('right') }, [bug('p'), bug('q')]); nextRun(dir, {}); const say = (id, more) => writeState(dir, `findings/${id}`, bug(id, { title: 'Save fails', ...more }));
+  say('n1'); say('n2', { issueId: 'issue-1' }); say('n3', { issueId: 'issue-2' }); const r = report(dir); assert.deepEqual([r.known.length, r.bugs.length], [2, 0]);
+});
+
 test('a check that was skipped never counts as built', () => {
   const dir = firstRun([flow('a', { proposal: checked })], { a: d('bad_ux', { proposal: 'accept' }) });
   nextRun(dir, {});
@@ -426,15 +525,10 @@ test('a skip counts for a bug a tester worded in another way, in the report and 
   go([], [p]); assert.deepEqual(skips(), [{ ...p, was: 'Bug one' }]); undo();
   writeState(dir, 'memory', { ...before, skips: { a: [{ stepId: 'found-again', problem: 'Other words', was: 'Bug one' }] } });
   go([p], []); assert.deepEqual(skips(), [], 'no earlier name keeps it skipped'); undo();
-  // Two testers report the same bug, and the person skips only one of the two.
-  writeState(dir, 'findings/twin', bug('twin', { title: 'Twin', issueId: 'issue-1' })); const twin = { stepId: 'found-twin', problem: 'Twin' };
-  assert.deepEqual(skipsFrom(dir, 'a', ['Twin']), [{ ...twin, was: 'Bug one', only: true }]); assert.deepEqual(skipsFrom(dir, 'a', ['Twin', 'Third name']).map(s => s.was), ['Bug one', 'Bug one']);
-  go([p], [twin]); assert.deepEqual(skips(), [{ ...twin, was: 'Bug one', only: true }]);
-  assert.deepEqual(report(dir).leftAlone, [], 'the bug itself is not skipped'); undo();
-  // The same when the skipped one has the name from memory.
-  writeState(dir, 'findings/twin', bug('twin', { title: 'Bug one', issueId: 'issue-1' })); const same = { ...twin, problem: 'Bug one' };
-  assert.deepEqual(skipsFrom(dir, 'a', ['Bug one']), [{ ...same, only: true }]);
-  go([p], [same]); assert.deepEqual(skips(), [{ ...same, only: true }]); assert.deepEqual(report(dir).leftAlone, []);
+  // Two testers report the same bug. It shows once, and either name in a pasted review means that one.
+  writeState(dir, 'findings/twin', bug('twin', { title: 'Twin', issueId: 'issue-1' }));
+  for (const name of ['Twin', 'Third name']) assert.deepEqual(skipsFrom(dir, 'a', [name]), [{ ...p, was: 'Bug one', also: ['Twin'] }]);
+  go([], [p]); assert.deepEqual(report(dir).leftAlone.map(x => x.problem), ['Bug one']);
 });
 
 test('a skipped bug that only one tester saw can be unskipped from a pasted review once the workflow is back', () => {

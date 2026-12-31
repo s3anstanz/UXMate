@@ -33,8 +33,8 @@ const obj = shape => (v, at, out) => {
   }
 };
 
-/** A problem on one step. The same words on another step are another problem. `was` is the name a bug has in memory, when a tester worded it in another way, and `only` marks a skip of one report of a bug. */
-const problemAt = obj({ stepId: id, problem: text, 'was?': text, 'only?': bool });
+/** A problem on one step. The same words on another step are another problem. `was` is the name a bug has in memory, when a tester worded it in another way, and `also` holds what other testers called it. */
+const problemAt = obj({ stepId: id, problem: text, 'was?': text, 'also?': list(text) });
 const decision = obj({ verdict: one('right', 'bad_ux', 'not_real'), 'accurate?': bool, comment: str, 'proposal?': one('accept', 'retry', 'keep_current'), testCurrent: bool, 'on?': one('phone', 'desktop'), 'skipped?': list(problemAt) });
 const severity = one('critical', 'high', 'medium', 'low');
 const locator = { 'role?': str, 'name?': str, 'accessibilityIdentifier?': text, 'container?': text };
@@ -120,7 +120,7 @@ const sent = {
 };
 const finding = obj({
   id, assignmentId: id, kind: one('bug', 'ux'), 'device?': one('Phone', 'Desktop', 'Both'), title: text, severity, steps: list(str), expected: text, actual: text, 'code?': code,
-  evidence: list(str), foundBy: text, 'issueId?': id, 'reproduction?': obj({ by: text, reproduced: bool, notes: str }),
+  evidence: list(str), foundBy: text, 'issueId?': id, 'sameAs?': id, 'also?': list(text), 'reproduction?': obj({ by: text, reproduced: bool, notes: str }),
 });
 const styleKind = one('text', 'fill', 'line', 'size', 'weight', 'font', 'corner', 'space', 'shadow'), part = one('button', 'field', 'label', 'card');
 /** One named style. "merge" holds values that would become this one. "ask" is a question for the person, when its use is unclear. */

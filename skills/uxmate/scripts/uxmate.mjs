@@ -281,6 +281,7 @@ const commands = {
     if (args[0] === 'workflows') for (const p of nameProblems(data.workflows)) say(`  name to fix: ${p}`);
     if (args[0] === 'workflows') for (const p of [...evidenceProblems(data.workflows), ...codeProblems(dir, data.workflows)]) say(`  check again: ${p}`);
     if (args[0].startsWith('findings/')) for (const p of findingCodeProblems(dir, [data])) say(`  check again: ${p}`);
+    if (data.sameAs && !['findings', 'pending'].some(f => hasState(dir, `${f}/${data.sameAs}`))) say(`  check again: "sameAs" names "${data.sameAs}", and there is no such finding, so both count`);
   },
   look: () => commands.walk('looks'),
   async walk(from = 'workflows') {

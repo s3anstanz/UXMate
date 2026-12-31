@@ -1,4 +1,4 @@
-import { readdirSync, statSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { withCode } from './code.mjs';
 import { improvementStatus, loadMemory } from './memory.mjs';
@@ -26,19 +26,61 @@ export const wasOf = (f, issues) => { const was = issues.find(i => i.id === f.is
 /** What a finding counts as. A bug counts once somebody other than its finder repeats it, exactly as in the report. */
 export const stateOf = f => f.kind === 'ux' ? 'ux' : !f.reproduction || f.reproduction.reproduced && doubt(f) ? 'checking' : doubt(f) ? 'unconfirmed' : 'confirmed';
 
+const flat = s => s.replace(/\s+/g, ' ').trim().toLowerCase();
+/** Every title a finding goes by. */
+const namesOf = f => [f.title, ...f.also ?? []];
+/** Whether two findings on one workflow are the same bug or idea: the same known issue, linked with "sameAs", or with a title in common. `also` holds the titles of reports that were put away. */
+export const areTwins = (a, b) => a.kind === b.kind && (a.issueId && b.issueId ? a.issueId === b.issueId : a.sameAs === b.id || b.sameAs === a.id || !!a.sameAs && a.sameAs === b.sameAs || namesOf(a).some(x => namesOf(b).some(y => flat(x) === flat(y))));
+/** How well a finding is proven. Lower is better, and ideas are all the same. */
+export const proofOf = state => ['confirmed', 'checking', 'unconfirmed'].indexOf(state);
+/** The findings of earlier rounds that these name in "sameAs", directly or through each other. They only link and name what is there now. `root` is where they are kept. */
+function linkedBefore(root, findings, workflowOf) {
+  const out = [], all = [...findings]; let rounds;
+  for (const f of all) {
+    if (!f.sameAs || all.some(x => x.id === f.sameAs)) continue;
+    try { rounds ??= readdirSync(root); } catch { rounds = []; }
+    const file = rounds.map(r => join(root, r, 'findings', `${f.sameAs}.json`)).findLast(existsSync); if (!file) continue;
+    try { const old = { ...JSON.parse(readFileSync(file, 'utf8')), past: true, workflowId: f.workflowId ?? workflowOf(f) }; out.push(old); all.push(old); } catch {}
+  }
+  return out;
+}
+const WORST = ['critical', 'high', 'medium', 'low'];
+/**
+ * Each bug and idea once, however many testers reported it. The best proven report stands for all, then the worst one. `also` holds
+ * the other titles, `ids` all the findings, and `twins` the checks that saw it. Two different known issues never become one. One from an earlier round (`again`) stays beside a new one only while it is better proven.
+ */
+export function once(dir, findings, workflowOf, root = join(stateDir(dir), 'earlier')) {
+  const groups = [], at = f => f.past ? f.workflowId : workflowOf(f), issueIn = g => g.find(f => f.issueId)?.issueId;
+  for (const f of [...findings, ...linkedBefore(root, findings, workflowOf)]) {
+    let mine = [f];
+    for (const g of groups.filter(g => g.some(x => at(x) === at(f) && areTwins(x, f)))) {
+      const [a, b] = [issueIn(mine), issueIn(g)]; if (a && b && a !== b) continue;
+      groups.splice(groups.indexOf(g), 1); mine = [...g, ...mine];
+    }
+    groups.push(mine);
+  }
+  const proof = f => proofOf(stateOf(f)), phone = f => pictureOf(f).phone;
+  const kept = new Map(groups.flatMap(g => {
+    const best = g.filter(f => !f.past).sort((a, b) => proof(a) - proof(b) || WORST.indexOf(a.severity) - WORST.indexOf(b.severity) || phone(a) - phone(b) || a.id.localeCompare(b.id));
+    const fresh = best.find(f => !f.again), old = best.find(f => f.again), titles = new Set(g.flatMap(namesOf)), ids = g.map(f => f.id), twins = [...new Set(best.map(f => f.assignmentId))], issueId = issueIn(g);
+    return [fresh, old && (!fresh || proof(old) < proof(fresh)) && old].filter(Boolean).map(f => { const also = [...titles].filter(t => t !== f.title); return [f.id, { ...f, ...(issueId ? { issueId } : {}), ...(also.length ? { also } : {}), ids, twins }]; });
+  }));
+  return findings.flatMap(f => kept.get(f.id) ?? []);
+}
+
 /** What testing has shown so far: for each tested workflow, its checks and the findings, newest first. `again` marks one from an earlier round, not tested again yet. */
 export function testing(dir) {
   if (!hasState(dir, 'assignments')) return {};
   const { assignments } = readState(dir, 'assignments'), results = saved(dir, 'results'), { issues } = loadMemory(dir), out = {};
   const known = f => issues.find(i => i.id === f.issueId);
   const now = saved(dir, 'findings'), earlier = saved(dir, 'pending').filter(f => !now.some(n => n.id === f.id)).map(f => ({ ...f, again: true }));
-  const findings = [...now, ...earlier].filter(f => known(f)?.status !== 'ignored').sort((a, b) => b.at - a.at);
+  const jobs = new Map(assignments.map(a => [a.id, a])), findings = once(dir, [...now, ...earlier].filter(f => jobs.has(f.assignmentId)), f => jobs.get(f.assignmentId).workflowId).filter(f => known(f)?.status !== 'ignored').sort((a, b) => b.at - a.at);
   for (const a of assignments) {
     const w = out[a.workflowId] ??= { checks: [], found: [] };
     const result = results.find(r => r.assignmentId === a.id);
     w.checks.push({ name: LENS[a.lens], outcome: result?.outcome ?? null, done: !whyUndone(a, result, now), ...(a.issueId ? { issueId: a.issueId } : {}) });
     w.found.push(...findings.filter(f => f.assignmentId === a.id).map(f => withCode(dir, f)).map(f => ({
-      id: f.id, check: LENS[a.lens], title: f.title, severity: f.severity, steps: f.steps, expected: f.expected, actual: f.actual, at: f.at, known: !!known(f), ...(f.issueId ? { issueId: f.issueId } : {}), ...wasOf(f, issues), ...(f.again ? { again: true } : {}), ...pictureOf(f), ...(f.code ? { code: f.code } : {}),
+      id: f.id, ids: f.ids, check: LENS[a.lens], checks: f.twins.map(t => LENS[jobs.get(t).lens]), title: f.title, ...(f.also ? { also: f.also } : {}), severity: f.severity, steps: f.steps, expected: f.expected, actual: f.actual, at: f.at, known: !!known(f), ...(f.issueId ? { issueId: f.issueId } : {}), ...wasOf(f, issues), ...(f.again ? { again: true } : {}), ...pictureOf(f), ...(f.code ? { code: f.code } : {}),
       state: stateOf(f),
     })));
   }

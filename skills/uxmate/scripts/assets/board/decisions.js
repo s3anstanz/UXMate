@@ -8,7 +8,7 @@ const spotOf = (...parts) => parts.join('/');
 /** Every problem of a workflow at every size of screen, worst first, and the ideas testers had. */
 const problemsOf = w => [...w.all, ...w.found].flatMap(s => s.friction.map(f => ({ w, s, f, spot: spotOf(w.id, s.id, f.problem) }))).sort((a, b) => RANK[a.f.severity] - RANK[b.f.severity]);
 const isIdea = p => p.s.found === 'idea';
-const asProblem = p => ({ stepId: p.s.id, problem: p.f.problem, was: p.f.was, idea: isIdea(p) });
+const asProblem = p => ({ stepId: p.s.id, problem: p.f.problem, was: p.f.was, also: p.f.also, idea: isIdea(p) });
 const wanted = p => standOf(p.w).wants(asProblem(p));
 /** The problems the agent is asked to fix, worst first. */
 const chosen = w => { const { fixes } = standOf(w); return problemsOf(w).filter(p => fixes.some(f => f.stepId === p.s.id && f.problem === p.f.problem)); };
@@ -159,7 +159,7 @@ const level = f => f.severity[0].toUpperCase() + f.severity.slice(1);
 function problemRow(p, open) {
   const { f, s, w, spot } = p, sure = isVerified(f, f.only === 'phone' ? s.phone ?? {} : s);
   return h('section', { class: `problem ${f.severity}${open ? ' open' : ''}` },
-    h('button', { class: 'what', 'data-k': spot, 'aria-expanded': String(open), onclick: () => open ? showAll() : openProblem(p) }, h('i', { 'aria-hidden': 'true' }), h('span', {}, h('b', {}, f.problem), h('small', {}, [isIdea(p) ? 'Idea' : level(f), f.once && 'seen by one tester', f.again && !sentOf(w) && 'not tested again yet', sizeOf(s, f), sentOf(w) ? wanted(p) ? 'to fix' : 'skipped' : lineOf(w)?.left?.includes(f.problem) && wasAsked(p) && 'not fixed yet'].filter(Boolean).join(' · ')))),
+    h('button', { class: 'what', 'data-k': spot, 'aria-expanded': String(open), onclick: () => open ? showAll() : openProblem(p) }, h('i', { 'aria-hidden': 'true' }), h('span', {}, h('b', {}, f.problem), h('small', {}, [isIdea(p) ? 'Idea' : level(f), f.once && 'seen by one tester', f.again && !sentOf(w) && 'not tested again yet', sizeOf(s, f), sentOf(w) ? wanted(p) ? 'to fix' : 'skipped' : [f.problem, ...f.also ?? []].some(name => lineOf(w)?.left?.includes(name)) && wasAsked(p) && 'not fixed yet'].filter(Boolean).join(' · ')))),
     open ? h('div', { class: 'why' }, h('p', {}, dot(f.why)), h('p', { class: 'src' }, s.found ? `Expected: ${dot(f.expected)}` : `${sure ? '' : 'Not verified. '}${f.evidence ? dot(f.evidence) : ''}${f.box || f.phoneBox ? '' : ' Applies to the whole screen.'}`.trim())) : null,
     shut(w) ? null : h('div', { class: 'act' }, fixOrSkip(p), !open && comment(spot) ? savedMark('Note saved') : null),
     open && !shut(w) ? h('div', { class: 'own' }, noteBox(spot, `Add a note about this ${isIdea(p) ? 'idea' : 'problem'}`, s.found ? `“${f.problem}”` : stepName(w, s), 'Confirm')) : null,

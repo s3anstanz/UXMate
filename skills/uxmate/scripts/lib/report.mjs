@@ -6,7 +6,7 @@ import { askedInChat, boardCopy, decisionsNow } from './review.mjs';
 import { isAbout, isLeft, isTested, listed } from './standing.mjs';
 import { loadLine } from './line.mjs';
 import { loadMemory, skipsOf } from './memory.mjs';
-import { improvementsNow } from './testing.mjs';
+import { improvementsNow, once } from './testing.mjs';
 import { agreed, inProject } from './designing.mjs';
 import { useData } from './using.mjs';
 import { hasState, listPending, listState, readState, stateDir, workflowHash } from './state.mjs';
@@ -58,7 +58,9 @@ export function report(dir, { issueIds } = {}) {
   const { assignments, target } = started ? readState(dir, 'assignments') : { assignments: [] };
   const { workflows } = readState(dir, 'workflows');
   // What an earlier round found stays open until its check is done again.
-  const pending = listPending(dir), again = f => pending.includes(f) ? 'Not tested again yet' : '', findings = [...listState(dir, 'findings'), ...pending].sort(bySeverity);
+  const pending = listPending(dir), again = f => f.again ? 'Not tested again yet' : '', now = listState(dir, 'findings'), about = f => f.workflowId ?? assignments.find(a => a.id === f.assignmentId)?.workflowId;
+  // What two testers reported counts once.
+  const findings = once(dir, [...now, ...pending.map(f => ({ ...f, again: true }))], about).sort(bySeverity);
   const results = listState(dir, 'results');
   if (target) {
     const approval = readState(dir, 'approval');
@@ -69,7 +71,7 @@ export function report(dir, { issueIds } = {}) {
     if (assignments.length !== 1 || job.issueId !== target || job.lens !== 'recheck' ||
         job.id !== `${target}--recheck` || !isTested(approval.decisions[job.workflowId]) ||
         results.some(r => r.assignmentId !== job.id) ||
-        findings.some(f => f.assignmentId !== job.id || f.issueId !== target)) {
+        [...now, ...pending].some(f => f.assignmentId !== job.id || f.issueId !== target)) {
       throw new Error('A targeted run can only contain results for the selected issue.');
     }
   }
@@ -83,7 +85,7 @@ export function report(dir, { issueIds } = {}) {
   const untested = [];
   const completed = new Map();
   for (const a of assignments) {
-    const result = results.find(r => r.assignmentId === a.id), reason = whyUndone(a, result, findings.filter(f => !pending.includes(f)));
+    const result = results.find(r => r.assignmentId === a.id), reason = whyUndone(a, result, now);
     if (reason) untested.push({ ...a, reason }); else completed.set(a.id, result);
   }
   if (target && findings.length && completed.get(assignments[0].id)?.outcome === 'passed') {
@@ -94,8 +96,7 @@ export function report(dir, { issueIds } = {}) {
   const known = memory.issues.filter(i => i.status !== 'ignored' && (seen(i) || recheck(i)?.outcome === 'issues')).map(i => ({ ...i, returned: i.status === 'fixed' }));
   const fixed = memory.issues.filter(i => i.status === 'open' && !seen(i) && recheck(i)?.outcome === 'passed');
   const improvements = target ? [] : improvementsNow(dir);
-  const about = f => f.workflowId ?? assignments.find(a => a.id === f.assignmentId)?.workflowId;
-  const sent = target ? [] : loadLine(dir).items.filter(i => workflows.some(w => w.id === i.id)), untold = r => [...bugs, ...known, ...ux, ...unconfirmed].every(f => f.title !== r.problem || about(f) !== r.workflowId);
+  const sent = target ? [] : loadLine(dir).items.filter(i => workflows.some(w => w.id === i.id)), untold = r => [...bugs, ...known, ...ux, ...unconfirmed].every(f => f.title !== r.problem && !f.also?.includes(r.problem) || about(f) !== r.workflowId);
   // What the person sent from the board and got back fixed, unless it is there again. Workflows can be renamed or removed after that.
   const still = r => {
     const w = workflows.find(w => w.id === r.workflowId);
@@ -112,7 +113,7 @@ export function report(dir, { issueIds } = {}) {
   const open = left.filter(p => !p.chosen), leftAlone = left.filter(p => p.chosen);
   // A bug that testing shows is in its own list already. It is named here as well when the person chose to leave it.
   for (const f of [...bugs, ...known, ...unconfirmed]) {
-    const w = workflows.find(w => w.id === about(f)), p = { workflowId: w?.id, stepId: `found-${f.id}`, problem: f.title };
+    const w = workflows.find(w => w.id === about(f)), p = { workflowId: w?.id, stepId: `found-${f.id}`, problem: f.title, ...(f.also ? { also: f.also } : {}) };
     if (w && leaves(w, known.includes(f) ? { ...p, problem: undefined, was: f.title } : { ...p, was: issueOf(f)?.title }) && !leftAlone.some(x => x.workflowId === p.workflowId && x.problem === p.problem)) leftAlone.push(p);
   }
   const out = { partial: target, bugs, known, fixed, repaired, open, leftAlone, ignored, ux, unconfirmed, untested, improvements };
