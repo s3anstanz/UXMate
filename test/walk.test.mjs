@@ -282,6 +282,52 @@ test('every step is also recorded on a phone, with the same comments found there
   assert.equal(home.otherPhones['iphone-18-pro-max'].wide, undefined);
 });
 
+test('a button further down a page much wider than the phone can be tapped', async t => {
+  const page = `<!doctype html><title>Wide</title><meta name="viewport" content="width=device-width, initial-scale=1"><body style="margin:0"><div style="width:1240px;height:20px"></div>${'<p>Row</p>'.repeat(40)}
+    <button onclick="document.querySelector('output').textContent='Saved'">Save</button> <button style="margin-left:900px" onclick="document.querySelector('output').textContent='Sent'">Send</button><output></output>`;
+  const server = createServer((_, res) => res.end(page)); await new Promise(done => server.listen(0, '127.0.0.1', done)); t.after(() => server.close());
+  const dir = tempProject(`http://127.0.0.1:${server.address().port}`, { phones: ['iphone-18-pro'] });
+  writeState(dir, 'workflows', { workflows: [flow('w', [step('home', 'Open', { type: 'goto', url: '/' }, ['save']), { ...step('save', 'Save', { type: 'click', name: 'Save' }, ['send']), expect: { name: 'Saved' } }, { ...step('send', 'Send', { type: 'click', name: 'Send' }), expect: { name: 'Sent' } }])] });
+  const r = await walk(dir, 'w', { screens: ['phone'] }); assert.deepEqual(r.phone.map(s => s.ok), [true, true, true], JSON.stringify(r.phone.map(s => s.error ?? s.missed)));
+  assert.ok(readState(dir, 'workflows').workflows[0].steps.slice(1).every(s => s.phone.checked.every(c => c.passed)));
+});
+
+test('on a wide page a button under a fixed header is brought out from under it, not the header tapped', async t => {
+  const page = `<!doctype html><title>Wide</title><meta name="viewport" content="width=device-width, initial-scale=1"><body style="margin:0"><header style="position:fixed;top:0;left:0;width:1240px;height:120px;background:#ccc"></header>
+    <div style="width:1240px;height:1500px"></div><button style="margin-left:900px" onclick="for(let n=0;n<9;n++)window.scrollBy(0,document.querySelector('#save').getBoundingClientRect().top-50)">Next</button><div style="height:300px"></div><button id="save" style="margin-left:900px" onclick="document.querySelector('output').textContent='Saved'">Save</button><output></output><div style="height:2500px"></div>`;
+  const server = createServer((_, res) => res.end(page)); await new Promise(done => server.listen(0, '127.0.0.1', done)); t.after(() => server.close());
+  const dir = tempProject(`http://127.0.0.1:${server.address().port}`, { phones: ['iphone-18-pro'] });
+  writeState(dir, 'workflows', { workflows: [flow('w', [step('home', 'Open', { type: 'goto', url: '/' }, ['next']), step('next', 'Next', { type: 'click', name: 'Next' }, ['save']), { ...step('save', 'Save', { type: 'click', name: 'Save' }), expect: { name: 'Saved' } }])] });
+  const r = await walk(dir, 'w', { screens: ['phone'] }); assert.ok(r.phone.every(s => s.ok), JSON.stringify(r.phone)); assert.ok(readState(dir, 'workflows').workflows[0].steps[2].phone.checked[0].passed);
+});
+
+test('a tap on a phone page that fits scrolls nothing, and a wide page waits for a button that is not ready', async t => {
+  const pages = { '/fits': `<!doctype html><title>Fits</title><meta name="viewport" content="width=device-width, initial-scale=1"><body style="margin:0"><div style="height:560px"></div>
+    <button onclick="menu.hidden=false">Menu</button><div id="menu" hidden><button onclick="document.querySelector('output').textContent='Renamed'">Rename</button></div><output></output><div style="height:2000px"></div><script>addEventListener('scroll',()=>menu.hidden=true)</script>`,
+  '/wide': `<!doctype html><title>Wide</title><meta name="viewport" content="width=device-width, initial-scale=1"><body style="margin:0"><div style="width:1240px;height:1500px"></div><button disabled onclick="document.querySelector('output').textContent='Saved'">Save</button><output></output><script>setTimeout(()=>document.querySelector('button').disabled=false,2500)</script>` };
+  const server = createServer((q, res) => res.end(pages[q.url] ?? '')); await new Promise(done => server.listen(0, '127.0.0.1', done)); t.after(() => server.close());
+  const dir = tempProject(`http://127.0.0.1:${server.address().port}`, { phones: ['iphone-18-pro'] }), go = (id, url, next) => step(id, 'Open', { type: 'goto', url }, next), tap = (id, name, says, next) => ({ ...step(id, name, { type: 'click', name }, next), ...(says ? { expect: { name: says } } : {}) });
+  writeState(dir, 'workflows', { workflows: [flow('fits', [go('home', '/fits', ['menu']), tap('menu', 'Menu', '', ['rename']), tap('rename', 'Rename', 'Renamed')]), flow('wide', [go('home', '/wide', ['save']), tap('save', 'Save', 'Saved')])] });
+  for (const id of ['fits', 'wide']) { const r = await walk(dir, id, { screens: ['phone'] }); assert.ok(r.phone.every(s => s.ok), JSON.stringify(r.phone.map(s => s.error ?? s.missed))); }
+});
+
+test('on a wide page a button that is replaced, pushed away or covered while it gets ready is still tapped, as is a link that wraps, and one never ready fails once', async t => {
+  const wide = (late) => `<!doctype html><title>Wide</title><meta name="viewport" content="width=device-width, initial-scale=1"><body style="margin:0"><div style="width:1240px;height:1500px"></div>
+    <main><button disabled onclick="document.querySelector('output').textContent='Saved'">Save</button></main><output></output><div style="height:3000px"></div><script>const old = document.querySelector('main button'); setTimeout(() => { ${late} }, 1200)</script>`;
+  const pages = { '/replaced': wide('const b = old.cloneNode(true); b.disabled = false; b.onclick = old.onclick; old.replaceWith(b)'),
+    '/pushed': wide("document.querySelector('main').style.cssText = 'overflow-anchor:none;padding-top:1400px'; old.disabled = false"),
+    '/redrawn': wide("let n = 0; const main = document.querySelector('main'), draw = setInterval(() => { main.innerHTML = main.innerHTML; if (++n > 200) { clearInterval(draw); const b = main.firstChild; b.disabled = false; } }, 5)"),
+    '/covered': wide("document.querySelector('#cover').remove()").replace('disabled ', '').replace('<main>', '<div id="cover" style="position:fixed;inset:0;background:#fff"></div><main>'),
+    '/wrapped': wide('').replace(/<button.*<\/button>/, `<p style="width:300px;margin:0">Read this once more now. <a href="#" onclick="document.querySelector('output').textContent='Saved';return false">Save the whole long report</a></p>`),
+    '/never': wide('') };
+  const ids = ['replaced', 'pushed', 'redrawn', 'covered', 'wrapped', 'never'];
+  const server = createServer((q, res) => res.end(pages[q.url] ?? '')); await new Promise(done => server.listen(0, '127.0.0.1', done)); t.after(() => server.close());
+  const dir = tempProject(`http://127.0.0.1:${server.address().port}`, { phones: ['iphone-18-pro'] });
+  writeState(dir, 'workflows', { workflows: ids.map(id => flow(id, [step('home', 'Open', { type: 'goto', url: `/${id}` }, ['save']), { ...step('save', 'Save', { type: 'click', ...(id === 'wrapped' ? { role: 'link', name: 'Save the whole long report' } : { name: 'Save' }) }), expect: { name: 'Saved' } }])) });
+  for (const id of ids.slice(0, -1)) { const r = await walk(dir, id, { screens: ['phone'] }); assert.ok(r.phone.every(s => s.ok) && readState(dir, 'workflows').workflows.find(w => w.id === id).steps[1].phone.checked[0].passed, `${id}: ${JSON.stringify(r.phone.map(s => s.error ?? s.missed))}`); }
+  const r = await walk(dir, 'never', { screens: ['phone'] }); assert.match(r.phone[1].error, /was not ready for 8 s/);
+});
+
 test('config.json can choose which phones to record', async t => {
   const { dir, saved } = await setup(t, [step('home', 'Open tasks', { type: 'goto', url: '/tasks' })], { phones: ['iphone-se'] });
   const r = await walk(dir, 'w');

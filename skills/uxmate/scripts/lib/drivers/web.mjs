@@ -1,6 +1,7 @@
 import { createRequire } from 'node:module';
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { isDeepStrictEqual } from 'node:util';
 import { fileURLToPath } from 'node:url';
 import { answerPrompt, asksToSignIn, isAllowed, isOffLimits, isRiskyName, isSignInAddress, resolveValue } from '../safety.mjs';
 import { withoutSignIn } from '../shape.mjs';
@@ -79,7 +80,7 @@ const PAGE_CONTROLS = () => {
     });
 };
 
-const WAIT_MS = 15000, CHECK_MS = 5000, COVERED_MS = 1000, STILL_MS = 3000, DATA_MS = 8000, QUIET_MS = 150;
+const WAIT_MS = 15000, CHECK_MS = 5000, COVERED_MS = 1000, STILL_MS = 3000, DATA_MS = 8000, QUIET_MS = 150, ACTION_MS = 8000;
 /** The desktop window that pages are explored and recorded in. */
 export const DESKTOP = { width: 1280, height: 800 };
 
@@ -89,8 +90,10 @@ export const DESKTOP = { width: 1280, height: 800 };
  * where scrolling would put it, and then everything is put back, so looking never moves the page.
  */
 const REACH = el => {
+  if (!el.isConnected) return 'covered';
   const land = () => {
-    const r = el.getBoundingClientRect(), x = r.x + r.width / 2, y = r.y + r.height / 2;
+    // The middle of a link that wraps can be empty, so it is pressed on its first line, as Playwright does.
+    const r = [...el.getClientRects()].find(r => r.width && r.height) ?? el.getBoundingClientRect(), x = r.x + r.width / 2, y = r.y + r.height / 2;
     if (x < 0 || y < 0 || x >= innerWidth || y >= innerHeight) return 'covered';
     const top = el.getRootNode().elementFromPoint(x, y);
     if (!top || el.contains(top)) return 'clear';
@@ -184,7 +187,7 @@ export async function openWeb(dir, config, { phone = false, signedOut = false, v
   };
   context.on('page', watch);
   const page = await context.newPage();
-  page.setDefaultTimeout(8000);
+  page.setDefaultTimeout(ACTION_MS);
 
   // "networkidle" resolves after 500 ms of quiet. Track that so it is not blamed on the app.
   let waited = 0;
@@ -420,6 +423,36 @@ export async function openWeb(dir, config, { phone = false, signedOut = false, v
   // A page with no phone layout is laid out wider than the phone and shrunk to fit, so ask the page.
   const size = async () => phone ? page.evaluate(() => ({ width: document.documentElement.clientWidth, height: Math.round(document.documentElement.clientWidth * visualViewport.height / visualViewport.width) })) : viewport;
 
+  /**
+   * On a page much wider than the phone, the phone shows a part of what the browser laid out. Playwright then looks for the control in
+   * the wrong place and never clicks. So this scrolls there and taps what is really on the screen. Returns false when a normal click will do.
+   */
+  const tapZoomed = async (el, underLabel) => {
+    // Scrolling can close a menu, so it happens only on such a page, and only to reach a control that is out of sight or covered.
+    // Says where in the control to tap.
+    const bring = () => el.evaluate(e => {
+      if (!e.isConnected) return { x: 0, y: 0 };
+      const v = visualViewport, r = [...e.getClientRects()].find(r => r.width && r.height) ?? e.getBoundingClientRect(), all = e.getBoundingClientRect(); if (innerWidth <= v.width + 1 && innerHeight <= v.height + 1) return null;
+      const top = e.getRootNode().elementFromPoint(r.x + r.width / 2, r.y + r.height / 2), open = top && (e.contains(top) || [...(e.labels ?? [])].some(l => l.contains(top)));
+      if (!open || r.top < v.offsetTop || r.left < v.offsetLeft || r.bottom > v.offsetTop + v.height || r.right > v.offsetLeft + v.width) e.scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' });
+      return { x: r.x - all.x + r.width / 2, y: r.y - all.y + r.height / 2 };
+    });
+    if (!await bring()) return false;
+    // As a normal click does, this waits while a button is not ready, still moves or is covered. The page can replace it or push it
+    // away meanwhile, so each round looks for it again and brings it back.
+    let at, spot, why;
+    for (const end = Date.now() + ACTION_MS; ;) {
+      const ready = await el.isEnabled(); spot = await bring(); if (!spot) return false;
+      const was = at; at = await el.boundingBox();
+      why = !ready ? 'was not ready' : !at || !isDeepStrictEqual(was, at) ? 'kept moving' : await el.evaluate(REACH) !== 'clear' && !await underLabel() ? 'was covered' : '';
+      if (!why) break;
+      if (Date.now() > end) throw new Error(`The control ${why} for ${ACTION_MS / 1000} s, so it could not be tapped`);
+      await page.waitForTimeout(50);
+    }
+    await page.mouse.click(at.x + spot.x, at.y + spot.y);
+    return true;
+  };
+
   return {
     page, refused,
     /** True when the person's own sign-in is in use, so the login steps in config.json are not needed. */
@@ -460,7 +493,8 @@ export async function openWeb(dir, config, { phone = false, signedOut = false, v
       else if (action.type === 'click') {
         const el = await locate(action);
         // A styled checkbox sits under its own label. A person clicks the label, so click there too.
-        await el.click({ force: TOGGLES.includes(action.role) && await el.evaluate(REACH) === 'label' });
+        const underLabel = async () => TOGGLES.includes(action.role) && await el.evaluate(REACH) === 'label';
+        if (!phone || !await tapZoomed(el, underLabel)) await el.click({ force: await underLabel() });
       }
       else if (action.type === 'fill') {
         const el = await locate({ role: 'textbox', ...action });
