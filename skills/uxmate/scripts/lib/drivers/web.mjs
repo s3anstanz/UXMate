@@ -80,7 +80,7 @@ const PAGE_CONTROLS = () => {
     });
 };
 
-const WAIT_MS = 15000, CHECK_MS = 5000, COVERED_MS = 1000, STILL_MS = 3000, DATA_MS = 8000, QUIET_MS = 150;
+const WAIT_MS = 15000, CHECK_MS = 5000, COVERED_MS = 1000, STILL_MS = 3000, DATA_MS = 8000, QUIET_MS = 150, ACTION_MS = 8000;
 /** The desktop window that pages are explored and recorded in. */
 export const DESKTOP = { width: 1280, height: 800 };
 
@@ -90,8 +90,10 @@ export const DESKTOP = { width: 1280, height: 800 };
  * where scrolling would put it, and then everything is put back, so looking never moves the page.
  */
 const REACH = el => {
+  if (!el.isConnected) return 'covered';
   const land = () => {
-    const r = el.getBoundingClientRect(), x = r.x + r.width / 2, y = r.y + r.height / 2;
+    // The middle of a link that wraps can be empty, so it is pressed on its first line, as Playwright does.
+    const r = [...el.getClientRects()].find(r => r.width && r.height) ?? el.getBoundingClientRect(), x = r.x + r.width / 2, y = r.y + r.height / 2;
     if (x < 0 || y < 0 || x >= innerWidth || y >= innerHeight) return 'covered';
     const top = el.getRootNode().elementFromPoint(x, y);
     if (!top || el.contains(top)) return 'clear';
@@ -185,7 +187,7 @@ export async function openWeb(dir, config, { phone = false, signedOut = false, v
   };
   context.on('page', watch);
   const page = await context.newPage();
-  page.setDefaultTimeout(8000);
+  page.setDefaultTimeout(ACTION_MS);
 
   // "networkidle" resolves after 500 ms of quiet. Track that so it is not blamed on the app.
   let waited = 0;
@@ -427,20 +429,27 @@ export async function openWeb(dir, config, { phone = false, signedOut = false, v
    */
   const tapZoomed = async (el, underLabel) => {
     // Scrolling can close a menu, so it happens only on such a page, and only to reach a control that is out of sight or covered.
-    const shifted = await el.evaluate(e => {
-      const v = visualViewport, r = e.getBoundingClientRect(); if (innerWidth <= v.width + 1 && innerHeight <= v.height + 1) return false;
+    // Says where in the control to tap.
+    const bring = () => el.evaluate(e => {
+      if (!e.isConnected) return { x: 0, y: 0 };
+      const v = visualViewport, r = [...e.getClientRects()].find(r => r.width && r.height) ?? e.getBoundingClientRect(), all = e.getBoundingClientRect(); if (innerWidth <= v.width + 1 && innerHeight <= v.height + 1) return null;
       const top = e.getRootNode().elementFromPoint(r.x + r.width / 2, r.y + r.height / 2), open = top && (e.contains(top) || [...(e.labels ?? [])].some(l => l.contains(top)));
       if (!open || r.top < v.offsetTop || r.left < v.offsetLeft || r.bottom > v.offsetTop + v.height || r.right > v.offsetLeft + v.width) e.scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' });
-      return v.offsetTop > 1 || v.offsetLeft > 1;
+      return { x: r.x - all.x + r.width / 2, y: r.y - all.y + r.height / 2 };
     });
-    if (!shifted) return false;
-    // A normal click waits for a button that is not ready yet, so this does too.
-    await (await el.elementHandle()).waitForElementState('enabled');
-    let at = await el.boundingBox();
-    // Something that still moves is tapped once it stands still.
-    for (let n = 0; n < 20; n++) { await page.waitForTimeout(50); const now = await el.boundingBox(); if (isDeepStrictEqual(now, at)) break; at = now; }
-    if (!at || await el.evaluate(REACH) !== 'clear' && !await underLabel()) return false;
-    await page.mouse.click(at.x + at.width / 2, at.y + at.height / 2);
+    if (!await bring()) return false;
+    // As a normal click does, this waits while a button is not ready, still moves or is covered. The page can replace it or push it
+    // away meanwhile, so each round looks for it again and brings it back.
+    let at, spot, why;
+    for (const end = Date.now() + ACTION_MS; ;) {
+      const ready = await el.isEnabled(); spot = await bring(); if (!spot) return false;
+      const was = at; at = await el.boundingBox();
+      why = !ready ? 'was not ready' : !at || !isDeepStrictEqual(was, at) ? 'kept moving' : await el.evaluate(REACH) !== 'clear' && !await underLabel() ? 'was covered' : '';
+      if (!why) break;
+      if (Date.now() > end) throw new Error(`The control ${why} for ${ACTION_MS / 1000} s, so it could not be tapped`);
+      await page.waitForTimeout(50);
+    }
+    await page.mouse.click(at.x + spot.x, at.y + spot.y);
     return true;
   };
 
