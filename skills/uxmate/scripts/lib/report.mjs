@@ -1,10 +1,12 @@
 import { writeResults } from './results.mjs';
 import { statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { boardCopy, decisionsNow } from './review.mjs';
+import { isDeepStrictEqual } from 'node:util';
+import { askedInChat, boardCopy, decisionsNow } from './review.mjs';
 import { isAbout, isLeft, isTested, listed } from './standing.mjs';
 import { loadLine } from './line.mjs';
-import { improvementStatus, loadMemory, skipsOf } from './memory.mjs';
+import { loadMemory, skipsOf } from './memory.mjs';
+import { improvementsNow } from './testing.mjs';
 import { agreed, inProject } from './designing.mjs';
 import { useData } from './using.mjs';
 import { hasState, listPending, listState, readState, stateDir, workflowHash } from './state.mjs';
@@ -91,10 +93,7 @@ export function report(dir, { issueIds } = {}) {
   const ignored = memory.issues.filter(i => i.status === 'ignored' && findings.some(f => f.issueId === i.id));
   const known = memory.issues.filter(i => i.status !== 'ignored' && (seen(i) || recheck(i)?.outcome === 'issues')).map(i => ({ ...i, returned: i.status === 'fixed' }));
   const fixed = memory.issues.filter(i => i.status === 'open' && !seen(i) && recheck(i)?.outcome === 'passed');
-  const improvements = target ? [] : memory.improvements.map(i => {
-    const result = completed.get(`${i.workflowId}--verify`);
-    return result ? { ...i, status: improvementStatus(i, result), checked: i.checks.map(text => result.checks?.find(c => c.text === text) ?? { text, passed: false, unchecked: true, evidence: '' }) } : i;
-  });
+  const improvements = target ? [] : improvementsNow(dir);
   const about = f => f.workflowId ?? assignments.find(a => a.id === f.assignmentId)?.workflowId;
   const sent = target ? [] : loadLine(dir).items.filter(i => workflows.some(w => w.id === i.id)), untold = r => [...bugs, ...known, ...ux, ...unconfirmed].every(f => f.title !== r.problem || about(f) !== r.workflowId);
   // What the person sent from the board and got back fixed, unless it is there again. Workflows can be renamed or removed after that.
@@ -102,7 +101,9 @@ export function report(dir, { issueIds } = {}) {
     const w = workflows.find(w => w.id === r.workflowId);
     return !!w && listed(w).some(p => isAbout(r, p, w)) || !untold(r);
   };
-  const repaired = target ? [] : (loadLine(dir).repaired ?? []).filter(r => !still(r));
+  // What was asked for in chat is fixed once it is gone from its workflow. Without the workflow nothing shows that.
+  const inChat = askedInChat(dir).filter(r => workflows.some(w => w.id === r.workflowId));
+  const repaired = target ? [] : [...loadLine(dir).repaired ?? [], ...inChat].filter((r, i, all) => !still(r) && all.findIndex(x => isDeepStrictEqual(x, r)) === i);
   // Problems on the steps that nobody fixed, apart from the ones the person chose to leave. A workflow that was left out has none.
   // The line knows best what was skipped. A workflow that came back has no approval until it gets a new answer.
   // It counts here exactly as on the board: an answer stops counting once its workflow has changed, but what was skipped stays skipped.
