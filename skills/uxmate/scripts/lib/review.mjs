@@ -238,7 +238,7 @@ export function send(dir, { run, workflows = [], added = [], notes = '' }) {
     state.workflows.push(w); items.push({ id, test: false, steps: pathOf(w), notes: a.notes ?? '', fixes: [], skipped: [], added: { id: a.id ?? id, title: a.title, ...(a.goal ? { goal: a.goal } : {}), steps: a.steps } });
   }
   // Everything that can fail comes before the first change, so a send is taken whole or not at all.
-  if (out.length) try { for (const folder of ['results', 'findings', 'pending']) listState(dir, folder); } catch { throw new Error('Your agent is saving something right now. Try again in a moment.'); }
+  if (out.length) try { for (const folder of ['results', 'findings', 'pending']) listState(dir, folder); } catch { throw new Error('Your agent may be saving something right now. Try again in a moment. If that does not help, ask it to run “uxmate report”, which names the file that cannot be read.'); }
   if (added.length || workflows.some(w => w.edit)) writeState(dir, 'workflows', state);
   const ids = approvedIds(dir);
   keepSkips(dir, left); remember(dir, state.workflows, now, accurate);
