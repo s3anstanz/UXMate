@@ -24,7 +24,7 @@ The version is written in two places, and a test keeps them the same: `package.j
 
 An agent can do steps 1 and 2 when asked to "prepare release X.Y.Z".
 
-1. **Version pull request into `dev`.** On a branch from `dev`:
+1. **Version pull request into `dev`.** On a branch from `dev` named for the version, such as `release/0.5.0`:
     - Set the version in `package.json`, `package-lock.json` (run `npm version X.Y.Z --no-git-tag-version`) and `skills/uxmate/scripts/lib/version.mjs`.
     - In `CHANGELOG.md`, add `## X.Y.Z (YYYY-MM-DD)` with today's date above the last release. Fill it from the "Changelog" section of each pull request merged into `dev` since that release (`git log --oneline main..dev` lists them). Tidy the notes so they read well for users: lead with the biggest change, group them under `### Added`, `### Changed`, `### Fixed` and `### Removed`. Day-to-day pull requests never edit the changelog, so they do not conflict with each other.
     - Title it `Release X.Y.Z` and merge it into `dev` after review.
@@ -43,7 +43,7 @@ To have people try a bigger change before everyone gets it, give `dev` a version
 
 For a fix that cannot wait for the rest of `dev`:
 
-1. Branch from `main`, make the fix, raise the patch number and add its changelog section.
+1. Branch from `main` with a `fix/` name, make the fix, raise the patch number and add its changelog section.
 2. Open the pull request into `main`, and merge it once the tests pass. The action releases it.
 3. Merge `main` into `dev` straight away with a merge commit, so `dev` has the fix and the new version.
 
