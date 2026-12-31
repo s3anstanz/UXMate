@@ -27,13 +27,15 @@ export const wasOf = (f, issues) => { const was = issues.find(i => i.id === f.is
 export const stateOf = f => f.kind === 'ux' ? 'ux' : !f.reproduction || f.reproduction.reproduced && doubt(f) ? 'checking' : doubt(f) ? 'unconfirmed' : 'confirmed';
 
 const flat = s => s.replace(/\s+/g, ' ').trim().toLowerCase();
-/** Whether two findings on one workflow are the same bug or idea: the same known issue, linked with "sameAs", or under the same title. */
-const areTwins = (a, b) => a.kind === b.kind && (a.issueId && b.issueId ? a.issueId === b.issueId : a.sameAs === b.id || b.sameAs === a.id || !!a.sameAs && a.sameAs === b.sameAs || flat(a.title) === flat(b.title));
+/** Every title a finding goes by. */
+const namesOf = f => [f.title, ...f.also ?? []];
+/** Whether two findings on one workflow are the same bug or idea: the same known issue, linked with "sameAs", or with a title in common. `also` holds the titles of reports that were put away. */
+export const areTwins = (a, b) => a.kind === b.kind && (a.issueId && b.issueId ? a.issueId === b.issueId : a.sameAs === b.id || b.sameAs === a.id || !!a.sameAs && a.sameAs === b.sameAs || namesOf(a).some(x => namesOf(b).some(y => flat(x) === flat(y))));
 /** How well a finding is proven. Lower is better, and ideas are all the same. */
 export const proofOf = state => ['confirmed', 'checking', 'unconfirmed'].indexOf(state);
-/** The findings of earlier rounds that these name in "sameAs", directly or through each other. They only link and name what is there now. */
-function linkedBefore(dir, findings, workflowOf) {
-  const root = join(stateDir(dir), 'earlier'), out = [], all = [...findings]; let rounds;
+/** The findings of earlier rounds that these name in "sameAs", directly or through each other. They only link and name what is there now. `root` is where they are kept. */
+function linkedBefore(root, findings, workflowOf) {
+  const out = [], all = [...findings]; let rounds;
   for (const f of all) {
     if (!f.sameAs || all.some(x => x.id === f.sameAs)) continue;
     try { rounds ??= readdirSync(root); } catch { rounds = []; }
@@ -47,9 +49,9 @@ const WORST = ['critical', 'high', 'medium', 'low'];
  * Each bug and idea once, however many testers reported it. The best proven report stands for all, then the worst one. `also` holds
  * the other titles, `ids` all the findings, and `twins` the checks that saw it. Two different known issues never become one. One from an earlier round (`again`) stays beside a new one only while it is better proven.
  */
-export function once(dir, findings, workflowOf) {
+export function once(dir, findings, workflowOf, root = join(stateDir(dir), 'earlier')) {
   const groups = [], at = f => f.past ? f.workflowId : workflowOf(f), issueIn = g => g.find(f => f.issueId)?.issueId;
-  for (const f of [...findings, ...linkedBefore(dir, findings, workflowOf)]) {
+  for (const f of [...findings, ...linkedBefore(root, findings, workflowOf)]) {
     let mine = [f];
     for (const g of groups.filter(g => g.some(x => at(x) === at(f) && areTwins(x, f)))) {
       const [a, b] = [issueIn(mine), issueIn(g)]; if (a && b && a !== b) continue;
@@ -60,7 +62,7 @@ export function once(dir, findings, workflowOf) {
   const proof = f => proofOf(stateOf(f)), phone = f => pictureOf(f).phone;
   const kept = new Map(groups.flatMap(g => {
     const best = g.filter(f => !f.past).sort((a, b) => proof(a) - proof(b) || WORST.indexOf(a.severity) - WORST.indexOf(b.severity) || phone(a) - phone(b) || a.id.localeCompare(b.id));
-    const fresh = best.find(f => !f.again), old = best.find(f => f.again), titles = new Set(g.map(f => f.title)), ids = g.map(f => f.id), twins = [...new Set(best.map(f => f.assignmentId))], issueId = issueIn(g);
+    const fresh = best.find(f => !f.again), old = best.find(f => f.again), titles = new Set(g.flatMap(namesOf)), ids = g.map(f => f.id), twins = [...new Set(best.map(f => f.assignmentId))], issueId = issueIn(g);
     return [fresh, old && (!fresh || proof(old) < proof(fresh)) && old].filter(Boolean).map(f => { const also = [...titles].filter(t => t !== f.title); return [f.id, { ...f, ...(issueId ? { issueId } : {}), ...(also.length ? { also } : {}), ids, twins }]; });
   }));
   return findings.flatMap(f => kept.get(f.id) ?? []);

@@ -4,8 +4,8 @@ import { isDeepStrictEqual } from 'node:util';
 import { isFresh } from './audit.mjs';
 import { loadMemory } from './memory.mjs';
 import { asOfNow, asSkip, failing, isNew, listed, isAbout, pathOf, samePath, wasSkipped } from './standing.mjs';
-import { proofOf, stateOf, testing } from './testing.mjs';
-import { hasState, listState, readState, stateDir, workflowHash, writeState } from './state.mjs';
+import { areTwins, once, proofOf, stateOf, testing } from './testing.mjs';
+import { hasState, listPending, listState, readState, stateDir, workflowHash, writeState } from './state.mjs';
 
 // The line: workflows the person sent from the board. The agent takes them one at a time, and each goes back to the
 // person when it is done. The board stays open meanwhile, so more can join.
@@ -133,8 +133,15 @@ function move(dir, from, name, to) {
 }
 /** Findings of earlier rounds that a test has settled, or that no longer matter, are only kept to look up. */
 function putAway(dir, { id, sentAt }, settled = () => true) {
-  const old = checksOf(dir, id);
-  for (const f of listState(dir, 'pending')) if (old.has(f.assignmentId) && settled(f)) move(dir, 'pending', f.id, join('earlier', sentAt.replace(/\D/g, ''), 'findings'));
+  const old = checksOf(dir, id), over = listState(dir, 'pending').filter(f => old.has(f.assignmentId) && settled(f)), all = [...listState(dir, 'findings'), ...listPending(dir).map(f => ({ ...f, again: true }))].filter(f => old.has(f.assignmentId)), groups = over.length ? once(dir, all, () => id) : [];
+  // The reports that stay learn the names of the ones that go, and the known bug they are. Otherwise the next round takes one bug for two again.
+  // One that could be either of two known bugs learns nothing, because that would be a guess.
+  if (over.length) for (const { again, ...f } of all.filter(f => !f.again || !over.some(o => o.id === f.id))) {
+    const same = groups.filter(k => k.ids.includes(f.id)); if (new Set(all.filter(x => x.issueId && areTwins(x, f)).map(x => x.issueId)).size > 1) continue;
+    const issueId = f.issueId ?? same.find(k => k.issueId)?.issueId, also = same.flatMap(k => [k.title, ...k.also ?? []]).filter((t, i, all) => t !== f.title && all.indexOf(t) === i);
+    if (also.length || issueId !== f.issueId) writeState(dir, `${again ? 'pending' : 'findings'}/${f.id}`, { ...f, ...(issueId ? { issueId } : {}), ...(also.length ? { also } : {}) });
+  }
+  for (const f of over) move(dir, 'pending', f.id, join('earlier', sentAt.replace(/\D/g, ''), 'findings'));
 }
 
 /** Takes everything testing found on a workflow out of this audit, along with its checks. */

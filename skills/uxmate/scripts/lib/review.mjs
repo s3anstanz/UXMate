@@ -152,7 +152,7 @@ function shownBugs(dir, id) {
   if (!existsSync(join(run, 'findings')) || !existsSync(join(run, 'assignments.json'))) return [];
   const later = ['report.html', 'review.md'].some(f => changedAt(join(stateDir(dir), f)) > changedAt(run));
   const own = new Set(read('assignments.json').assignments.filter(a => a.workflowId === id).map(a => a.id));
-  return seen(once(dir, readdirSync(join(run, 'findings')).filter(f => f.endsWith('.json')).map(f => read(join('findings', f))).filter(f => own.has(f.assignmentId)), () => id).map(f => ({ ...f, state: stateOf(f), ...wasOf(f, issues) })), existsSync(join(run, 'line.json')) ? read('line.json') : null, later);
+  return seen(once(dir, readdirSync(join(run, 'findings')).filter(f => f.endsWith('.json')).map(f => read(join('findings', f))).filter(f => own.has(f.assignmentId)), () => id, join(run, 'earlier')).map(f => ({ ...f, state: stateOf(f), ...wasOf(f, issues) })), existsSync(join(run, 'line.json')) ? read('line.json') : null, later);
 }
 const skipsNow = (dir, id) => loadLine(dir).items.find(i => i.id === id)?.skipped ?? skipsOf(loadMemory(dir), id);
 

@@ -120,7 +120,7 @@ const sent = {
 };
 const finding = obj({
   id, assignmentId: id, kind: one('bug', 'ux'), 'device?': one('Phone', 'Desktop', 'Both'), title: text, severity, steps: list(str), expected: text, actual: text, 'code?': code,
-  evidence: list(str), foundBy: text, 'issueId?': id, 'sameAs?': id, 'reproduction?': obj({ by: text, reproduced: bool, notes: str }),
+  evidence: list(str), foundBy: text, 'issueId?': id, 'sameAs?': id, 'also?': list(text), 'reproduction?': obj({ by: text, reproduced: bool, notes: str }),
 });
 const styleKind = one('text', 'fill', 'line', 'size', 'weight', 'font', 'corner', 'space', 'shadow'), part = one('button', 'field', 'label', 'card');
 /** One named style. "merge" holds values that would become this one. "ask" is a question for the person, when its use is unclear. */
