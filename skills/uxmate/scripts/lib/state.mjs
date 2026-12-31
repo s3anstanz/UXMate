@@ -100,6 +100,8 @@ const improvement = obj({ workflowId: id, title: text, comment: str, rationale: 
 /** What the person changed about a workflow, and one they added. */
 const edit = obj({ 'title?': str, 'goal?': str, 'steps?': list(obj({ 'id?': str, label: str })) }), addition = obj({ id, title: text, 'goal?': str, steps: list(str) });
 const seenFinding = obj({ id, 'check?': text, title: text, state: one('confirmed', 'checking', 'ux'), severity, steps: list(str), expected: text, actual: text, 'screenshot?': text, phone: bool, 'code?': code });
+/** Problems on steps that the person asked to fix, for the report. */
+const asked = list(obj({ workflowId: id, stepId: id, problem: text }));
 /** One workflow in the line. */
 const sent = {
   id, sentAt: text, state: one('waiting', 'working', 'done'),
@@ -110,7 +112,7 @@ const sent = {
   // What the person chose and wrote on the board, so taking it back brings that back too.
   'marks?': obj({ picks: map(bool), comments: map(str) }),
   // What the memory held about it before it was sent, for the same reason.
-  'had?': obj({ 'verdict?': verdict, 'accurate?': text, 'skips?': list(problemAt), improvements: list(improvement) }),
+  'had?': obj({ 'verdict?': verdict, 'accurate?': text, 'skips?': list(problemAt), 'asked?': asked, improvements: list(improvement) }),
   // The workflow before the person changed its steps or name, with what they changed, or the one they added.
   'was?': workflow, 'became?': workflow, 'edit?': edit, 'added?': addition,
   'fixed?': list(text), 'left?': list(text), 'failed?': list(text), 'back?': bool,
@@ -196,13 +198,15 @@ const schemas = {
     decisions: map(decision), 'firstRound?': bool,
     // Workflows the person has not checked yet, so nothing about them is approved.
     'unchecked?': list(id),
+    // Asked in chat or in a pasted review. What is sent from the board is in the line.
+    'asked?': asked,
   }),
   // What the person sent from the board, in the order the agent takes it.
   line: obj({ run: count, open: bool, 'finished?': bool, 'told?': bool,
     // The person wants a design system and no audit, so the workflows of an earlier one stay out.
     'designOnly?': bool, items: list(obj({ ...sent, 'before?': obj(sent) })),
     // Everything fixed so far, over all rounds, for the report. A workflow that is sent again starts over in "items".
-    'repaired?': list(obj({ workflowId: id, stepId: id, problem: text })) }),
+    'repaired?': asked }),
   assignments: obj({ 'target?': id, assignments: list(obj({ id, workflowId: id, lens: one('ux', 'happy', 'edge', 'accessibility', 'device', 'recheck', 'verify'), 'issueId?': id })) }),
   findings: finding,
   // Findings of an earlier round of testing. Each stays here until the check that found it is done again.

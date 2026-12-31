@@ -1,7 +1,7 @@
 import { readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { withCode } from './code.mjs';
-import { loadMemory } from './memory.mjs';
+import { improvementStatus, loadMemory } from './memory.mjs';
 import { doubt, LENS, whyUndone } from './report.mjs';
 import { hasState, readState, stateDir } from './state.mjs';
 
@@ -44,6 +44,16 @@ export function testing(dir) {
   }
   for (const w of Object.values(out)) w.found.sort((a, b) => b.at - a.at);
   return out;
+}
+
+/** The improvements the person accepted, as the checks of this run show them. The board and the report both ask here. */
+export function improvementsNow(dir) {
+  const { improvements } = loadMemory(dir); if (!hasState(dir, 'assignments')) return improvements;
+  const { assignments } = readState(dir, 'assignments'), results = saved(dir, 'results');
+  return improvements.map(i => {
+    const job = assignments.find(a => a.id === `${i.workflowId}--verify`), result = results.find(r => r.assignmentId === job?.id);
+    return !job || whyUndone(job, result, []) ? i : { ...i, status: improvementStatus(i, result), checked: i.checks.map(text => result.checks?.find(c => c.text === text) ?? { text, passed: false, unchecked: true, evidence: '' }) };
+  });
 }
 
 /** How many findings of this round are in one state. */

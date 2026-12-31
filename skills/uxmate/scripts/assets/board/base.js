@@ -47,11 +47,13 @@ let savedAt;
 /** Picks up the answers for the version of the workflows on screen. */
 function recall() {
   store = `uxmate-${B.project}-${B.run}`;
-  savedAt = B.draft?.savedAt;
-  Object.assign(X, { decisions: {}, edits: {}, added: [], drafts: {}, accurate: {}, comments: {}, picks: {}, ways: {}, ok: {}, open: {}, hashes: {}, ...B.draft?.state });
+  // A finished review tells what became of it. What this browser or a draft still holds was never sent, so it says nothing there.
+  const draft = B.over ? null : B.draft;
+  savedAt = draft?.savedAt;
+  Object.assign(X, { decisions: {}, edits: {}, added: [], drafts: {}, accurate: {}, comments: {}, picks: {}, ways: {}, ok: {}, open: {}, hashes: {}, ...draft?.state });
   // While the audit is still running, only what was already decided shows. Answers come at the review.
   // The copy in this browser wins only while it is newer than the one in the project folder, which another browser may have saved.
-  if (!B.live) try { const { savedAt: when = '', ...mine } = JSON.parse(localStorage.getItem(store)) ?? {}; if (!B.draft || when >= B.draft.savedAt) { Object.assign(X, mine); savedAt = when || savedAt; } } catch {}
+  if (!B.live && !B.over) try { const { savedAt: when = '', ...mine } = JSON.parse(localStorage.getItem(store)) ?? {}; if (!draft || when >= draft.savedAt) { Object.assign(X, mine); savedAt = when || savedAt; } } catch {}
   // An answer holds only for the version it was given on. Notes stay, as long as what they are about is still there.
   for (const id of new Set([...Object.keys(X.decisions), ...Object.keys(X.edits), ...Object.keys(X.ok), ...Object.keys(X.open), ...Object.keys(X.hashes)])) if (!X.added.some(a => a.id === id) && X.hashes[id] !== versionOf(id)) dropAnswers(id, true);
   // One that was added here may have been sent from another browser.

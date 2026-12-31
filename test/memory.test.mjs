@@ -2,14 +2,15 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { assign, handoff } from '../skills/uxmate/scripts/lib/assign.mjs';
+import { assign, assignSent, handoff } from '../skills/uxmate/scripts/lib/assign.mjs';
 import { compareFlows } from '../skills/uxmate/scripts/lib/compare.mjs';
+import { finishItem, takeBack, takeNext } from '../skills/uxmate/scripts/lib/line.mjs';
 import { launchBrowser } from '../skills/uxmate/scripts/lib/drivers/web.mjs';
 import { carriedDecisions, describeMemory, ignoreIssue, improvementStatus } from '../skills/uxmate/scripts/lib/memory.mjs';
 import { finish } from '../skills/uxmate/scripts/lib/finish.mjs';
 import { beginAudit } from '../skills/uxmate/scripts/lib/live.mjs';
 import { report } from '../skills/uxmate/scripts/lib/report.mjs';
-import { approveFirstRound, boardData, decisionsNow, send, skipsFrom, submit, writeReviewMarkdown } from '../skills/uxmate/scripts/lib/review.mjs';
+import { approveFirstRound, boardData, decisionsNow, send, skipsFrom, submit, withdraw, writeReviewMarkdown } from '../skills/uxmate/scripts/lib/review.mjs';
 import { startReview } from '../skills/uxmate/scripts/lib/reviewing.mjs';
 import { pathOf } from '../skills/uxmate/scripts/lib/standing.mjs';
 import { hasState, readState, workflowHash, writeState } from '../skills/uxmate/scripts/lib/state.mjs';
@@ -221,6 +222,59 @@ test('built, partly built, not built, and regressed come from the checks', () =>
     return i.status;
   };
   assert.deepEqual([[false, false], [true, false], [true, true], [true, false]].map(status), ['not_built', 'partly_built', 'built', 'regressed']);
+});
+
+test('the board and the findings say the same about an improvement that broke again', () => {
+  const dir = firstRun([flow('a', { proposal: checked })], { a: d('bad_ux', { proposal: 'accept' }) }), say = passed => result(dir, 'a--verify', 'passed', { checks: checked.checks.map(text => ({ text, passed, evidence: 'seen' })) });
+  nextRun(dir, {}); assert.equal(boardData(dir).improvements[0].status, 'accepted', 'nothing was checked yet'); say(true); finish(dir); nextRun(dir, {}); say(false);
+  assert.equal(report(dir).improvements[0].status, 'regressed'); assert.equal(boardData(dir).improvements[0].status, 'regressed');
+  // One that was accepted, built and checked in the same audit.
+  const now = projectWith([flow('a', { proposal: checked })]); send(now, { run: 1, workflows: [{ id: 'a', hash: workflowHash(readState(now, 'workflows').workflows), decision: d('bad_ux', { proposal: 'accept', testCurrent: true }) }] }); assert.deepEqual(boardData(now).improvements, []);
+  takeNext(now); writeState(now, 'workflows', { workflows: [flow('a')] }); assignSent(now, 'a'); result(now, 'a--verify', 'passed', { checks: checked.checks.map(text => ({ text, passed: true, evidence: 'seen' })) }); assert.equal(boardData(now).improvements[0].status, 'built');
+});
+
+test('a fix asked for in a pasted review counts as fixed once it is gone, also over several rounds', () => {
+  const friction = (...names) => names.map(problem => ({ problem, why: 'It is slow', severity: 'low' })), dir = projectWith([flow('a', { steps: [step('one', [], { friction: friction('A', 'B', 'C') })] }), flow('b', { steps: [step('one', [], { friction: friction('A') })] })]);
+  const now = (...names) => { const s = readState(dir, 'workflows'); s.workflows[0].steps[0].friction = friction(...names); writeState(dir, 'workflows', s); }, fixed = () => report(dir).repaired.map(r => `${r.workflowId} ${r.problem}`);
+  const say = (id, verdict, skip) => submit(dir, { action: 'feedback', kept: decisionsNow(dir), decisions: { [id]: { ...verdict, ...(skip ? { skipped: skipsFrom(dir, id, skip) } : {}) } } }), approve = () => { submit(dir, { action: 'approve', kept: decisionsNow(dir) }); assign(dir); };
+  const bad = d('bad_ux', { proposal: 'keep_current' }); say('a', bad, ['C']); say('b', d('right')); approve(); assert.deepEqual(fixed(), [], 'nothing is fixed yet');
+  now('B'); assert.deepEqual(fixed(), ['a A'], 'C was skipped, and nobody asked for the one in b');
+  say('a', bad, ['none']); approve(); now(); assert.deepEqual(fixed(), ['a A', 'a B']); now('A'); assert.deepEqual(fixed(), ['a B'], 'one that came back is not fixed');
+  now(); finish(dir); assert.deepEqual(readState(dir, 'memory').verdicts.a.fixed, { run: 1, problems: ['A', 'B'] }); nextRun(dir, {}); assert.deepEqual(fixed(), [], 'the next audit starts at zero');
+});
+
+test('a fix the person takes back, or one asked for in a workflow that is right, is told as it is', () => {
+  const problem = { problem: 'A', why: 'It is slow', severity: 'low' }, start = () => projectWith([flow('a', { steps: [step('one', [], { friction: [problem] })] })]);
+  const say = (dir, decision) => submit(dir, { action: 'approve', decisions: { a: decision } }), gone = dir => { writeState(dir, 'workflows', { workflows: [flow('a', { steps: [step('one')] })] }); return report(dir).repaired.length; };
+  const back = start(); say(back, d('bad_ux', { proposal: 'keep_current' })); say(back, d('bad_ux', { proposal: 'keep_current', skipped: [{ stepId: 'one', problem: 'A' }] })); assert.equal(gone(back), 0);
+  const right = start(); say(right, d('right', { skipped: [] })); assert.equal(gone(right), 1);
+  const out = start(); say(out, d('not_real')); assert.equal(gone(out), 0);
+});
+
+test('a bug from testing counts as fixed only when its recheck says so, whatever a pasted review asks', () => {
+  const dir = firstRun([flow('a')], { a: d('right') }, [bug('one')]); submit(dir, { action: 'approve', decisions: { a: d('right', { skipped: skipsFrom(dir, 'a', ['none']) }) } }); assign(dir);
+  const now = () => { const r = report(dir); return [r.repaired.length, r.fixed.length]; };
+  assert.deepEqual(now(), [0, 0]); result(dir, 'issue-1--recheck', 'blocked'); assert.deepEqual(now(), [0, 0]); result(dir, 'issue-1--recheck', 'passed', { notes: 'Gone' }); assert.deepEqual(now(), [0, 1]);
+});
+
+test('a fix asked for in chat and then sent from the board counts once, also when its step got another id', () => {
+  const with_ = (id, ...names) => flow('a', { steps: [step(id, [], { friction: names.map(problem => ({ problem, why: 'It is slow', severity: 'low' })) })] }), bad = d('bad_ux', { proposal: 'keep_current' });
+  const start = () => { const dir = projectWith([with_('one', 'A', 'B')]); submit(dir, { action: 'approve', decisions: { a: bad } }); writeState(dir, 'workflows', { workflows: [with_('uno', 'A')] }); return dir; };
+  const sent = (dir, more) => send(dir, { run: 1, workflows: [{ id: 'a', hash: workflowHash([with_('uno', 'A')]), decision: bad, ...more }] }), done = dir => { takeNext(dir); writeState(dir, 'workflows', { workflows: [with_('uno')] }); assignSent(dir, 'a').forEach(j => result(dir, j.id, 'passed')); finishItem(dir, 'a'); return report(dir).repaired.map(r => r.problem).sort(); };
+  const both = start(); sent(both, { fixes: [{ stepId: 'uno', problem: 'A' }] }); assert.deepEqual(done(both), ['A', 'B']);
+  const left = start(); sent(left, { skipped: [{ stepId: 'uno', problem: 'A' }] }); assert.deepEqual(done(left), ['B'], 'the person left A on the board');
+  const cut = start(); sent(cut, { edit: { steps: [{ label: 'Another step' }] } }); assert.deepEqual(report(cut).repaired.map(r => r.problem), ['B'], 'a step the person took out is no fix');
+  const back = start(); sent(back, { skipped: [{ stepId: 'uno', problem: 'A' }] }); withdraw(back, takeBack(back, 'a')); writeState(back, 'workflows', { workflows: [with_('uno')] }); assert.deepEqual(report(back).repaired.map(r => r.problem), ['A', 'B'], 'taken back, so the answer from chat counts again');
+});
+
+test('a finished report shows no answers this browser still holds', async t => {
+  const dir = projectWith([flow('a'), flow('b')]); report(dir);
+  const browser = await launchBrowser(process.cwd()); t.after(() => browser.close()); const page = await browser.newPage({ reducedMotion: 'reduce' });
+  const open = async () => { await page.goto(`file://${join(dir, '.uxmate', 'report.html')}`); const frame = page.frameLocator('iframe'); await frame.locator('html[data-ready]').waitFor(); return frame; };
+  const first = await open(); await first.getByRole('button', { name: /^Flow a\./ }).first().click(); await first.getByRole('button', { name: /^Yes/ }).first().click();
+  assert.equal(await (await open()).getByRole('button', { name: /^Flow a\. Ready to copy/ }).count(), 1, 'kept until it is sent');
+  submit(dir, { action: 'approve', decisions: { b: d('right') } }); assign(dir); report(dir); const done = await open();
+  assert.equal(await done.getByRole('button', { name: /Ready to/ }).count(), 0); assert.equal(await done.getByRole('button', { name: /^Flow a\. No problems found/ }).count(), 1);
 });
 
 test('a check that was skipped never counts as built', () => {
