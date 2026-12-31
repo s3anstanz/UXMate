@@ -146,6 +146,39 @@ caught. Never write that a review happened if it did not.
 - Check the change against the situations listed under "Quality before review".
 - Do not ask for a `CHANGELOG.md` entry. The release pull request adds it.
 
+## Branch names
+
+Name every new branch `<type>/<short-description>`, so a list of branches
+says what each one is for:
+
+| Type | Use it for |
+| --- | --- |
+| `feat/` | Something new a user can do or see |
+| `fix/` | A bug fix, including an urgent one into `main` |
+| `docs/` | Documentation, wording or README pictures |
+| `test/` | Adding or repairing tests only |
+| `refactor/` | Restructuring code without changing what it does |
+| `ci/` | Workflows and the scripts they run |
+| `chore/` | Upkeep that fits nothing above, such as dependencies |
+| `revert/` | Undoing a merged change |
+| `release/` | The version pull request, such as `release/0.5.0` |
+
+Rules:
+
+1. Pick the type by the main result of the change. A fix that comes with
+   tests and docs is still `fix/`.
+2. Describe the change in two to six lowercase words joined by hyphens, such
+   as `fix/clipped-contact-details`. An issue number may come first, as in
+   `fix/123-clipped-contact-details`.
+3. Leave out people, tools and session ids: not `claude/project-thread-x1y2z3`.
+   If your tool starts you on a name like that, make a properly named branch
+   before the first push. If it can only push to the name it gave you, keep
+   that name and say so in the pull request.
+4. Use a new branch for each pull request. Do not rename a branch that has an
+   open pull request, because GitHub closes the pull request.
+
+`main`, `dev` and the branches Dependabot makes keep their names.
+
 ## Branches and releases
 
 - Open every pull request against `dev`. `main` holds released versions
