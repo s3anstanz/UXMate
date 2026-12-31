@@ -17,6 +17,8 @@ const count = is(v => Number.isInteger(v) && v > 0, 'a whole number above 0');
 const area = is(v => typeof v === 'string' && /^(\/[^/]|\?[^=&]+)/.test(v), 'a path such as "/admin", or a query such as "?team="');
 /** What is in an address ends up in screenshots, state files and the report, so a sign-in may not be in one. */
 const address = (v, at, out) => { str(v, at, out); if (typeof v === 'string' && hasSignIn(v)) out.push(`${at} has a user name or password in the address, which would end up in the report. Take it out. If the browser asks for one before the app opens, use "basicAuth", as references/schemas.md shows`); };
+/** Where the app starts or signs in, which is always a whole address. */
+const webAddress = (v, at, out) => { address(v, at, out); if (typeof v === 'string' && !/^https?:\/\/[^/]/i.test(v)) out.push(`${at} must start with http:// or https://`); };
 const secret = is(v => typeof v === 'string' && /^\$[A-Z_][A-Z0-9_]*$/.test(v), 'the name of an environment variable, such as "$APP_PASSWORD"');
 const bool = is(v => typeof v === 'boolean', 'true or false');
 const any = () => {};
@@ -131,7 +133,7 @@ const STYLES = ['sizes', 'weights', 'fonts', 'corners', 'spaces', 'shadows'];
 const renames = list(obj({ list: one('colors', ...STYLES, 'components'), id, name: text }));
 const schemas = {
   config: obj({
-    platform: one('web', 'ios'), 'baseUrl?': address, 'basicAuth?': obj({ username: text, password: secret }), allowedHosts: list(str), allowDestructive: bool, 'allowCleanup?': bool, 'phone?': bool, 'phones?': list(text),
+    platform: one('web', 'ios'), 'baseUrl?': webAddress, 'basicAuth?': obj({ username: text, password: secret }), allowedHosts: list(str), allowDestructive: bool, 'allowCleanup?': bool, 'phone?': bool, 'phones?': list(text),
     // Parts of the app to leave alone, as paths. "setup" is what was agreed, or assumed, before the audit began.
     'offLimits?': list(area), 'mustShow?': obj({ 'role?': str, name: text }), 'setup?': obj({ 'focus?': str, 'limits?': str, 'assumed?': list(text) }),
     maxPages: count, maxPerRoute: count, maxWorkflows: count, 'login?': list(action), 'signInUrl?': address,
@@ -239,6 +241,7 @@ function checkMeaning(kind, data, out) {
   if (['workflows', 'looks', 'proposals'].includes(kind)) {
     for (const d of duplicates(data.workflows.map(w => w.id))) out.push(`workflow id "${d}" is repeated`);
     for (const w of data.workflows) {
+      if (!w.steps.length) out.push(`workflow "${w.id}" has no steps`);
       checkSteps(w.steps, w.id, out);
       // Only what the agent writes. Old recordings that are kept to compare with are not refused.
       for (const s of [...w.steps, ...(w.proposal?.steps ?? []), ...(w.cleanup ?? []).map(action => ({ id: 'cleanup', action }))]) for (const x of [s.action, s.phoneFirst, s.expect].flat()) if (x?.url !== undefined) address(x.url, `${w.id} step "${s.id}" url`, out);

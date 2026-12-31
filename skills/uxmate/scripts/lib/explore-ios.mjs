@@ -2,7 +2,7 @@ import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { brief } from './crawl.mjs';
-import { resolveValue } from './safety.mjs';
+import { logIn, resolveValue } from './safety.mjs';
 import { openIos } from './drivers/ios.mjs';
 import { findAll, headingOf, screenOf, scrollsOf, skipReason } from './drivers/ios-screen.mjs';
 import { currentMarks } from './audit.mjs';
@@ -99,7 +99,8 @@ function inTabBar(c, tree, height) {
 }
 /** What a person typed is not needed to tell screens apart, so it is not saved. */
 const unfilled = (tree) => tree.map(({ value, ...c }) => c); // eslint-disable-line no-unused-vars
-class Limit extends Error {}
+/** The exploration used up what it may. That is no failure of the step it stopped at. */
+class Limit extends Error { limit = true; }
 export async function exploreIos(
   dir,
   config,
@@ -183,7 +184,7 @@ export async function exploreIos(
   async function relaunch(known) {
     await perform(() => (root ? driver.restart() : driver.start()));
     if (!driver.signedIn && config.login?.length) {
-      for (const a of config.login) await perform(() => driver.act(a));
+      await logIn(config, a => perform(() => driver.act(a)));
       await driver.settle();
     }
     return arrive(known);

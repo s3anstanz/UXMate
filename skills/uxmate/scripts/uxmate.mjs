@@ -2,7 +2,7 @@
 import { resolve } from 'node:path';
 import { rmSync } from 'node:fs';
 import { parseArgs } from 'node:util';
-import { isElsewhere, isOtherSite, onChosen, withoutChoice } from './lib/address.mjs';
+import { isElsewhere, isOtherSite, onChosen, readStart, withoutChoice } from './lib/address.mjs';
 import { assign, assignSent, handoff } from './lib/assign.mjs';
 import { isFresh } from './lib/audit.mjs';
 import { auto } from './lib/auto.mjs';
@@ -21,7 +21,7 @@ import { describeMemory, ignoreIssue, loadMemory } from './lib/memory.mjs';
 import { nameProblems } from './lib/names.mjs';
 import { report } from './lib/report.mjs';
 import { agreements, boardData, decisionsNow, skipsFrom, submit, walkedUrls, writeReviewMarkdown } from './lib/review.mjs';
-import { finishItem, loadLine, openLine, toldFinished, onlyDesign } from './lib/line.mjs';
+import { finishItem, isDesignOnly, loadLine, openLine, toldFinished, onlyDesign } from './lib/line.mjs';
 import { nextStep, startReview } from './lib/reviewing.mjs';
 import { isSignInAddress } from './lib/safety.mjs';
 import { confirmSignIn, forgetSession, readSession, setSignInUrl, signInStatus, startSignIn } from './lib/session.mjs';
@@ -79,7 +79,9 @@ const HELP = `UXMate ${VERSION}
 
   Add --dir <folder> to work on another project.`;
 
-const { values: opt, positionals: [command = 'help', ...args] } = parseArgs({
+/** The options as typed. A mistyped one gets one plain line, not the code that noticed it. */
+const options = config => { try { return parseArgs(config); } catch (e) { console.error(`${e.message.split(/\.\s/)[0].replace(/\.$/, '')}. Run "uxmate help".`); process.exit(1); } };
+const { values: opt, positionals: [command = 'help', ...args] } = options({
   allowPositionals: true,
   options: {
     dir: { type: 'string' }, 'sign-in': { type: 'string' }, url: { type: 'string' }, seed: { type: 'string', multiple: true }, reason: { type: 'string' }, all: { type: 'boolean' }, only: { type: 'string' },
@@ -108,6 +110,9 @@ const stylesSeen = () => {
 };
 const sayKept = n => { if (n) say(`Kept ${n} workflow${n === 1 ? '' : 's'} from the last run, which was never finished, to compare with.`); };
 
+/** An empty board tells the person nothing, unless the review is about a design system only. */
+const needWorkflows = () => { if (!isDesignOnly(dir) && !readState(dir, 'workflows').workflows.length) throw new Error('workflows.json has no workflows yet, so there is nothing to show. Add them first.'); };
+
 const commands = {
   help: () => say(HELP),
   version: () => say(VERSION),
@@ -133,7 +138,7 @@ const commands = {
       say(`Simulator build: ${build.app} (${ios.bundleId}, version ${build.version}, SHA-256 ${build.digest}). Verify test data before running uxmate confirm-backend.`);
       return;
     }
-    const url = new URL(need(opt.url, '--url'));
+    const url = readStart(need(opt.url, '--url'));
     // What was agreed for the last audit does not carry over to this one.
     const other = !before.baseUrl || before.platform !== 'web' || isOtherSite(url, before);
     // Where the person said the app signs in lasts for one audit too. A new one starts from what the agent had set.
@@ -278,6 +283,7 @@ const commands = {
       return;
     }
     say(`${args[0]}.json is valid`);
+    if (args[0] === 'workflows' && !data.workflows.length) say('  check again: it has no workflows, so there is nothing to review yet');
     if (args[0] === 'workflows') for (const p of nameProblems(data.workflows)) say(`  name to fix: ${p}`);
     if (args[0] === 'workflows') for (const p of [...evidenceProblems(data.workflows), ...codeProblems(dir, data.workflows)]) say(`  check again: ${p}`);
     if (args[0].startsWith('findings/')) for (const p of findingCodeProblems(dir, [data])) say(`  check again: ${p}`);
@@ -326,6 +332,7 @@ const commands = {
     }
   },
   async review() {
+    needWorkflows();
     const weak = Object.entries(agreements(dir)).filter(([, a]) => a.independent < a.researchers);
     boardData(dir); // fail early, before opening a page
     writeReviewMarkdown(dir);
@@ -378,6 +385,7 @@ const commands = {
     say(`Partial coverage. Assigned ${job.id} for ${job.workflowId}. Repeat the original steps and record the observed outcome.`);
   },
   report() {
+    needWorkflows();
     const r = report(dir);
     if (r.partial) say(`Partial coverage: ${r.partial} only.`);
     say(`${r.repaired.length} fixed in this review, ${r.bugs.length} new ${r.bugs.length === 1 ? 'bug' : 'bugs'}, ${r.known.length} still there, ${r.fixed.length} fixed since the last run, ${r.ux.length} new ${r.ux.length === 1 ? 'idea' : 'ideas'}, ${r.open.length} ${r.open.length === 1 ? 'problem' : 'problems'} not fixed yet, ${r.leftAlone.length} left alone by choice, ${r.unconfirmed.length} unconfirmed, ${r.untested.length} not tested\nSaved to .uxmate/report.html. It holds the whole workflow board and the findings, so send that file, not only a summary of it. "uxmate finish" moves it to .uxmate/runs/${loadMemory(dir).run}/.`);

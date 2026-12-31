@@ -214,6 +214,7 @@ export function send(dir, { run, workflows = [], added = [], notes = '' }) {
     if (decision?.proposal === 'accept' && !w.proposal) throw new Error(`"${w.title}" has no proposal to accept`);
     // From here on the line keeps what was asked on it. A step the person takes out now is no fix.
     asked = askAnew(asked, was);
+    if (edit?.steps && !edit.steps.some(s => s.label?.trim())) throw new Error(`“${w.title}” needs at least one step.`);
     const labels = labelsOf(w);
     if (edit?.title?.trim()) w.title = edit.title.trim();
     if (edit?.goal?.trim()) w.goal = edit.goal.trim();
@@ -232,6 +233,7 @@ export function send(dir, { run, workflows = [], added = [], notes = '' }) {
       fixes: redo ? [] : findFixes([w], fixes.filter(Boolean).map(f => { const finding = findingOf(f, tests[id]?.found); return { ...f, workflowId: id, finding, problem: finding?.title ?? f.problem }; })).map(({ s, f, note, finding }) => ({ stepId: s.id, problem: f.problem, ...(note ? { comment: note } : {}), ...(finding ? { finding: copyOf(finding) } : {}) })) });
   }
   for (const a of added) {
+    if (!a.steps.some(s => s.trim())) throw new Error(`“${a.title}” needs at least one step.`);
     let id = slug(a.title), n = 2;
     while (state.workflows.some(w => w.id === id)) id = `${slug(a.title)}-${n++}`;
     const w = { id, title: a.title, goal: a.goal || a.title, persona: 'Added by reviewer', score: 10, confidence: 'high', evidence: ['Added by the reviewer'], dissent: [], steps: editSteps([], a.steps.filter(s => s.trim()).map(label => ({ label }))) };

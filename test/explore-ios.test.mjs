@@ -466,3 +466,11 @@ test('a problem is placed by the identifier of its control, and one that cannot 
   assert.deepEqual(steps.map((s) => s.error).filter(Boolean), []);
   assert.deepEqual(readState(x.dir, 'workflows').workflows[0].steps[0].friction.map((f) => f.box?.map((n) => +n.toFixed(2))), [[0.1, 0.1, 0.2, 0.1], undefined]);
 });
+
+test('a budget that runs out during the login steps is not reported as a failed sign-in', async () => {
+  const { dir, config, driver } = setup({ maxActions: 2 });
+  driver.act = async () => {};
+  const login = [{ type: 'wait', name: 'Inbox' }, { type: 'wait', name: 'Inbox' }];
+  const { limits } = await crawl(dir, { ...config, login }, { approveActions: true, open: async () => driver });
+  assert.deepEqual(limits, ['maxActions']);
+});
