@@ -17,6 +17,7 @@ import { assign } from '../skills/uxmate/scripts/lib/assign.mjs';
 import { finish } from '../skills/uxmate/scripts/lib/finish.mjs';
 import { openLine } from '../skills/uxmate/scripts/lib/line.mjs';
 import { loadMemory } from '../skills/uxmate/scripts/lib/memory.mjs';
+import { startReview } from '../skills/uxmate/scripts/lib/reviewing.mjs';
 import { testing } from '../skills/uxmate/scripts/lib/testing.mjs';
 import { flow, step, tempDir, tempProject, PNG } from './helpers.mjs';
 
@@ -492,6 +493,9 @@ test('a damaged memory file is named on the page, during the audit and the revie
   assert.equal(await page.locator('.hit').count() > 0, true);
   writeFileSync(memory, good); await told.waitFor({ state: 'detached' });
   assert.deepEqual(errors, []);
+  // The review can also run without the background page, and says the same.
+  const alone = await startReview(dir), pulse = async () => (await (await fetch(alone.url.replace('/?', '/pulse?'))).json()).damaged; t.after(alone.close);
+  assert.equal(await pulse(), undefined); writeFileSync(memory, good.slice(0, -9)); assert.equal(await pulse(), true);
 });
 
 test('reduced motion leaves nothing moving', async t => {
