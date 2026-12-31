@@ -1,6 +1,7 @@
 import { createRequire } from 'node:module';
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { isDeepStrictEqual } from 'node:util';
 import { fileURLToPath } from 'node:url';
 import { answerPrompt, asksToSignIn, isAllowed, isOffLimits, isRiskyName, isSignInAddress, resolveValue } from '../safety.mjs';
 import { withoutSignIn } from '../shape.mjs';
@@ -420,6 +421,29 @@ export async function openWeb(dir, config, { phone = false, signedOut = false, v
   // A page with no phone layout is laid out wider than the phone and shrunk to fit, so ask the page.
   const size = async () => phone ? page.evaluate(() => ({ width: document.documentElement.clientWidth, height: Math.round(document.documentElement.clientWidth * visualViewport.height / visualViewport.width) })) : viewport;
 
+  /**
+   * On a page much wider than the phone, the phone shows a part of what the browser laid out. Playwright then looks for the control in
+   * the wrong place and never clicks. So this scrolls there and taps what is really on the screen. Returns false when a normal click will do.
+   */
+  const tapZoomed = async (el, underLabel) => {
+    // Scrolling can close a menu, so it happens only on such a page, and only to reach a control that is out of sight or covered.
+    const shifted = await el.evaluate(e => {
+      const v = visualViewport, r = e.getBoundingClientRect(); if (innerWidth <= v.width + 1 && innerHeight <= v.height + 1) return false;
+      const top = e.getRootNode().elementFromPoint(r.x + r.width / 2, r.y + r.height / 2), open = top && (e.contains(top) || [...(e.labels ?? [])].some(l => l.contains(top)));
+      if (!open || r.top < v.offsetTop || r.left < v.offsetLeft || r.bottom > v.offsetTop + v.height || r.right > v.offsetLeft + v.width) e.scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' });
+      return v.offsetTop > 1 || v.offsetLeft > 1;
+    });
+    if (!shifted) return false;
+    // A normal click waits for a button that is not ready yet, so this does too.
+    await (await el.elementHandle()).waitForElementState('enabled');
+    let at = await el.boundingBox();
+    // Something that still moves is tapped once it stands still.
+    for (let n = 0; n < 20; n++) { await page.waitForTimeout(50); const now = await el.boundingBox(); if (isDeepStrictEqual(now, at)) break; at = now; }
+    if (!at || await el.evaluate(REACH) !== 'clear' && !await underLabel()) return false;
+    await page.mouse.click(at.x + at.width / 2, at.y + at.height / 2);
+    return true;
+  };
+
   return {
     page, refused,
     /** True when the person's own sign-in is in use, so the login steps in config.json are not needed. */
@@ -460,7 +484,8 @@ export async function openWeb(dir, config, { phone = false, signedOut = false, v
       else if (action.type === 'click') {
         const el = await locate(action);
         // A styled checkbox sits under its own label. A person clicks the label, so click there too.
-        await el.click({ force: TOGGLES.includes(action.role) && await el.evaluate(REACH) === 'label' });
+        const underLabel = async () => TOGGLES.includes(action.role) && await el.evaluate(REACH) === 'label';
+        if (!phone || !await tapZoomed(el, underLabel)) await el.click({ force: await underLabel() });
       }
       else if (action.type === 'fill') {
         const el = await locate({ role: 'textbox', ...action });
