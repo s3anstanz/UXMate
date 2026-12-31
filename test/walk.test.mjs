@@ -428,3 +428,9 @@ test('a problem in a web app cannot be placed by an iPhone identifier', async ()
   const state = readState(dir, 'workflows'); state.workflows[0].steps[0].friction[0].at = { name: 'Save', container: 'Dialog' }; writeState(dir, 'workflows', state);
   await walk(dir, 'w').catch(e => assert.doesNotMatch(e.message, /iOS project/));
 });
+
+test('when signing in fails, the first step does not get the blame', async t => {
+  const { dir, saved } = await setup(t, [step('home', 'Open tasks', { type: 'goto', url: '/tasks' })]), config = readState(dir, 'config');
+  writeState(dir, 'config', { ...config, login: [{ type: 'goto', url: '/login' }, { type: 'click', role: 'button', name: 'No such button' }] }); const r = await walk(dir, 'w', { screens: ['desktop'] });
+  assert.match(r.steps[0].error, /^Signing in with the "login" steps in config\.json did not work: /); assert.match(saved()[0].missed, /^Could not be performed\. Signing in/); assert.deepEqual(failing(readState(dir, 'workflows').workflows[0]), ['home']);
+});

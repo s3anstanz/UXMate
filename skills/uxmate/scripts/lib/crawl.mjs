@@ -6,7 +6,7 @@ import { reopen } from './pictures.mjs';
 import { readState, stateDir, writeState } from './state.mjs';
 import { normalise, shapeOf } from './shape.mjs';
 import { readStyles, saveStyles } from './styles.mjs';
-import { isAllowed, isOffLimits, isRiskyLink } from './safety.mjs';
+import { isAllowed, isOffLimits, isRiskyLink, logIn } from './safety.mjs';
 import { reporter } from './underway.mjs';
 import { onChosen } from './address.mjs';
 
@@ -70,7 +70,7 @@ async function exploreWeb(dir, config, { seeds = [] }, report) {
 
   try {
     await driver.start();
-    if (!driver.signedIn) for (const action of config.login ?? []) await driver.act(action);
+    if (!driver.signedIn) await logIn(config, a => driver.act(a));
     await driver.stayed();
     mkdirSync(join(stateDir(dir), shots), { recursive: true });
     offer(config.baseUrl, '', true);

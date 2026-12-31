@@ -61,6 +61,14 @@ export function isRiskyLink(url, text = '') {
 }
 function decodeURIComponentSafe(s) { try { return decodeURIComponent(s); } catch { return s; } }
 
+/** Performs the login steps from config.json. When one fails, the error says so, or the first step of a workflow would get the blame. */
+export async function logIn({ login }, act) {
+  for (const a of login ?? []) try { await act(a); } catch (e) {
+    if (!e.moved && !e.walled && !e.limit) e.message = `Signing in with the "login" steps in config.json did not work: ${e.message}`;
+    throw e;
+  }
+}
+
 /** Whether config.json has sign-in steps that can run here, with every secret they need set. Steps that only wait sign nobody in. */
 export const hasLoginSteps = config => Boolean(config.login?.some(a => a.type !== 'wait')) && config.login.every(a => { try { resolveValue(a.value); return true; } catch { return false; } });
 

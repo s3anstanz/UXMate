@@ -4,9 +4,9 @@ import { execFile } from 'node:child_process';
 import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { boardData, skipsFrom } from '../skills/uxmate/scripts/lib/review.mjs';
-import { readState, writeState } from '../skills/uxmate/scripts/lib/state.mjs';
+import { readState, validate, writeState } from '../skills/uxmate/scripts/lib/state.mjs';
 import { startSampleApp } from '../sample-app/server.mjs';
-import { flow, projectWith, proposal, step, tempDir } from './helpers.mjs';
+import { flow, projectWith, proposal, step, tempDir, tempProject } from './helpers.mjs';
 
 const CLI = new URL('../skills/uxmate/scripts/uxmate.mjs', import.meta.url).pathname.replace(/%20/g, ' ');
 const run = (dir, ...args) => new Promise(r => execFile(process.execPath, [CLI, ...args], { cwd: dir }, (e, out, err) => r({ code: e?.code ?? 0, out, err })));
@@ -267,4 +267,11 @@ test('what an earlier audit marked or walked does not count in a new one', async
   await cli('crawl');
   assert.deepEqual(readState(dir, 'exploration').marks, []);
   assert.match((await cli('coverage')).out, /^0 reached/);
+});
+
+test('a mistyped option and an audit without workflows each get one plain line', async () => {
+  const dir = tempProject(), odd = await run(dir, 'walk', '--al'), bare = await run(dir, 'decide', 'a', 'right', '--skip'), unsure = await run(dir, 'review', '--url', '--all');
+  for (const r of [odd, bare, unsure]) { assert.equal(r.code, 1); assert.equal(r.err.trim().split('\n').length, 1, r.err); assert.match(r.err, /Run "uxmate help"\.$/m); }
+  writeState(dir, 'workflows', { workflows: [] }); for (const c of ['review', 'report']) assert.match((await run(dir, c)).err, /has no workflows yet/); assert.match((await run(dir, 'validate', 'workflows')).out, /check again: it has no workflows/);
+  assert.match(validate('workflows', { workflows: [{ ...flow('a'), steps: [] }] }).join(), /workflow "a" has no steps/);
 });

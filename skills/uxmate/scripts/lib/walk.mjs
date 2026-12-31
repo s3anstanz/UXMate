@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, readdirSync, rmSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { DESKTOP, openWeb, PHONE, phonesFor } from './drivers/web.mjs';
 import { readState, stateDir, writeState } from './state.mjs';
-import { isNamedSignIn, isRiskyLink, isRiskyName } from './safety.mjs';
+import { logIn, isNamedSignIn, isRiskyLink, isRiskyName } from './safety.mjs';
 import { onChosen } from './address.mjs';
 import { readStyles, saveStyles } from './styles.mjs';
 import { reporter } from './underway.mjs';
@@ -64,6 +64,7 @@ export function outcomes(steps, results) {
 
 /** Why a step has no screenshot, for the person looking at the board. */
 function whyMissed({ error }) {
+  if (/^Signing in with /.test(error)) return `Could not be performed. ${error}`;
   if (/ is off limits for this audit/.test(error)) return 'Not performed. It opens a part of the app that is off limits for this audit.';
   if (/ is not an allowed host$/.test(error)) return 'Not performed. It leads to another site, and this audit stays in the app.';
   if (/^(Refused|Blocked risky) /.test(error)) return 'Not performed. It could delete, buy, or sign out, and that is turned off for this run.';
@@ -164,7 +165,7 @@ export async function walkSteps(dir, config, steps, shotFolder, { open, approveA
       const signIn = !driver.signedIn && !(ios ? skipLogin : aboutSignIn);
       if (signIn && config.login?.length) {
         if (!ios) await driver.start(); // login may begin by waiting for something on the first page, as it does when exploring
-        for (const a of config.login) await driver.act(a);
+        await logIn(config, a => driver.act(a));
       }
       if (!ios && !['goto', 'launch'].includes(path[0].action?.type)) await driver.start();
       // Opening the first page changes nothing yet, so a path that starts by opening one is checked once it is there.

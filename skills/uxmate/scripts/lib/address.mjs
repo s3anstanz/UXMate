@@ -6,14 +6,26 @@ import { underway } from './underway.mjs';
 const HOST = /^(\[[\da-f:]+\]|[^\s/?#:@.]+(\.[^\s/?#:@.]+)*)(:\d+)?$/i, FILE = /\.(html?|php|aspx?|jsp)$/i;
 const NEARBY = /^(\[.*\]|[^.]+|[\d.]+|.+\.(localhost|local|test|internal))$/i;
 
+const isSite = first => HOST.test(first) && !FILE.test(first) && (/[.:]/.test(first) || first.toLowerCase() === 'localhost');
+const schemeOf = first => NEARBY.test(first.replace(/:\d+$/, '')) ? 'http:' : 'https:';
+
+/** Reads the address where the app starts. "localhost:3000" is one too, as in a browser. */
+export function readStart(text) {
+  const typed = text.trim(), [first] = typed.split(/[/?#]/);
+  let at;
+  try { at = new URL(isSite(first) ? `${schemeOf(first)}//${typed}` : typed); } catch { /* explained below */ }
+  // What is typed before an "@" can be a password, so it is never repeated.
+  if (!at || !/^https?:$/.test(at.protocol)) throw new Error(`${text.includes('@') ? 'This' : `"${text}"`} is not the address of a web app. Use one such as http://localhost:3000`);
+  return at;
+}
+
 /**
  * Reads an address the way a browser's address bar does: "staging.example.com" is a site, and "/login" is a page of
  * the app. Without "http" in front, a site on the internet is taken to be secure, and one on this network is not.
  */
 export function readAddress(text, { baseUrl, chosen }) {
   const typed = text.trim(), [first] = typed.split(/[/?#]/), known = [baseUrl, chosen?.baseUrl].filter(Boolean).map(u => new URL(u)).find(u => u.host === first.toLowerCase());
-  const site = HOST.test(first) && !FILE.test(first) && (/[.:]/.test(first) || first.toLowerCase() === 'localhost');
-  const scheme = known ? known.protocol : NEARBY.test(first.replace(/:\d+$/, '')) ? 'http:' : 'https:';
+  const site = isSite(first), scheme = known ? known.protocol : schemeOf(first);
   let at;
   try { at = new URL(site ? `${scheme}//${typed}` : typed, `${baseUrl}/`); } catch { /* explained below */ }
   // What is typed before an "@" can be a password, so it is never repeated.

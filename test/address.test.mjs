@@ -6,13 +6,13 @@ import { createServer } from 'node:http';
 import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
-import { onChosen, onlySignIn, readAddress, testInstead } from '../skills/uxmate/scripts/lib/address.mjs';
+import { onChosen, onlySignIn, readAddress, readStart, testInstead } from '../skills/uxmate/scripts/lib/address.mjs';
 import { crawl } from '../skills/uxmate/scripts/lib/crawl.mjs';
 import { launchBrowser } from '../skills/uxmate/scripts/lib/drivers/web.mjs';
 import { beginAudit, firstShot, serveLive, serving, takeOver } from '../skills/uxmate/scripts/lib/live.mjs';
 import { forgetSession, signInStatus } from '../skills/uxmate/scripts/lib/session.mjs';
 import { serveSignIn } from '../skills/uxmate/scripts/lib/signin.mjs';
-import { readState, writeState } from '../skills/uxmate/scripts/lib/state.mjs';
+import { readState, validate, writeState } from '../skills/uxmate/scripts/lib/state.mjs';
 import { walk } from '../skills/uxmate/scripts/lib/walk.mjs';
 import { flow, step, tempProject } from './helpers.mjs';
 
@@ -293,4 +293,11 @@ test('full addresses in login steps and workflows follow the person to the chose
   const [first] = (await walk(dir, 'w')).steps;
   assert.deepEqual([first.url, first.checked], [`${staging.url}/reports`, [{ passed: true }]]);
   assert.deepEqual(local.opened, []);
+});
+
+test('the address an audit starts at is read as a browser would, and anything that is no web app is refused', () => {
+  assert.deepEqual(['localhost:4310', '127.0.0.1:4310/app', 'example.com', 'http://localhost:3000'].map(a => readStart(a).href), ['http://localhost:4310/', 'http://127.0.0.1:4310/app', 'https://example.com/', 'http://localhost:3000/']);
+  for (const a of ['ftp://example.com', 'file:///tmp/a.html', 'nonsense', '/login']) assert.throws(() => readStart(a), new RegExp(`"${a}" is not the address of a web app\\. Use one such as http`));
+  assert.throws(() => readStart('ann:secret@example.com'), e => !e.message.includes('secret'));
+  assert.match(validate('config', { ...readState(tempProject(), 'config'), baseUrl: 'localhost:4310' }).join(), /must start with http/);
 });
