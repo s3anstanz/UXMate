@@ -491,6 +491,10 @@ test('a damaged memory file is named on the page, during the audit and the revie
   await page.getByRole('button', { name: /Start with/ }).waitFor();
   writeFileSync(memory, good.slice(0, -9)); await told.waitFor();
   assert.equal(await page.locator('.hit').count() > 0, true);
+  // An answer that is refused meanwhile says why, but the damaged file is still what to repair first.
+  await page.getByRole('button', { name: /Start with/ }).click();
+  const refused = page.waitForResponse(r => r.url().includes('/send')); await dock.getByRole('button', { name: 'Send now' }).click();
+  assert.equal((await refused).status(), 409); await sleep(1500); assert.equal(await told.count(), 1);
   writeFileSync(memory, good); await told.waitFor({ state: 'detached' });
   assert.deepEqual(errors, []);
   // The review can also run without the background page, and says the same.

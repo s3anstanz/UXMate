@@ -6,6 +6,8 @@ const STUCK = 10 * 60000;
 /** Nothing new can be shown or sent while this file cannot be read. */
 const DAMAGED = 'The file with what earlier audits found, .uxmate/memory.json, is damaged. Ask your agent to repair it.';
 let following = true, fresh = null, lost = 0, damaged = false, taking = false, liveSig = '', lastInput = -1e9;
+/** What is wrong right now. A damaged file comes first, because it is behind the other problems and lasts until it is repaired. */
+const trouble = () => damaged && !B.live ? `${DAMAGED} Your answers are kept on this page.` : at.problem || at.draftProblem;
 const stuck = () => !!B.live && !B.live.report && !B.live.over && (lost > 15 || B.live.quiet > STUCK);
 /** Whether light passes over the screens: only while the agent is busy with something this page cannot see. */
 const sweeping = () => !!B.live && !still.matches && !stuck() && (B.live.stage === 2 || B.live.stage === 3);
@@ -113,7 +115,7 @@ async function pulse() {
     const { live, round, damaged: broken = false } = await r.json(), changed = !broken && (!live !== !B.live || (live ? live.version !== B.live.version : round !== B.round));
     if (lost > 5 && !B.live) { at.problem = ''; renderDock(); }
     lost = 0;
-    if (broken !== damaged) { damaged = broken; if (B.live) showLive(); else { at.problem = broken ? `${DAMAGED} Your answers are kept on this page.` : ''; renderDock(); } }
+    if (broken !== damaged) { damaged = broken; if (B.live) showLive(); else { at.problem = ''; renderDock(); } }
     // The agent is back, so a draft that could not be saved gets another try, and its warning goes.
     if (at.draftProblem === GONE) keepDraft();
     if (changed && !returning && !at.walking && !fingers.size && !dialog.open && performance.now() - lastInput > SETTLE) {
