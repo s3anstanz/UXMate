@@ -33,9 +33,11 @@ const namesOf = f => [f.title, ...f.also ?? []];
 export const areTwins = (a, b) => a.kind === b.kind && (a.issueId && b.issueId ? a.issueId === b.issueId : a.sameAs === b.id || b.sameAs === a.id || !!a.sameAs && a.sameAs === b.sameAs || namesOf(a).some(x => namesOf(b).some(y => flat(x) === flat(y))));
 /** How well a finding is proven. Lower is better, and ideas are all the same. */
 export const proofOf = state => ['confirmed', 'checking', 'unconfirmed'].indexOf(state);
-/** The findings of earlier rounds that these name in "sameAs", directly or through each other. They only link and name what is there now. `root` is where they are kept. */
-function linkedBefore(root, findings, workflowOf) {
-  const out = [], all = [...findings]; let rounds;
+/** What is still open in memory, and the findings of earlier rounds that these name in "sameAs", directly or through each other. They only link and name what is there now. `root` is where they are kept. */
+function linkedBefore(dir, root, findings, workflowOf) {
+  // Two open bugs under one title link nothing, because either could be the one a report means.
+  const isLike = (a, b) => a.kind === b.kind && a.workflowId === b.workflowId && flat(a.title) === flat(b.title), known = loadMemory(dir).issues.filter(i => i.status === 'open');
+  const out = known.filter(i => known.filter(o => isLike(o, i)).length === 1).map(({ id, kind, title, workflowId }) => ({ id, issueId: id, kind, title, workflowId, past: true, issue: true })), all = [...out, ...findings]; let rounds;
   for (const f of all) {
     if (!f.sameAs || all.some(x => x.id === f.sameAs)) continue;
     try { rounds ??= readdirSync(root); } catch { rounds = []; }
@@ -51,7 +53,7 @@ const WORST = ['critical', 'high', 'medium', 'low'];
  */
 export function once(dir, findings, workflowOf, root = join(stateDir(dir), 'earlier')) {
   const groups = [], at = f => f.past ? f.workflowId : workflowOf(f), issueIn = g => g.find(f => f.issueId)?.issueId;
-  for (const f of [...findings, ...linkedBefore(root, findings, workflowOf)]) {
+  for (const f of [...findings, ...linkedBefore(dir, root, findings, workflowOf)]) {
     let mine = [f];
     for (const g of groups.filter(g => g.some(x => at(x) === at(f) && areTwins(x, f)))) {
       const [a, b] = [issueIn(mine), issueIn(g)]; if (a && b && a !== b) continue;
@@ -62,7 +64,7 @@ export function once(dir, findings, workflowOf, root = join(stateDir(dir), 'earl
   const proof = f => proofOf(stateOf(f)), phone = f => pictureOf(f).phone;
   const kept = new Map(groups.flatMap(g => {
     const best = g.filter(f => !f.past).sort((a, b) => proof(a) - proof(b) || WORST.indexOf(a.severity) - WORST.indexOf(b.severity) || phone(a) - phone(b) || a.id.localeCompare(b.id));
-    const fresh = best.find(f => !f.again), old = best.find(f => f.again), titles = new Set(g.flatMap(namesOf)), ids = g.map(f => f.id), twins = [...new Set(best.map(f => f.assignmentId))], issueId = issueIn(g);
+    const fresh = best.find(f => !f.again), old = best.find(f => f.again), titles = new Set(g.filter(f => !f.issue).flatMap(namesOf)), ids = g.map(f => f.id), twins = [...new Set(best.map(f => f.assignmentId))], issueId = issueIn(g);
     return [fresh, old && (!fresh || proof(old) < proof(fresh)) && old].filter(Boolean).map(f => { const also = [...titles].filter(t => t !== f.title); return [f.id, { ...f, ...(issueId ? { issueId } : {}), ...(also.length ? { also } : {}), ids, twins }]; });
   }));
   return findings.flatMap(f => kept.get(f.id) ?? []);
@@ -85,6 +87,21 @@ export function testing(dir) {
     })));
   }
   for (const w of Object.values(out)) w.found.sort((a, b) => b.at - a.at);
+  return out;
+}
+
+/**
+ * The bugs of earlier audits that are still open, in the shape of findings, as long as the board shows no finding of this audit about
+ * them (`shown`) and no recheck has shown that they are gone. Memory can hold one bug twice, and it shows once.
+ */
+export function openBugs(dir, tests, shown) {
+  const out = {};
+  for (const i of loadMemory(dir).issues.filter(i => i.kind === 'bug' && i.status === 'open')) {
+    const { found = [], checks = [] } = tests[i.workflowId] ?? {}, mine = out[i.workflowId] ??= [], twin = mine.find(f => flat(f.title) === flat(i.title));
+    if (found.some(f => (f.issueId === i.id || [f.title, f.was].some(t => t && flat(t) === flat(i.title))) && f.state !== 'ux' && shown(f, i.workflowId)) || checks.some(c => c.issueId === i.id && c.done && c.outcome === 'passed')) continue;
+    if (twin) { twin.ids.push(i.id); continue; }
+    mine.push({ id: i.id, ids: [i.id], check: LENS.recheck, checks: [LENS.recheck], title: i.title, severity: i.severity, steps: i.steps, expected: i.expected, actual: i.actual, at: 0, known: true, issueId: i.id, again: true, run: i.lastRun, phone: i.device === 'Phone', state: 'confirmed' });
+  }
   return out;
 }
 

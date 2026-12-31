@@ -102,9 +102,9 @@ export function report(dir, { issueIds } = {}) {
     const w = workflows.find(w => w.id === r.workflowId);
     return !!w && listed(w).some(p => isAbout(r, p, w)) || !untold(r);
   };
-  // What was asked for in chat is fixed once it is gone from its workflow. Without the workflow nothing shows that.
+  // A known bug has its own lists, which follow its recheck. What was asked for in chat is fixed once it is gone from its workflow. Without the workflow nothing shows that.
   const inChat = askedInChat(dir).filter(r => workflows.some(w => w.id === r.workflowId));
-  const repaired = target ? [] : [...loadLine(dir).repaired ?? [], ...inChat].filter((r, i, all) => !still(r) && all.findIndex(x => isDeepStrictEqual(x, r)) === i);
+  const repaired = target ? [] : [...loadLine(dir).repaired ?? [], ...inChat].filter((r, i, all) => !still(r) && !(r.stepId === 'found' && memory.issues.some(x => x.kind === 'bug' && x.status === 'open' && x.workflowId === r.workflowId && x.title === r.problem)) && all.findIndex(x => isDeepStrictEqual(x, r)) === i);
   // Problems on the steps that nobody fixed, apart from the ones the person chose to leave. A workflow that was left out has none.
   // The line knows best what was skipped. A workflow that came back has no approval until it gets a new answer.
   // It counts here exactly as on the board: an answer stops counting once its workflow has changed, but what was skipped stays skipped.

@@ -3,8 +3,8 @@ import { join } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { isFresh } from './audit.mjs';
 import { loadMemory } from './memory.mjs';
-import { asOfNow, asSkip, failing, isNew, listed, isAbout, pathOf, samePath, wasSkipped } from './standing.mjs';
-import { areTwins, once, proofOf, stateOf, testing } from './testing.mjs';
+import { asOfNow, asSkip, isOnBoard, failing, isNew, listed, isAbout, pathOf, samePath, wasSkipped } from './standing.mjs';
+import { areTwins, once, openBugs, proofOf, stateOf, testing } from './testing.mjs';
 import { hasState, listPending, listState, readState, stateDir, workflowHash, writeState } from './state.mjs';
 
 // The line: workflows the person sent from the board. The agent takes them one at a time, and each goes back to the
@@ -172,13 +172,14 @@ export function dropOutdated(dir) {
 /** Each workflow in the line, as it is now. One that is no longer in the audit is left out. */
 export const lineNow = (dir, workflows) => loadLine(dir).items.flatMap(i => { const w = workflows.find(w => w.id === i.id); return w ? [asOfNow(i, w)] : []; });
 
-/** What testing found so far. While the agent has a workflow, only what this round finds shows. */
+/** What testing found so far, with the bugs earlier audits left open. While the agent has a workflow, only what this round finds shows. */
 export function testedSoFar(dir) {
   const tests = testing(dir), line = loadLine(dir);
+  for (const [id, bugs] of Object.entries(openBugs(dir, tests, (f, id) => isOnBoard(f, line.items.find(i => i.id === id))))) if (bugs.length) (tests[id] ??= { checks: [], found: [] }).found.push(...bugs);
   for (const [id, w] of Object.entries(tests)) if (isSent(line, id)) w.found = w.found.filter(f => !f.again);
   return tests;
 }
-const isBug = f => ['confirmed', 'checking'].includes(f.state), leaves = (item, f, w) => wasSkipped(item, { stepId: `found-${f.id}`, problem: f.title, was: f.was, also: f.also }, w), callsIt = (f, title) => f.title === title || !!f.also?.includes(title);
+const isBug = f => ['confirmed', 'checking'].includes(f.state), leaves = (item, f, w) => wasSkipped(item, { stepId: `found-${f.id}`, problem: f.title, was: f.was, also: f.also }, w), callsIt = (f, title) => [f.title, f.was, ...f.also ?? []].includes(title);
 /** Bugs of earlier rounds that are still open, though the person did not ask for them this time. */
 export const stillOpen = (dir, item, w) => (testing(dir)[item.id]?.found ?? []).filter(f => isBug(f) && !leaves(item, f, w) && !item.fixes.some(x => callsIt(f, x.problem)));
 
@@ -190,12 +191,12 @@ export function finishItem(dir, id, note = '') {
   if (!w) throw new Error(`No workflow "${id}"`);
   // What the testers of this round confirmed counts like a problem on a step. An idea alone brings nothing back.
   const { found: all = [], checks = [] } = testing(dir)[id] ?? {}, found = item.assigned ? all.filter(f => !f.again) : [], old = all.filter(f => !found.includes(f)), of = state => found.filter(f => f.state === state).map(f => f.title);
-  const once = of('checking'), seen = found.filter(f => f.state !== 'unconfirmed'), seenAs = (title, by) => seen.filter(f => callsIt(f, title) && (!by || (f.state === 'ux') === (by.state === 'ux'))), still = f => seenAs(f.problem).length > 0 || listed(w).some(p => isAbout(f, p, w));
+  const once = of('checking'), seen = found.filter(f => f.state !== 'unconfirmed'), seenAs = (title, by) => seen.filter(f => callsIt(f, title) && (!by || (f.state === 'ux') === (by.state === 'ux'))), still = f => seenAs(f.problem).length > 0 || f.finding?.issueId && checks.some(c => c.issueId === f.finding.issueId && c.done && c.outcome === 'issues') || listed(w).some(p => isAbout(f, p, w));
   const testable = item.test && sameSteps(item, w);
-  // Only the kinds of check that found something can show that it is gone. Until that check is really done, the finding stays open.
-  const repeated = f => { const by = findingOf({ stepId: `found-${f.id}` }, old)?.checks ?? [f.check], own = checks.filter(c => by.includes(c.name)); return testable && checks.length > 0 && (seenAs(f.title, f).some(x => proofOf(x.state) <= proofOf(f.state)) || (own.length ? own : checks).every(c => c.done)); };
+  // Only the kinds of check that found something can show that it is gone, and for a known bug its own recheck. Until that check is really done, the finding stays open.
+  const repeated = f => { const by = findingOf({ stepId: `found-${f.id}` }, old)?.checks ?? [f.check], own = checks.filter(c => c.issueId ? c.issueId === f.issueId : by.includes(c.name)); return testable && checks.length > 0 && (seenAs(f.title, f).some(x => proofOf(x.state) <= proofOf(f.state)) || (own.length ? own : f.issueId ? [{}] : checks).every(c => c.done)); };
   const asked = [...item.fixes.filter(f => !f.finding || repeated(f.finding)), ...old.filter(f => isBug(f) && !leaves(item, f, w) && repeated(f)).map(f => ({ problem: f.title, finding: f }))];
-  const waiting = old.some(f => !repeated(f) && (isBug(f) && !leaves(item, f, w) || item.fixes.some(x => x.finding?.title === f.title)));
+  const waiting = old.some(f => !repeated(f) && (isBug(f) && !leaves(item, f, w) || item.fixes.some(x => x.finding?.title === f.title))) || item.fixes.some(f => f.finding && !repeated(f.finding));
   const gone = asked.filter(f => !still(f)), left = [...new Set(asked.filter(still).map(f => f.problem))], fixed = [...new Set(gone.map(f => f.problem))].filter(p => !left.includes(p));
   if (once.length && !note.trim()) throw new Error(`Only one tester has seen: ${once.join('; ')}. Have another tester repeat it first, with notes and evidence, as references/testers.md says. If no other agent can, say so with --note "...". The person then sees that only one tester saw it.`);
   if (left.length && !note.trim()) throw new Error(`Still listed as a problem: ${left.join('; ')}. If it is fixed, walk the workflow again and remove it from workflows.json, or test it again and remove the finding. If not, say why with --note "...".`);
@@ -218,7 +219,7 @@ export function finishItem(dir, id, note = '') {
     const mine = line.items.find(i => i.id === id);
     // A finding gets a new id each time a tester records it, so its title is what tells it apart.
     line.repaired ??= [];
-    for (const { stepId, problem, finding } of gone) { const r = { workflowId: id, stepId: finding ? 'found' : stepId, problem }; if (!line.repaired.some(x => isDeepStrictEqual(x, r))) line.repaired.push(r); }
+    for (const { stepId, problem, finding } of gone) { const r = { workflowId: id, stepId: finding ? 'found' : stepId, problem: finding?.was ?? problem }; if (!line.repaired.some(x => isDeepStrictEqual(x, r))) line.repaired.push(r); }
     Object.assign(mine, { state: 'done', assigned: testable, ...(testable ? { steps: pathOf(w) } : {}), fixed, left, failed, back, ...(note.trim() ? { note: note.trim() } : {}) });
     return mine;
   });

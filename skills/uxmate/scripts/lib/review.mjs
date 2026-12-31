@@ -23,7 +23,7 @@ export const LENSES = ['ux', 'happy', 'edge', 'accessibility', 'device'];
 
 /** What a tester found, in the shape of a step with one problem, so the board and the fix requests treat both alike. */
 export function foundStep(f) {
-  const { id, title, state, severity, steps, expected, actual, screenshot, phone, again, code, was, also } = f, shot = screenshot ? { screenshot } : { missed: 'The tester left no picture' };
+  const { id, title, state, severity, steps, expected, actual, screenshot, phone, again, code, was, also, run } = f, shot = screenshot ? { screenshot } : { missed: run ? `Found in audit ${run}. Not tested again yet` : 'The tester left no picture' };
   return { id: `found-${id}`, label: title, found: state === 'ux' ? 'idea' : 'bug', next: [], ...(phone ? { phone: shot } : shot),
     friction: [{ problem: title, why: actual, severity, expected, steps, verified: true, ...(state === 'checking' ? { once: true } : {}), ...(again ? { again } : {}), ...(phone ? { only: 'phone' } : {}), ...(code ? { code } : {}), ...(was ? { was } : {}), ...(also ? { also } : {}) }] };
 }
@@ -143,16 +143,19 @@ export function skipsFrom(dir, id, texts) {
   const gone = skipsNow(dir, id).filter(s => !spots.some(p => (!p.unsure || picked.has(p)) && isSame(s, p, w)));
   return [...[...picked].filter(p => !p.idea).map(asSkip), ...gone];
 }
-/** The bugs and ideas from testing that the latest board shows on a workflow. `shown` is false for one that only its finder saw and that it leaves out. Once a run is saved they are in its folder, until something new is recorded. A board or report made after that leaves them all out. */
+/** The bugs and ideas from testing that the latest board shows on a workflow. `shown` is false for one that only its finder saw and that it leaves out. Once a run is saved they are in its folder, until something new is recorded. A board or report made after that shows only the bugs that are still open. */
 function shownBugs(dir, id) {
   const seen = (found, line, later = false) => found.filter(f => f.state !== 'unconfirmed').map(f => ({ ...f, shown: !later && isOnBoard(f, line?.items.find(i => i.id === id)) }));
-  if (hasState(dir, 'assignments')) return seen(testedSoFar(dir)[id]?.found ?? [], loadLine(dir));
-  if (!justSaved(dir)) return [];
+  const now = seen(testedSoFar(dir)[id]?.found ?? [], loadLine(dir));
+  if (hasState(dir, 'assignments') || !justSaved(dir)) return now;
   const { run: next, issues } = loadMemory(dir), run = join(stateDir(dir), 'runs', String(next - 1)), read = f => JSON.parse(readFileSync(join(run, f), 'utf8'));
-  if (!existsSync(join(run, 'findings')) || !existsSync(join(run, 'assignments.json'))) return [];
+  if (!existsSync(join(run, 'findings')) || !existsSync(join(run, 'assignments.json'))) return now;
   const later = ['report.html', 'review.md'].some(f => changedAt(join(stateDir(dir), f)) > changedAt(run));
   const own = new Set(read('assignments.json').assignments.filter(a => a.workflowId === id).map(a => a.id));
-  return seen(once(dir, readdirSync(join(run, 'findings')).filter(f => f.endsWith('.json')).map(f => read(join('findings', f))).filter(f => own.has(f.assignmentId)), () => id, join(run, 'earlier')).map(f => ({ ...f, state: stateOf(f), ...wasOf(f, issues) })), existsSync(join(run, 'line.json')) ? read('line.json') : null, later);
+  const saved = seen(once(dir, readdirSync(join(run, 'findings')).filter(f => f.endsWith('.json')).map(f => read(join('findings', f))).filter(f => own.has(f.assignmentId)), () => id, join(run, 'earlier')).map(f => ({ ...f, state: stateOf(f), ...wasOf(f, issues) })), existsSync(join(run, 'line.json')) ? read('line.json') : null, later);
+  // The board of that run also shows older bugs that are still open. One made since then shows only what is still open.
+  const isOne = (o, f) => o.title === f.title || !!f.also?.includes(o.title) || o.issueId === f.issueId;
+  return later ? [...now, ...saved.filter(f => !now.some(o => isOne(o, f)))] : [...saved, ...now.filter(o => !saved.some(f => isOne(o, f)))];
 }
 const skipsNow = (dir, id) => loadLine(dir).items.find(i => i.id === id)?.skipped ?? skipsOf(loadMemory(dir), id);
 
@@ -271,7 +274,7 @@ export function withdraw(dir, { id, before, had, was, became, added }) {
   const now = state.workflows.find(w => w.id === id); return now && workflowHash([now]);
 }
 
-const copyOf = ({ id, check, title, state, severity, steps, expected, actual, screenshot, phone, code }) => ({ id, check, title, state, severity, steps, expected, actual, ...(screenshot ? { screenshot } : {}), phone, ...(code ? { code } : {}) });
+const copyOf = ({ id, check, issueId, was, title, state, severity, steps, expected, actual, screenshot, phone, code }) => ({ id, check, ...(issueId ? { issueId } : {}), ...(was ? { was } : {}), title, state, severity, steps, expected, actual, ...(screenshot ? { screenshot } : {}), phone, ...(code ? { code } : {}) });
 
 /** The person is fine with how a workflow came back, so its answer counts again. `seen` says which version and round they looked at. */
 export function accepted(dir, id, skipped, seen) {
@@ -362,13 +365,13 @@ ${w.proposal.tradeoffs.map(t => `- ${t}`).join('\n') || '- None noted'}
 }
 
 export function writeReviewMarkdown(dir) {
-  const workflows = workflowsNow(dir), found = agreements(dir, workflows);
+  const workflows = workflowsNow(dir), found = agreements(dir, workflows), tests = testedSoFar(dir), old = id => (tests[id]?.found ?? []).filter(f => f.run);
   writeFileSync(join(stateDir(dir), 'review.md'), `# Workflows to review\n\n${workflows.map(w => `## ${w.title} (\`${w.id}\`)
 
 ${w.persona}: ${w.goal}
 ${found[w.id] ? `\n${found[w.id].note}\n` : ''}
 ${w.steps.map((s, i) => `${i + 1}. ${s.label}${s.friction.map(f => `\n   - Problem (${f.severity}${f.only ? `, ${f.only} only` : ''}${isVerified(f, f.only === 'phone' ? s.phone ?? {} : s) ? '' : ', not verified'}): ${f.problem}. ${f.why}`).join('')}`).join('\n')}
-${w.proposal ? `\n**Proposed:** ${w.proposal.rationale}\n\n${numbered(w.proposal.steps)}\n` : ''}`).join('\n')}`);
+${old(w.id).length ? `\nStill open from earlier audits:\n\n${old(w.id).map(b => `- Problem (${b.severity}): ${b.title}. ${b.actual}`).join('\n')}\n` : ''}${w.proposal ? `\n**Proposed:** ${w.proposal.rationale}\n\n${numbered(w.proposal.steps)}\n` : ''}`).join('\n')}`);
 }
 
 /** For each workflow the researchers found, how many independent findings that is, in numbers and in words. */
