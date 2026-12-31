@@ -22,8 +22,8 @@ export function reopened(dir, workflows) {
     const open = memory.issues.filter(i => i.workflowId === w.id && i.status === 'open' && i.kind === 'bug'
       && !confirmed.some(f => f.issueId === i.id) && !checks.some(c => c.issueId === i.id && c.done && c.outcome === 'passed'));
     // A bug is on no step, so its words alone say whether it was skipped.
-    const left = (problem, was) => isLeft({ stepId: 'found', problem, was }, w, { decision: v, skipped: skipsOf(memory, w.id) });
-    const failed = failing(w), bugs = [...new Set([...confirmed, ...open.map(i => ({ title: i.title, bug: true }))].filter(b => !left(b.bug ? undefined : b.title, b.bug ? b.title : b.was)).map(b => b.title))];
+    const left = (problem, was, also) => isLeft({ stepId: 'found', problem, was, also }, w, { decision: v, skipped: skipsOf(memory, w.id) });
+    const failed = failing(w), bugs = [...new Set([...confirmed, ...open.map(i => ({ title: i.title, bug: true }))].filter(b => !left(b.bug ? undefined : b.title, b.bug ? b.title : b.was, b.also)).map(b => b.title))];
     return failed.length || bugs.length ? [[w.id, { failed, bugs }]] : [];
   }));
 }

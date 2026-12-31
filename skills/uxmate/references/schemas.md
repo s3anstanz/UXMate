@@ -104,7 +104,7 @@ Element types are `heading`, `text`, `input`, `button`, `list`, `image`, `nav`, 
   "foundBy": "tester-3", "reproduction": { "by": "checker-1", "reproduced": true, "notes": "A blank row appeared after submitting three spaces" } }
 ```
 
-`id` is the assignment id, `--`, and a short name, so no two testers write the same file. `kind` is `bug` or `ux`. Include `device` as `Desktop`, `Phone`, or `Both` when observed. Otherwise leave it out. Add `issueId` when it matches a known issue in `uxmate memory`. Leave `reproduction` out until a different tester has tried.
+`id` is the assignment id, `--`, and a short name, so no two testers write the same file. `kind` is `bug` or `ux`. Include `device` as `Desktop`, `Phone`, or `Both` when observed. Otherwise leave it out. Add `issueId` when it matches a known issue in `uxmate memory`. Leave `reproduction` out until a different tester has tried. `sameAs` holds the id of another finding on the same workflow that is the same bug or idea in other words, so the two count once. Findings with the same title or the same `issueId` count once by themselves.
 
 ## results/<assignment id>.json
 
