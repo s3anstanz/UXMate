@@ -170,12 +170,6 @@ test('typing the address of another copy asks first, then signs in there and tes
   assert.deepEqual(readState(dir, 'exploration').pages.map(p => p.url), ['/', '/seeded', '/reports'].map(p => staging.url + p));
   assert.ok(!local.opened.includes('/seeded'));
 
-  await t.test('and once the agent sets up the first copy again, the sign-in to the other one is gone', async () => {
-    const saved = config(dir);
-    assert.equal((await run(dir, 'init', '--url', local.url)).code, 0);
-    assert.notEqual((await signInStatus(dir))?.state, 'done');
-    writeState(dir, 'config', saved);
-  });
   await t.test('and once there are screens, it says why another copy has to wait', async () => {
     await page.getByRole('button', { name: 'Switch account' }).click();
     await field.fill(local.site); await press('Sign in with Chrome');
@@ -183,6 +177,10 @@ test('typing the address of another copy asks first, then signs in there and tes
     await press('Go back');
     assert.equal(await field.inputValue(), staging.url);
     assert.equal(config(dir).baseUrl, staging.url);
+  });
+  await t.test('and once the agent sets up the first copy again, the sign-in to the other one is gone', async () => {
+    assert.equal((await run(dir, 'init', '--url', local.url)).code, 0);
+    assert.notEqual((await signInStatus(dir))?.state, 'done');
   });
 });
 
