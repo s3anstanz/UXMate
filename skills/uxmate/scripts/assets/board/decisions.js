@@ -8,7 +8,7 @@ const spotOf = (...parts) => parts.join('/');
 /** Every problem of a workflow at every size of screen, worst first, and the ideas testers had. */
 const problemsOf = w => [...w.all, ...w.found].flatMap(s => s.friction.map(f => ({ w, s, f, spot: spotOf(w.id, s.id, f.problem) }))).sort((a, b) => RANK[a.f.severity] - RANK[b.f.severity]);
 const isIdea = p => p.s.found === 'idea';
-const asProblem = p => ({ stepId: p.s.id, problem: p.f.problem, idea: isIdea(p) });
+const asProblem = p => ({ stepId: p.s.id, problem: p.f.problem, was: p.f.was, idea: isIdea(p) });
 const wanted = p => standOf(p.w).wants(asProblem(p));
 /** The problems the agent is asked to fix, worst first. */
 const chosen = w => { const { fixes } = standOf(w); return problemsOf(w).filter(p => fixes.some(f => f.stepId === p.s.id && f.problem === p.f.problem)); };
@@ -211,16 +211,21 @@ const inWork = w => (sentOf(w)?.fixes ?? []).filter(f => !problemsOf(w).some(p =
 const TO_FIX = 'sent to your agent to fix';
 /** How many of those are broken, and not an idea. */
 const brokenIn = held => held.filter(f => f.finding?.state !== 'ux').length;
+/** Why an earlier answer does not count any more, in words that end a sentence. */
+const brokenNow = w => { const { failed, bugs } = B.reopened[w.id]; return failed.length ? 'a step does not work now' : `testing found ${bugs.map(b => `“${b}”`).join(' and ')}, and no test has shown that it is gone`; };
+const sentence = s => s[0].toUpperCase() + s.slice(1);
 /** The name of the list, and what to know about it. */
 function heading(w, { list, ideas, better, onIdeas, held }) {
   const item = lineOf(w), n = list.length + ideas.length + (better ? 1 : 0), bugs = list.length + brokenIn(held);
+  const broken = !item && failingSteps({ steps: w.all }).length > 0, ask = shut(w) || stageOf(w) === 'out' ? '' : ' Write a note if your agent should fix it.';
   if (w.added) return ['You added this', 'Your agent takes the screenshots, then tests it.'];
   const title = held.length ? bugs ? plural(bugs, 'problem') : plural(held.length + ideas.length, 'idea')
-    : !n || stageOf(w) === 'done' && !list.length && !ideas.length ? shut(w) || item ? 'No problems left' : 'Nothing to decide here'
+    : !n && broken ? 'A step did not work' : !n && !item && B.reopened?.[w.id] ? 'A bug may still be there' : !n || stageOf(w) === 'done' && !list.length && !ideas.length ? shut(w) || item ? 'No problems left' : 'Nothing to decide here'
       : shut(w) ? list.length ? plural(list.length, 'problem') : 'No problems left' : list.length || better ? `${plural(n, 'thing')} to decide` : plural(ideas.length, 'idea');
   const said = onIdeas ? 'Not broken, but could be better. They are skipped unless you choose Fix it.' : list.length ? 'Select one to see it on the screen.'
     : held.length ? 'Your agent has this now. What comes of it shows here.' : item?.fixes.length ? better ? 'Nothing is left to fix, but your agent suggests a better way.' : 'Nothing is left to fix in this workflow.'
-      : better ? item?.state === 'done' && !X.ok[w.id] ? 'Your agent also suggests a better way.' : 'Your agent found no problems, but suggests a better way.' : 'Your agent found no problems in this workflow.';
+      : broken ? `The latest recording shows it.${ask}` : B.reopened?.[w.id] ? `${sentence(brokenNow(w))}.${ask}`
+        : better ? item?.state === 'done' && !X.ok[w.id] ? 'Your agent also suggests a better way.' : 'Your agent found no problems, but suggests a better way.' : 'Your agent found no problems in this workflow.';
   return [title, said];
 }
 /** A workflow that came back untested, because fixing it changed what people do. */
@@ -311,7 +316,7 @@ function reviewText(list = inStage('ready', 'out'), pasted = false) {
       wayOf(w) === 'retry' && '    Better way — Suggest another one',
       X.edits[w.id] && `    What the user wants — ${literal(w.goal)}`,
       (w.added || X.edits[w.id]) && '    Steps — ' + literal(w.steps.map(s => s.label).join(' → ')),
-      ...(stageOf(w) !== 'out' && !reworded(w) ? problemsOf(w).map(p => `    ${wanted(p) ? 'Fix' : 'Skip'} — ${literal(`${p.f.problem} (${p.s.found ? `found by testing${p.f.only ? ` on ${p.f.only === 'phone' ? 'a phone' : 'desktop'}` : ''}` : `step: ${p.s.label}${p.f.only ? `, ${SIZE[p.f.only]}` : ''}`})`)}`) : []),
+      ...(stageOf(w) !== 'out' && !reworded(w) ? problemsOf(w).map(p => `    ${wanted(p) ? 'Fix' : 'Skip'} — ${literal(`${p.f.problem} (${placeOf(p.s, p.f.only)})`)}`) : []),
       ...notesIn(w).map(n => `    Note${n.step && !n.step.found ? ` on step “${literal(n.step.label)}”` : ''}${n.problem ? `, ${literal(n.problem)}` : ''} — ${literal(n.text)}`),
     ].filter(Boolean).join('\n'))].join('\n\n');
 }

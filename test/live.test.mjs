@@ -237,7 +237,8 @@ test('the steps are named, time is given where it is known, and a button keeps t
   assert.equal(await page.evaluate(() => document.activeElement.id), 'mine', 'only the times changed');
   await page.setViewportSize({ width: 320, height: 568 });
   const lift = () => page.evaluate(() => { const r = document.querySelector('#dock').getBoundingClientRect(); return Math.round(parseFloat(document.documentElement.style.getPropertyValue('--dock')) - (innerHeight - r.top)); });
-  for (const quiet of [0, 48000, 0]) { set = { ...set, quiet }; await dock.getByText(quiet ? 'Last activity 48 seconds ago.' : 'Last activity just now.').waitFor(); assert.ok(Math.abs(await lift()) < 2, 'everything keeps clear of the bar, however long its words are'); }
+  // Everything keeps clear of the bar, however long its words are. The page works that out on the next frame after a new size.
+  for (const quiet of [0, 48000, 0]) { set = { ...set, quiet }; await dock.getByText(quiet ? 'Last activity 48 seconds ago.' : 'Last activity just now.').waitFor(); await until(async () => Math.abs(await lift()) < 2); }
   set = { part: null, left: null, spent: 200000 }; await dock.getByText('3 min so far').waitFor();
   set = { part: null, left: null, spent: null }; await until(async () => await dock.locator('.when').count() === 0);
   assert.deepEqual(errors, []);

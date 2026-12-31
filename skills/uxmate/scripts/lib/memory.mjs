@@ -1,4 +1,6 @@
 import { hasState, readState, stepsHash, workflowHash, writeState } from './state.mjs';
+import { failing, isLeft } from './standing.mjs';
+import { testing } from './testing.mjs';
 
 /** What the tool remembers between runs: verdicts, known issues, and accepted improvements. */
 export const loadMemory = dir => hasState(dir, 'memory') ? readState(dir, 'memory') : { run: 1, verdicts: {}, issues: [], improvements: [] };
@@ -6,6 +8,25 @@ export const loadMemory = dir => hasState(dir, 'memory') ? readState(dir, 'memor
 /** The problems the person last chose to leave in a workflow. Only a choice of theirs changes this list, so it outlives their verdict. Older memories have it only there. */
 export const skipsOf = (memory, id) => memory.skips?.[id] ?? memory.verdicts[id]?.skipped ?? [];
 export const keepSkips = (dir, lists) => { const memory = loadMemory(dir); writeState(dir, 'memory', { ...memory, skips: { ...memory.skips, ...lists } }); };
+
+/**
+ * Workflows with an earlier "yes" that the board has to ask about again, because they do not work: a step fails in the
+ * recording, testing confirmed a bug, or an old bug is open and no test has shown that it is gone. A bug the person skipped
+ * asks nothing. Only the board uses this. The steps are still right, so in chat and for testing the answer counts.
+ */
+export function reopened(dir, workflows) {
+  const memory = loadMemory(dir), tests = testing(dir);
+  return Object.fromEntries(workflows.flatMap(w => {
+    const v = memory.verdicts[w.id]; if (!v || v.verdict === 'not_real' || v.hash !== workflowHash([w])) return [];
+    const { found = [], checks = [] } = tests[w.id] ?? {}, confirmed = found.filter(f => f.state === 'confirmed');
+    const open = memory.issues.filter(i => i.workflowId === w.id && i.status === 'open' && i.kind === 'bug'
+      && !confirmed.some(f => f.issueId === i.id) && !checks.some(c => c.issueId === i.id && c.done && c.outcome === 'passed'));
+    // A bug is on no step, so its words alone say whether it was skipped.
+    const left = (problem, was) => isLeft({ stepId: 'found', problem, was }, w, { decision: v, skipped: skipsOf(memory, w.id) });
+    const failed = failing(w), bugs = [...new Set([...confirmed, ...open.map(i => ({ title: i.title, bug: true }))].filter(b => !left(b.bug ? undefined : b.title, b.bug ? b.title : b.was)).map(b => b.title))];
+    return failed.length || bugs.length ? [[w.id, { failed, bugs }]] : [];
+  }));
+}
 
 /** Earlier decisions that still apply, because the workflow has not changed since. */
 export function carriedDecisions(dir) {

@@ -2,6 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, writeFileSync, renameSync, readdirSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { dirname, join } from 'node:path';
+import { hasSignIn, withoutSignIn } from './shape.mjs';
 
 export const stateDir = dir => join(dir, '.uxmate');
 const ID = /^[A-Za-z0-9][\w-]*$/;
@@ -14,6 +15,9 @@ const id = is(v => typeof v === 'string' && ID.test(v), 'an id (letters, numbers
 const num = is(v => Number.isFinite(v), 'a number');
 const count = is(v => Number.isInteger(v) && v > 0, 'a whole number above 0');
 const area = is(v => typeof v === 'string' && /^(\/[^/]|\?[^=&]+)/.test(v), 'a path such as "/admin", or a query such as "?team="');
+/** What is in an address ends up in screenshots, state files and the report, so a sign-in may not be in one. */
+const address = (v, at, out) => { str(v, at, out); if (typeof v === 'string' && hasSignIn(v)) out.push(`${at} has a user name or password in the address, which would end up in the report. Take it out. If the browser asks for one before the app opens, use "basicAuth", as references/schemas.md shows`); };
+const secret = is(v => typeof v === 'string' && /^\$[A-Z_][A-Z0-9_]*$/.test(v), 'the name of an environment variable, such as "$APP_PASSWORD"');
 const bool = is(v => typeof v === 'boolean', 'true or false');
 const any = () => {};
 const one = (...xs) => is(v => xs.includes(v), `one of: ${xs.join(', ')}`);
@@ -29,8 +33,8 @@ const obj = shape => (v, at, out) => {
   }
 };
 
-/** A problem on one step. The same words on another step are another problem. */
-const problemAt = obj({ stepId: id, problem: text });
+/** A problem on one step. The same words on another step are another problem. `was` is the name a bug has in memory, when a tester worded it in another way, and `only` marks a skip of one report of a bug. */
+const problemAt = obj({ stepId: id, problem: text, 'was?': text, 'only?': bool });
 const decision = obj({ verdict: one('right', 'bad_ux', 'not_real'), 'accurate?': bool, comment: str, 'proposal?': one('accept', 'retry', 'keep_current'), testCurrent: bool, 'on?': one('phone', 'desktop'), 'skipped?': list(problemAt) });
 const severity = one('critical', 'high', 'medium', 'low');
 const locator = { 'role?': str, 'name?': str, 'accessibilityIdentifier?': text, 'container?': text };
@@ -125,12 +129,12 @@ const STYLES = ['sizes', 'weights', 'fonts', 'corners', 'spaces', 'shadows'];
 const renames = list(obj({ list: one('colors', ...STYLES, 'components'), id, name: text }));
 const schemas = {
   config: obj({
-    platform: one('web', 'ios'), 'baseUrl?': str, allowedHosts: list(str), allowDestructive: bool, 'allowCleanup?': bool, 'phone?': bool, 'phones?': list(text),
+    platform: one('web', 'ios'), 'baseUrl?': address, 'basicAuth?': obj({ username: text, password: secret }), allowedHosts: list(str), allowDestructive: bool, 'allowCleanup?': bool, 'phone?': bool, 'phones?': list(text),
     // Parts of the app to leave alone, as paths. "setup" is what was agreed, or assumed, before the audit began.
     'offLimits?': list(area), 'mustShow?': obj({ 'role?': str, name: text }), 'setup?': obj({ 'focus?': str, 'limits?': str, 'assumed?': list(text) }),
-    maxPages: count, maxPerRoute: count, maxWorkflows: count, 'login?': list(action), 'signInUrl?': text,
+    maxPages: count, maxPerRoute: count, maxWorkflows: count, 'login?': list(action), 'signInUrl?': address,
     // Set when the person picked another copy of the app, or another site to sign in at, on the live page: what the agent had set, and the host allowed for it.
-    'chosen?': obj({ baseUrl: text, 'signInUrl?': text, 'allowed?': text }),
+    'chosen?': obj({ baseUrl: address, 'signInUrl?': address, 'allowed?': text }),
     'ios?': obj({ bundleId: text, appPath: text, device: text, testBackendConfirmed: bool,
       'navigation?': list(destination), 'maxActions?': count, 'maxDepth?': count, 'maxDurationSeconds?': count,
       'resetStrategy?': one('relaunch','reinstall','fixture'), 'fixtureArguments?': list(text),
@@ -232,9 +236,12 @@ function checkMeaning(kind, data, out) {
     for (const d of duplicates(data.workflows.map(w => w.id))) out.push(`workflow id "${d}" is repeated`);
     for (const w of data.workflows) {
       checkSteps(w.steps, w.id, out);
+      // Only what the agent writes. Old recordings that are kept to compare with are not refused.
+      for (const s of [...w.steps, ...(w.proposal?.steps ?? []), ...(w.cleanup ?? []).map(action => ({ id: 'cleanup', action }))]) for (const x of [s.action, s.phoneFirst, s.expect].flat()) if (x?.url !== undefined) address(x.url, `${w.id} step "${s.id}" url`, out);
       if (w.proposal) checkSteps(w.proposal.steps, `${w.id} proposal`, out);
     }
   }
+  if (kind === 'config') for (const [i, a] of (data.login ?? []).entries()) if (a.url !== undefined) address(a.url, `config.login[${i}].url`, out);
   if (kind === 'design') {
     for (const name of ['colors', ...STYLES, 'components']) for (const d of duplicates(data[name].map(i => i.id))) out.push(`${name} id "${d}" is repeated`);
     for (const c of data.colors) if (!c.jobs.length) out.push(`color "${c.id}" needs a job: text, fill or line`);
@@ -264,13 +271,11 @@ function fileFor(dir, name) {
 }
 export const hasState = (dir, name) => existsSync(fileFor(dir, name));
 
+const parsed = (file, name) => { try { return JSON.parse(readFileSync(file, 'utf8')); } catch (e) { throw new Error(`${name}.json is not valid JSON: ${e.message}`, { cause: e }); } };
 export function readState(dir, name) {
   const file = fileFor(dir, name);
   if (!existsSync(file)) throw new Error(`${name}.json does not exist yet in .uxmate/`);
-  let data;
-  try { data = JSON.parse(readFileSync(file, 'utf8')); }
-  catch (e) { throw new Error(`${name}.json is not valid JSON: ${e.message}`, { cause: e }); }
-  const problems = validate(name, data);
+  const data = parsed(file, name), problems = validate(name, data);
   if (problems.length) throw new Error(`${name}.json has problems:\n- ${problems.join('\n- ')}`);
   return data;
 }
@@ -292,10 +297,16 @@ export function listState(dir, folder) {
 /** Findings of an earlier round that no test has settled yet. One that was recorded again counts as new. */
 export const listPending = dir => listState(dir, 'pending').filter(f => !hasState(dir, `findings/${f.id}`));
 
+/** The settings as they are now, without a sign-in in an address. New settings can so repair a file that readState refuses. */
+export function savedConfig(dir) {
+  const config = hasState(dir, 'config') ? parsed(fileFor(dir, 'config'), 'config') : {};
+  for (const x of [config, config.chosen]) for (const key of ['baseUrl', 'signInUrl']) if (x?.[key]) x[key] = hasSignIn(x[key]) ? withoutSignIn(x[key]).replace(/\/$/, '') : x[key];
+  return config;
+}
+
 export function initProject(dir, settings = {}) {
   const defaults = { platform: 'web', allowedHosts: [], allowDestructive: false, maxPages: 100, maxPerRoute: 3, maxWorkflows: 20 };
-  const current = hasState(dir, 'config') ? readState(dir, 'config') : {};
-  writeState(dir, 'config', { ...defaults, ...current, ...settings });
+  writeState(dir, 'config', { ...defaults, ...savedConfig(dir), ...settings });
   // The whole folder is already ignored, for example in .git/info/exclude: leave the project's own file alone.
   // A rule for only some of the files is not enough, because screenshots would still be open to a commit.
   try { execFileSync('git', ['check-ignore', '-q', '.uxmate/'], { cwd: dir, stdio: 'ignore' }); return { gitignore: false }; } catch { /* not ignored, or not a repository */ }

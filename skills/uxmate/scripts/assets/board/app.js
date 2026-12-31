@@ -136,7 +136,7 @@ const space = () => { if (page) return; if (at.walking) return pause(); if (at.w
 /** What happened to this workflow before now. */
 function before(w) {
   const was = B.previous?.[w.id], c = changes.get(w.id);
-  const text = B.settledBefore?.includes(w.id) && !X.ok[w.id] ? 'You checked this before, and nothing has changed.' : [was?.comment && `You said “${was.comment}” last time.`, c && dot(c.text)].filter(Boolean).join(' ');
+  const text = B.settledBefore?.includes(w.id) && !X.ok[w.id] ? 'You checked this before, and nothing has changed.' : B.reopened?.[w.id] && !X.ok[w.id] ? `You checked this before, but ${brokenNow(w)}.` : [was?.comment && `You said “${was.comment}” last time.`, c && dot(c.text)].filter(Boolean).join(' ');
   return text ? h('p', { class: 'past' }, text) : null;
 }
 // Real glass bends what is behind its rim. Chromium can do this; other browsers show plain frosted glass.

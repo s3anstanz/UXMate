@@ -64,6 +64,9 @@ function decodeURIComponentSafe(s) { try { return decodeURIComponent(s); } catch
 /** Whether config.json has sign-in steps that can run here, with every secret they need set. Steps that only wait sign nobody in. */
 export const hasLoginSteps = config => Boolean(config.login?.some(a => a.type !== 'wait')) && config.login.every(a => { try { resolveValue(a.value); return true; } catch { return false; } });
 
+/** For an app behind the browser's own sign-in prompt: what to answer there, and only at the app's address. */
+export const answerPrompt = ({ basicAuth, baseUrl }) => basicAuth ? { httpCredentials: { username: resolveValue(basicAuth.username), password: resolveValue(basicAuth.password), origin: new URL(baseUrl).origin } } : {};
+
 /** "$NAME" means: read it from the environment, so secrets stay out of state files. */
 export function resolveValue(value = '') {
   const m = /^\$([A-Z_][A-Z0-9_]*)$/.exec(value);

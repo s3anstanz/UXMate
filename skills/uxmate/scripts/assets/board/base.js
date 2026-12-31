@@ -109,9 +109,7 @@ const WORST = ['critical', 'high', 'medium', 'low'];
 /** What testers confirmed or suggest on a workflow, as steps with one problem each. While the agent tests it again, the old ones are out of date. */
 function foundIn(w) {
   if (B.live || sentOf(w)?.assigned) return [];
-  // A bug that only one tester saw counts once the workflow is back, because then no other agent could repeat it.
-  const back = lineOf(w)?.state === 'done';
-  return (B.testing?.[w.id]?.found ?? []).filter(f => ['confirmed', 'ux', back && 'checking'].includes(f.state)).sort((a, b) => (a.state === 'ux') - (b.state === 'ux') || WORST.indexOf(a.severity) - WORST.indexOf(b.severity)).map(foundStep).map(s => hasPhone && s.found && !s.phone ? { ...s, friction: s.friction.map(f => ({ ...f, only: 'desktop' })) } : s);
+  return (B.testing?.[w.id]?.found ?? []).filter(f => isOnBoard(f, lineOf(w))).sort((a, b) => (a.state === 'ux') - (b.state === 'ux') || WORST.indexOf(a.severity) - WORST.indexOf(b.severity)).map(foundStep).map(s => hasPhone && s.found && !s.phone ? { ...s, friction: s.friction.map(f => ({ ...f, only: 'desktop' })) } : s);
 }
 /** The found ones that show at the current size. A picture from a phone shows on any phone. */
 const foundNow = w => w.found.filter(s => !hasPhone || (device === 'phone') === !!s.phone).map(s => s.phone ? { ...s, ...s.phone } : s);
@@ -136,7 +134,7 @@ const reworded = w => { const e = X.edits[w.id]?.steps, was = B.workflows.find(x
  * that counts and which problems to fix. The rules are in standing.mjs. This hands them what the person did here.
  */
 const standOf = w => standing({ ...w, steps: w.all }, {
-  item: lineOf(w), earlier: B.decisions?.[w.id], skipped: B.skips?.[w.id], mine: w.added ? { verdict: 'right', comment: '', testCurrent: false } : X.decisions[w.id], ok: X.ok[w.id], open: X.open[w.id],
+  item: lineOf(w), earlier: B.decisions?.[w.id], again: !!B.reopened?.[w.id], skipped: B.skips?.[w.id], mine: w.added ? { verdict: 'right', comment: '', testCurrent: false } : X.decisions[w.id], ok: X.ok[w.id], open: X.open[w.id],
   problems: problemsOf(w).map(asProblem), redo: reworded(w), edited: !!X.edits[w.id], way: X.ways[w.id], pick: p => X.picks[`${w.id}/${p.stepId}/${p.problem}`],
 });
 const said = id => { const w = byId.get(id); return w && standOf(w).decision; };

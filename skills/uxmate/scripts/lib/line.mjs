@@ -74,6 +74,9 @@ export const takeBack = (dir, id) => change(dir, line => {
   line.items = line.items.flatMap(i => i !== item ? [i] : item.before ? [item.before] : []); return item;
 });
 
+/** Problems the board sent, with the name each has in memory. `found` is what testing found in that workflow. */
+export const withNames = (problems, found = []) => problems.filter(Boolean).map(p => { const was = found.find(f => p.stepId === `found-${f.id}`)?.was; return { stepId: p.stepId, problem: p.problem, ...(was ? { was } : {}) }; });
+
 /** The person is fine with how a workflow came back. What is left counts as skipped from now on. */
 export function settle(dir, id, skipped, seen) {
   const all = change(dir, line => {
@@ -84,7 +87,7 @@ export function settle(dir, id, skipped, seen) {
     if (seen.sentAt !== item.sentAt || seen.hash !== workflowHash([w])) throw new Error(`“${w.title}” changed while you were looking at it. This is the new version.`);
     // Another way they asked for, or a better one that was not built, ends here: they are fine with the workflow as it is.
     const dropped = isUnbuilt(item, w), over = item.decision?.proposal === 'retry' || dropped, as = over ? { proposal: 'keep_current', testCurrent: false } : {};
-    Object.assign(item, { back: false, failed: failing(w), skipped: [...item.skipped, ...skipped.filter(p => !wasSkipped(item, p, w))], ...(over ? { decision: { ...item.decision, ...as } } : {}) }); return { skipped: item.skipped, as, dropped };
+    Object.assign(item, { back: false, failed: failing(w), skipped: [...item.skipped, ...withNames(skipped, testing(dir)[id]?.found).filter(p => !wasSkipped(item, p, w))], ...(over ? { decision: { ...item.decision, ...as } } : {}) }); return { skipped: item.skipped, as, dropped };
   });
   // The next audit starts from what the memory holds.
   const memory = loadMemory(dir), { skipped: skips, as, dropped } = all;
@@ -166,7 +169,7 @@ export function testedSoFar(dir) {
   for (const [id, w] of Object.entries(tests)) if (isSent(line, id)) w.found = w.found.filter(f => !f.again);
   return tests;
 }
-const isBug = f => ['confirmed', 'checking'].includes(f.state), leaves = (item, f, w) => wasSkipped(item, { stepId: `found-${f.id}`, problem: f.title }, w);
+const isBug = f => ['confirmed', 'checking'].includes(f.state), leaves = (item, f, w) => wasSkipped(item, { stepId: `found-${f.id}`, problem: f.title, was: f.was }, w);
 /** Bugs of earlier rounds that are still open, though the person did not ask for them this time. */
 export const stillOpen = (dir, item, w) => (testing(dir)[item.id]?.found ?? []).filter(f => isBug(f) && !leaves(item, f, w) && !item.fixes.some(x => x.problem === f.title));
 
@@ -200,7 +203,7 @@ export function finishItem(dir, id, note = '') {
   // Results from other steps, or from before the fixes, say nothing about the workflow as it is now.
   if (!testable) setAside(dir, item); else putAway(dir, item, f => repeated(old.find(x => x.id === f.id) ?? f));
   // The person looks again at anything new: a better way they asked for, steps they changed, a step that fails, or a problem they did not already skip.
-  const back = !testable || failed.length > 0 || waiting || item.decision?.proposal === 'retry' || left.length > 0 || isUnbuilt(item, w) || isNew(item, w) || [...of('confirmed'), ...once].some(problem => !wasSkipped(item, { problem }, w));
+  const back = !testable || failed.length > 0 || waiting || item.decision?.proposal === 'retry' || left.length > 0 || isUnbuilt(item, w) || isNew(item, w) || found.some(f => isBug(f) && !leaves(item, f, w));
   dropOutdated(dir);
   return change(dir, line => {
     const mine = line.items.find(i => i.id === id);

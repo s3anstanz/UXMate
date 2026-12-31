@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { boardData, skipsFrom } from '../skills/uxmate/scripts/lib/review.mjs';
 import { readState, writeState } from '../skills/uxmate/scripts/lib/state.mjs';
 import { startSampleApp } from '../sample-app/server.mjs';
 import { flow, projectWith, proposal, step, tempDir } from './helpers.mjs';
@@ -56,6 +57,41 @@ test('decisions can be made in chat, and assign stays locked until approve', asy
   assert.equal(readState(dir, 'approval').decisions.a.verdict, 'right');
   assert.equal((await run(dir, 'approve')).code, 0);
   assert.match((await run(dir, 'assign')).out, /5 assignments/);
+});
+
+test('what a pasted review skips stays skipped, in the report and in the next audit, until they change their mind', async () => {
+  const bad = problem => ({ problem, why: 'Slow', severity: 'medium' }), steps = [step('one', [['two', 'Next']], { friction: [bad('Gray text'), bad('Extra (old) screen')] }), step('two', [], { friction: [bad('Gray text')] })];
+  const dir = projectWith([flow('a', { steps })]), skipped = () => (readState(dir, 'memory').skips?.a ?? []).map(s => `${s.stepId}: ${s.problem}`);
+  // With its place it is one problem. The words alone are every problem with those words.
+  assert.equal((await run(dir, 'decide', 'a', 'bad_ux', '--proposal', 'keep_current', '--skip', 'Gray text (step: Step two)', '--skip', 'Extra (old) screen')).code, 0);
+  assert.deepEqual(skipped().sort(), ['one: Extra (old) screen', 'two: Gray text']);
+  assert.equal((await run(dir, 'decide', 'a', 'bad_ux', '--proposal', 'keep_current', '--skip', 'Gray text')).code, 0);
+  assert.deepEqual(skipped(), ['one: Gray text', 'two: Gray text']);
+  const wrong = await run(dir, 'decide', 'a', 'right', '--skip', 'Grey text'); assert.equal(wrong.code, 1); assert.match(wrong.err, /no problem "Grey text".*It has: Gray text; Extra \(old\) screen/);
+  await run(dir, 'decide', 'a', 'bad_ux', '--proposal', 'keep_current'); assert.deepEqual(skipped(), ['one: Gray text', 'two: Gray text'], 'saying nothing about problems changes nothing');
+  await run(dir, 'approve'); await run(dir, 'assign');
+  // The fix they asked for is done. The rest was left alone.
+  steps[0].friction.pop(); writeState(dir, 'workflows', { workflows: [flow('a', { steps })] });
+  assert.match((await run(dir, 'report')).out, /0 problems not fixed yet, 2 left alone by choice/);
+  assert.equal((await run(dir, 'finish')).code, 0);
+  assert.deepEqual(boardData(dir).skips.a.length, 2);
+  assert.equal((await run(dir, 'decide', 'a', 'bad_ux', '--proposal', 'keep_current', '--skip', 'none')).code, 0);
+  assert.deepEqual(boardData(dir).skips.a, []);
+});
+
+test('a pasted skip counts for the step it names, and for no step with a similar name', async () => {
+  const gray = [{ problem: 'Gray text', why: 'Slow', severity: 'low' }], names = ['Open', 'Open, then close', 'Open on phone'], ids = ['one', 'two', 'three'];
+  const dir = projectWith([flow('a', { steps: ids.map((id, i) => step(id, ids[i + 1] ? [[ids[i + 1], 'Next']] : [], { label: names[i], friction: gray })) })]);
+  for (const [i, label] of names.entries()) for (const size of ['', ', only on phones'])
+    assert.deepEqual(skipsFrom(dir, 'a', [`Gray text (step: ${label}${size})`]).map(s => s.stepId), [ids[i]]);
+});
+
+test('a pasted review can skip a bug that testing found, and ideas in it are no skipped problems', async () => {
+  const dir = projectWith([flow('a')]); await run(dir, 'decide', 'a', 'right'); await run(dir, 'approve'); await run(dir, 'assign');
+  const found = (id, kind) => writeState(dir, `findings/${id}`, { id, assignmentId: 'a--happy', kind, title: `Title ${id}`, severity: 'low', steps: ['Open'], expected: 'x', actual: 'y', evidence: ['Saw y'], foundBy: 'qa-1' });
+  found('bug-1', 'bug'); found('idea-1', 'ux');
+  const r = await run(dir, 'decide', 'a', 'right', '--skip', 'Title bug-1 (found by testing on a phone)', '--skip', 'Title idea-1 (found by testing)'); assert.equal(r.code, 0, r.err);
+  assert.deepEqual(readState(dir, 'memory').skips.a, [{ stepId: 'found-bug-1', problem: 'Title bug-1' }]);
 });
 
 test('bad state and unknown commands fail clearly', async () => {

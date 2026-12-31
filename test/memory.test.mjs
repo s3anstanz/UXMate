@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { assign, handoff } from '../skills/uxmate/scripts/lib/assign.mjs';
 import { compareFlows } from '../skills/uxmate/scripts/lib/compare.mjs';
@@ -9,9 +9,10 @@ import { carriedDecisions, describeMemory, ignoreIssue, improvementStatus } from
 import { finish } from '../skills/uxmate/scripts/lib/finish.mjs';
 import { beginAudit } from '../skills/uxmate/scripts/lib/live.mjs';
 import { report } from '../skills/uxmate/scripts/lib/report.mjs';
-import { boardData, submit } from '../skills/uxmate/scripts/lib/review.mjs';
+import { approveFirstRound, boardData, decisionsNow, send, skipsFrom, submit, writeReviewMarkdown } from '../skills/uxmate/scripts/lib/review.mjs';
 import { startReview } from '../skills/uxmate/scripts/lib/reviewing.mjs';
-import { hasState, readState, writeState } from '../skills/uxmate/scripts/lib/state.mjs';
+import { pathOf } from '../skills/uxmate/scripts/lib/standing.mjs';
+import { hasState, readState, workflowHash, writeState } from '../skills/uxmate/scripts/lib/state.mjs';
 import { flow, step, proposal, projectWith, PNG } from './helpers.mjs';
 
 const d = (verdict, more = {}) => ({ verdict, comment: '', testCurrent: false, ...more });
@@ -37,6 +38,82 @@ test('verdicts carry over until the workflow changes, even if it was dropped for
   writeState(dir, 'workflows', { workflows: [flow('a', { goal: 'New goal' }), flow('fake')] });
   assert.deepEqual(Object.keys(carriedDecisions(dir)), ['fake']);
   assert.match(describeMemory(dir), /Flow fake.*Staff only/s);
+});
+
+const broken = id => flow(id, { steps: [step('one', [['two', 'taps Next']]), step('two', [], { expect: { name: 'Saved' }, checked: [{ passed: false, name: 'Saved' }] })] });
+const works = id => flow(id, { steps: [step('one', [['two', 'taps Next']]), step('two', [], { expect: { name: 'Saved' }, checked: [{ passed: true, name: 'Saved' }] })] });
+
+const asked = dir => Object.keys(boardData(dir).reopened);
+
+test('the board asks again when the new recording fails, and in chat the steps are still right', () => {
+  const dir = firstRun([works('a'), works('b'), works('fake')], { a: d('right'), b: d('bad_ux', { proposal: 'keep_current' }), fake: d('not_real') });
+  assert.deepEqual([asked(dir), boardData(dir).settledBefore], [[], ['a', 'b', 'fake']]);
+  writeState(dir, 'workflows', { workflows: ['a', 'b', 'fake'].map(broken) });
+  assert.deepEqual([asked(dir), boardData(dir).settledBefore], [['a', 'b'], ['fake']], 'what people do not do stays left out');
+  assert.deepEqual(boardData(dir, { stage: 3 }).reopened, {}, 'nothing is judged while the audit still runs');
+  assert.deepEqual(submit(dir, { action: 'approve', kept: decisionsNow(dir) }).unchecked, []);
+  writeState(dir, 'workflows', { workflows: ['a', 'b', 'fake'].map(works) }); assert.deepEqual(asked(dir), [], 'it works again');
+  const [one, two] = flow('a').steps;
+  writeState(dir, 'workflows', { workflows: [works('b'), { ...works('a'), steps: [one, { ...two, expect: { name: 'Saved' }, phone: { missed: 'Could not be performed: no button' } }] }] });
+  assert.deepEqual(asked(dir), ['a'], 'on a phone counts too');
+});
+
+test('the report asks again about a workflow with a new bug, which starts on "Fix it", unless it was skipped', async t => {
+  const start = async skipped => {
+    const dir = firstRun([flow('a')], { a: d('right', skipped ? { skipped: [{ stepId: 'found-old', problem: 'Bug one' }] } : {}) });
+    approveFirstRound(dir); assign(dir); writeState(dir, 'findings/one', bug('one')); report(dir); return dir;
+  };
+  const dir = await start(false); assert.deepEqual(asked(dir), ['a']); assert.deepEqual(asked(await start(true)), []);
+  const browser = await launchBrowser(process.cwd()); t.after(() => browser.close());
+  const page = await browser.newPage({ reducedMotion: 'reduce' }); await page.goto(`file://${join(dir, '.uxmate', 'report.html')}`);
+  const frame = page.frameLocator('iframe'); await frame.locator('html[data-ready]').waitFor();
+  await frame.getByRole('button', { name: /^Flow a\. 1 problem/ }).first().click();
+  await frame.getByText('You checked this before, but testing found “Bug one”, and no test has shown that it is gone.').first().waitFor();
+  assert.equal(await frame.getByRole('button', { name: 'Fix it' }).getAttribute('aria-pressed'), 'true');
+});
+
+test('an open bug keeps asking until a test passes, and a skip pasted after "uxmate auto" is done can be taken back', () => {
+  const dir = firstRun([flow('a')], { a: d('right') }, [bug('one')]);
+  assert.deepEqual(asked(dir), ['a']); approveFirstRound(dir); assign(dir); assert.deepEqual(asked(dir), ['a'], 'handing out tests proves nothing');
+  result(dir, 'issue-1--recheck', 'issues', { notes: 'Still there' }); assert.deepEqual(asked(dir), ['a']);
+  // The tester used other words for it this time. The report shows those.
+  writeState(dir, 'findings/two', bug('two', { title: 'Reworded', issueId: 'issue-1' })); assert.deepEqual(boardData(dir).reopened.a.bugs, ['Reworded']); finish(dir);
+  const skip = text => submit(dir, { action: 'approve', decisions: { a: d('right', { skipped: skipsFrom(dir, 'a', [text]) }) } });
+  assert.throws(() => skip('Unconfirmed'), /has no problem/); skip('Reworded (found by testing)'); assert.deepEqual(asked(dir), []);
+  skip('none'); assert.deepEqual(asked(dir), ['a']);
+  assign(dir); result(dir, 'issue-1--recheck', 'passed', { notes: 'It is gone' }); assert.deepEqual(asked(dir), []); finish(dir); assert.deepEqual(asked(dir), []);
+});
+
+test('asking again keeps the better way and the note from before, and a finished report keeps every answer', async t => {
+  const dir = projectWith([{ ...broken('a'), proposal }, flow('b')]);
+  submit(dir, { action: 'approve', decisions: { a: d('bad_ux', { proposal: 'accept', testCurrent: true, comment: 'Too many pages' }), b: d('right') } });
+  assign(dir); writeState(dir, 'findings/one', bug('one', { assignmentId: 'b--happy' })); report(dir);
+  const browser = await launchBrowser(process.cwd()); t.after(() => browser.close());
+  const open = async url => { const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, reducedMotion: 'reduce' }); await page.goto(url); return page; };
+  const done = (await open(`file://${join(dir, '.uxmate', 'report.html')}`)).frameLocator('iframe');
+  await done.getByRole('button', { name: /^Flow b\. Checked/ }).first().waitFor(); assert.equal(await done.getByText('You checked this before').count(), 0);
+  finish(dir); const review = await startReview(dir); t.after(() => review.close());
+  const page = await open(review.url); await page.getByRole('button', { name: /^Flow a\./ }).click();
+  await page.getByText('You checked this before, but a step does not work now.').waitFor();
+  await page.locator('#dock').getByRole('button', { name: 'Send now' }).click(); await page.locator('#dock').getByRole('heading', { name: /^Sent\./ }).waitFor();
+  const memory = readState(dir, 'memory'); assert.equal(memory.improvements.length, 1); assert.deepEqual([memory.verdicts.a.proposal, memory.verdicts.a.comment], ['accept', 'Too many pages']);
+});
+
+test('a bug skipped in an earlier audit stays skipped when a new board does not show it', () => {
+  const dir = firstRun([flow('a')], { a: d('right') }, [bug('one')]), skips = () => readState(dir, 'memory').skips.a.map(s => s.problem);
+  submit(dir, { action: 'feedback', decisions: { a: d('right', { skipped: skipsFrom(dir, 'a', ['Bug one']) }) } });
+  utimesSync(join(dir, '.uxmate', 'workflows.json'), new Date(Date.now() + 5000), new Date(Date.now() + 5000)); // recorded again
+  submit(dir, { action: 'approve', decisions: { a: d('right', { skipped: skipsFrom(dir, 'a', ['none']) }) } });
+  assert.deepEqual([skips(), asked(dir)], [['Bug one'], []]);
+});
+
+test('a skipped bug stays skipped when a tester words it in another way', () => {
+  const dir = firstRun([flow('a')], { a: d('right') }, [bug('one')]);
+  submit(dir, { action: 'feedback', decisions: { a: d('right', { skipped: skipsFrom(dir, 'a', ['Bug one']) }) } });
+  for (const n of [1, 2]) {
+    submit(dir, { action: 'approve', kept: decisionsNow(dir) }); assign(dir); writeState(dir, `findings/again-${n}`, bug(`again-${n}`, { title: 'Other words', issueId: 'issue-1' }));
+    assert.deepEqual(asked(dir), []); finish(dir); assert.deepEqual(asked(dir), []);
+  }
 });
 
 test('approving in chat cannot reuse a verdict on a workflow that changed', () => {
@@ -276,6 +353,64 @@ test('the board shows before and after, visual changes, and what was settled bef
   await visit(/Flow calm/);
   await page.getByText('You checked this before, and nothing has changed.').waitFor();
   await page.getByRole('heading', { name: 'Saved, not sent yet' }).waitFor();
+});
+
+test('a skip counts for a bug a tester worded in another way, in the report and until the person asks for the fix', async t => {
+  const way = d('bad_ux', { proposal: 'keep_current' }), dir = firstRun([flow('a')], { a: way }, [bug('one')]);
+  submit(dir, { action: 'approve', decisions: { a: { ...way, skipped: skipsFrom(dir, 'a', ['Bug one']) } } });
+  assign(dir); writeState(dir, 'findings/again', bug('again', { title: 'Other words', issueId: 'issue-1' })); report(dir);
+  const browser = await launchBrowser(process.cwd()); t.after(() => browser.close()); const page = await browser.newPage({ reducedMotion: 'reduce' });
+  const copied = async file => {
+    await page.goto(`file://${join(dir, '.uxmate', file)}`); const frame = page.frameLocator('iframe'); await frame.locator('html[data-ready]').waitFor();
+    await page.evaluate(() => { document.querySelector('iframe').contentWindow.navigator.clipboard.writeText = async text => { window.copied = text; }; });
+    await frame.getByRole('button', { name: 'Copy review' }).first().click(); await page.waitForFunction(() => window.copied); return page.evaluate(() => window.copied);
+  };
+  assert.match(await copied('report.html'), /Skip — Other words/); finish(dir); assert.match(await copied('runs/2/report.html'), /Skip — Other words/);
+  // In the next audit it has a third name, and this time the person wants it fixed.
+  submit(dir, { action: 'approve', kept: decisionsNow(dir) }); assign(dir); writeState(dir, 'findings/third', bug('third', { title: 'Third name', issueId: 'issue-1' }));
+  const go = (fixes, skipped) => send(dir, { run: 3, workflows: [{ id: 'a', hash: workflowHash([flow('a')]), decision: way, fixes, skipped }] }), p = { stepId: 'found-third', problem: 'Third name' }, before = readState(dir, 'memory'), undo = () => { rmSync(join(dir, '.uxmate', 'line.json')); writeState(dir, 'memory', before); }, skips = () => readState(dir, 'memory').skips.a;
+  go([], [p]); assert.deepEqual(skips(), [{ ...p, was: 'Bug one' }]); undo();
+  writeState(dir, 'memory', { ...before, skips: { a: [{ stepId: 'found-again', problem: 'Other words', was: 'Bug one' }] } });
+  go([p], []); assert.deepEqual(skips(), [], 'no earlier name keeps it skipped'); undo();
+  // Two testers report the same bug, and the person skips only one of the two.
+  writeState(dir, 'findings/twin', bug('twin', { title: 'Twin', issueId: 'issue-1' })); const twin = { stepId: 'found-twin', problem: 'Twin' };
+  assert.deepEqual(skipsFrom(dir, 'a', ['Twin']), [{ ...twin, was: 'Bug one', only: true }]); assert.deepEqual(skipsFrom(dir, 'a', ['Twin', 'Third name']).map(s => s.was), ['Bug one', 'Bug one']);
+  go([p], [twin]); assert.deepEqual(skips(), [{ ...twin, was: 'Bug one', only: true }]);
+  assert.deepEqual(report(dir).leftAlone, [], 'the bug itself is not skipped'); undo();
+  // The same when the skipped one has the name from memory.
+  writeState(dir, 'findings/twin', bug('twin', { title: 'Bug one', issueId: 'issue-1' })); const same = { ...twin, problem: 'Bug one' };
+  assert.deepEqual(skipsFrom(dir, 'a', ['Bug one']), [{ ...same, only: true }]);
+  go([p], [same]); assert.deepEqual(skips(), [{ ...same, only: true }]); assert.deepEqual(report(dir).leftAlone, []);
+});
+
+test('a skipped bug that only one tester saw can be unskipped from a pasted review once the workflow is back', () => {
+  const dir = projectWith([flow('a')]), one = { stepId: 'found-one', problem: 'Bug one' }, right = { verdict: 'right', comment: '', testCurrent: false };
+  submit(dir, { action: 'approve', decisions: { a: right } }); assign(dir); writeState(dir, 'findings/one', bug('one', { reproduction: undefined }));
+  const back = state => { writeState(dir, 'line', { run: 1, open: true, items: [{ id: 'a', sentAt: new Date().toISOString(), state, test: true, assigned: true, back: false, decision: right, steps: pathOf(flow('a')), notes: '', fixes: [], skipped: [one] }] }); return skipsFrom(dir, 'a', ['none']); };
+  assert.deepEqual(back('working'), [one], 'the board does not show it yet'); assert.deepEqual(back('done'), []);
+  assert.deepEqual(report(dir).leftAlone.map(p => p.problem), ['Bug one']);
+  const again = projectWith([flow('a')]); cpSync(join(dir, '.uxmate'), join(again, '.uxmate'), { recursive: true }); finish(again);
+  writeState(again, 'memory', { ...readState(again, 'memory'), skips: { a: [one] } }); assert.deepEqual(skipsFrom(again, 'a', ['none']), [], 'also from the finished report');
+  for (const [file, make] of [['report.html', () => report(again)], ['review.md', () => writeReviewMarkdown(again)]]) {
+    make(); const at = join(again, '.uxmate', file); utimesSync(at, new Date(Date.now() + 5000), new Date(Date.now() + 5000));
+    assert.deepEqual([skipsFrom(again, 'a', ['none']), skipsFrom(again, 'a', ['Bug one'])], [[one], [one]], `${file} made later does not show it`); rmSync(at);
+  }
+  submit(dir, { action: 'approve', decisions: { a: { ...right, skipped: skipsFrom(dir, 'a', ['none']) } } }); assert.deepEqual([readState(dir, 'memory').skips.a, report(dir).leftAlone], [[], []]);
+});
+
+test('the board asks again about a workflow that stopped working', async t => {
+  const dir = firstRun([works('a'), works('calm')], { a: d('right'), calm: d('right') });
+  writeState(dir, 'workflows', { workflows: [broken('a'), works('calm')] });
+  const review = await startReview(dir); t.after(() => review.close());
+  const browser = await launchBrowser(process.cwd()); t.after(() => browser.close());
+  const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, reducedMotion: 'reduce' });
+  await page.goto(review.url); await page.locator('html[data-ready]').waitFor();
+  await page.getByRole('button', { name: 'Flow calm. Checked last time.' }).waitFor();
+  await page.getByRole('button', { name: 'Flow a. A step did not work.' }).click();
+  await page.getByText('You checked this before, but a step does not work now.').waitFor();
+  await page.locator('#dock').getByRole('heading', { name: 'Is this how people flow a?' }).waitFor();
+  writeState(dir, 'workflows', { workflows: [{ ...broken('a'), proposal }, works('calm')] }); await page.reload(); await page.locator('html[data-ready]').waitFor();
+  await page.getByRole('button', { name: /^Flow a\./ }).click(); await page.locator('#panel').getByText('The latest recording shows it. Write a note').waitFor();
 });
 
 test('an improvement on a workflow nobody checked this time is not tested', () => {
