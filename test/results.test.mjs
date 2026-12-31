@@ -522,3 +522,40 @@ test('a fix request carries where the code is, a verification request does not, 
   await detail.getByText('Prepare verification').click();
   assert.doesNotMatch(await p.locator('dialog textarea').inputValue(), /deals\.js/);
 });
+
+test('the worst bug comes first, also when it is an old one that came back', async (t) => {
+  const dir = fixture();
+  finish(dir);
+  const m = readState(dir, 'memory'), { id, ...lost } = m.issues[0];
+  m.issues.push({ ...lost, id: 'issue-9', title: 'Data is gone', severity: 'critical', status: 'fixed' });
+  writeState(dir, 'memory', m);
+  approve(dir);
+  assign(dir);
+  const bug = { id: 'back', assignmentId: 'a--happy', issueId: 'issue-9', kind: 'bug', title: 'Data is gone', severity: 'critical', steps: ['Save'], expected: 'Data', actual: 'Nothing', evidence: ['Seen'], foundBy: 'qa', reproduction: { reproduced: true, by: 'other', notes: 'Seen again' } };
+  writeState(dir, 'findings/back', bug);
+  writeState(dir, 'findings/known', { ...bug, id: 'known', issueId: id, title: lost.title, severity: 'high' });
+  writeState(dir, 'findings/new', { ...bug, id: 'new', issueId: undefined, title: 'Odd label', severity: 'medium' });
+  writeState(dir, 'findings/idea', { ...bug, id: 'idea', issueId: undefined, kind: 'ux', title: 'Shorter form', severity: 'critical' });
+  writeState(dir, 'findings/maybe', { ...bug, id: 'maybe', issueId: undefined, title: 'Perhaps', reproduction: undefined });
+  const { known } = report(dir);
+  assert.deepEqual(known.map((i) => i.title), ['Data is gone', lost.title]);
+  const p = await open(t, dir);
+  assert.deepEqual(await p.locator('#list .item strong').allInnerTexts(), ['Data is gone', lost.title, 'Odd label', 'Shorter form', 'Perhaps']);
+});
+
+test('a copy of the board never says the agent brings something back to it', async (t) => {
+  const dir = projectWith([flow('a'), flow('b')]);
+  report(dir);
+  const p = await open(t, dir, undefined, 'light', null), board = p.frameLocator('#board'), dock = board.locator('#dock');
+  await board.getByRole('button', { name: 'Start with Flow a' }).click();
+  await board.getByRole('button', { name: /^Yes/ }).click();
+  await p.keyboard.press('e');
+  await board.getByRole('textbox', { name: 'Step 1', exact: true }).fill('Open another page');
+  await p.keyboard.press('Escape');
+  await dock.getByRole('heading', { name: 'You changed the steps' }).waitFor();
+  assert.match(await dock.innerText(), /After you paste the review, your agent records them again and asks you to check them\./);
+  await board.getByRole('button', { name: 'See what to copy' }).click();
+  const sheet = await board.locator('.sheet-of').innerText();
+  assert.match(sheet, /it fixes and tests\. Pasting/);
+  assert.doesNotMatch(sheet, /back to you|this page|back here/);
+});

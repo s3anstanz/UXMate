@@ -15,6 +15,18 @@ export const isOnBoard = (f, item) => ['confirmed', 'ux', item?.state === 'done'
 
 /** Every problem on the steps of a workflow. */
 export const listed = w => w.steps.flatMap(s => s.friction.map(f => ({ stepId: s.id, problem: f.problem })));
+/**
+ * Problems in groups, where the ones that workflows share are together: the same words on the same screen (`screens` holds it for each
+ * step). Two on one screen of one workflow stay two. Without a screen, only the workflow itself says where a problem is.
+ */
+export function sharedOut(problems, screens) {
+  const seen = new Map(), groups = new Map(), add = (map, k, v) => map.set(k, [...map.get(k) ?? [], v]);
+  for (const p of problems) {
+    const { workflowId: id, stepId, problem } = p, where = JSON.stringify([screens?.[id]?.[stepId] ?? `${id}/${stepId}`, problem]), mine = `${id} ${where}`;
+    add(seen, mine, p); add(groups, `${seen.get(mine).length} ${where}`, p);
+  }
+  return [...groups.values()];
+}
 /** Whether a fix that was asked for is about this problem. The same words on another step are another problem, unless the step is gone. */
 export const isAbout = (fix, p, w) => fix.problem === p.problem && (fix.stepId === p.stepId || !w.steps.some(s => s.id === fix.stepId));
 
