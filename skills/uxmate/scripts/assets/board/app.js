@@ -136,7 +136,7 @@ const space = () => { if (page) return; if (at.walking) return pause(); if (at.w
 /** What happened to this workflow before now. */
 function before(w) {
   const was = B.previous?.[w.id], c = changes.get(w.id);
-  const text = B.settledBefore?.includes(w.id) && !X.ok[w.id] ? 'You checked this before, and nothing has changed.' : [was?.comment && `You said “${was.comment}” last time.`, c && dot(c.text)].filter(Boolean).join(' ');
+  const text = B.settledBefore?.includes(w.id) && !X.ok[w.id] ? 'You checked this before, and nothing has changed.' : B.reopened?.[w.id] && !X.ok[w.id] ? `You checked this before, but ${brokenNow(w)}.` : [was?.comment && `You said “${was.comment}” last time.`, c && dot(c.text)].filter(Boolean).join(' ');
   return text ? h('p', { class: 'past' }, text) : null;
 }
 // Real glass bends what is behind its rim. Chromium can do this; other browsers show plain frosted glass.
@@ -161,9 +161,11 @@ function lens(el, id) {
 function bend() { if (!canBend) return; [...document.querySelectorAll('#top .glass, #dock')].forEach((el, i) => { const id = el.id || `top${i}`; lens(el, id); el.style.backdropFilter = `blur(7px) url(#lens-${id}) blur(7px) saturate(1.7)`; }); }
 let lastScene = '';
 const lower = t => /^\p{Lu}[\p{Ll}\s]/u.test(t) ? t[0].toLowerCase() + t.slice(1) : t;
+/** What happens to steps that are new or changed. A copy of the board is a file, so nothing comes back to it. */
+const returns = what => COPY ? `After you paste the review, your agent records ${what} and asks you to check ${what.split(' ')[0]}.` : `Once you send it, your agent records ${what} and brings it back to you.`;
 /** One question or one fact, and what to do about it. `mine` says whose turn it is. */
 const turn = (mine, title, sub, ...acts) => [h('span', { class: `turn${mine ? '' : ' agent'}` }, mine ? 'Your turn' : 'Agent working'),
-  h('div', { class: 'q' }, h('h2', {}, title), at.problem || at.draftProblem ? h('p', { class: 'problem-said', role: 'alert' }, at.problem || at.draftProblem) : sub ? h('p', {}, sub) : null), h('div', { class: 'acts' }, acts)];
+  h('div', { class: 'q' }, h('h2', {}, title), trouble() ? h('p', { class: 'problem-said', role: 'alert' }, trouble()) : sub ? h('p', {}, sub) : null), h('div', { class: 'acts' }, acts)];
 const go = (text, act, more) => h('button', { class: 'btn go', 'data-k': 'go', onclick: act }, text, more);
 const plain = (text, act) => h('button', { class: 'btn quiet', 'data-k': text, onclick: act }, text);
 /** What the agent does with a workflow once it is checked, in words. */
@@ -196,8 +198,8 @@ function question(w) {
   if (stage === 'waiting') return turn(false, 'Sent. It is in line', `${ahead ? `Your agent finishes “${ahead.title}” first. ` : ''}You can carry on.`, COPY ? null : plain('Take it back', () => takeItBack(w.id)), on);
   if (stage === 'out') return turn(true, 'Left out', 'Your agent will not test or fix this workflow.', plain('Put it back', () => putBack(w.id)), on);
   if (stage === 'done') return turn(true, 'Done', ideasIn(w) ? `Nothing is broken. ${ideasIn(w) === 1 ? 'One idea is' : `${ideasIn(w)} ideas are`} in the list, if you want more.` : 'Your agent is finished with this one, and nothing is left for you to decide.', on);
-  if (w.added) return turn(true, 'You added this one', 'Your agent records it after you send it, then brings it back to you.', plain('Edit', () => openEdit(w)), now, on);
-  if (reworded(w)) return turn(true, 'You changed the steps', 'Once you send it, your agent records them again and brings it back to you.', plain('Edit again', () => openEdit(w)), now, on);
+  if (w.added) return turn(true, 'You added this one', returns('it'), plain('Edit', () => openEdit(w)), now, on);
+  if (reworded(w)) return turn(true, 'You changed the steps', returns('them again'), plain('Edit again', () => openEdit(w)), now, on);
   const no = opener('btn quiet', 'Not quite', 'not', b => notQuite(b, w), 'Not quite');
   if (stage === 'ready') return turn(true, COPY ? 'You said yes to this one' : 'Saved, not sent yet', `${COPY ? 'Your agent' : 'When you send it, your agent'} will ${plan(w)}.`, no, now, on);
   const item = lineOf(w), back = item?.back && !w.added;
@@ -206,7 +208,7 @@ function question(w) {
   return COPY ? turn(true, ...ask, no, go('Yes, next', () => confirm(w.id), icon('next'))) : turn(true, ...ask, no, line('Save, send later', () => confirm(w.id)), go(sending ? 'Sending' : 'Send now', () => sendNow(w.id)));
 }
 /** The board inside a finished report: nothing is left to decide on it. */
-const turnOver = w => [h('div', { class: 'q' }, h('h2', {}, w && !B.tested.includes(w.id) ? 'This one was not tested' : 'This review is finished'), h('p', {}, w && !B.tested.includes(w.id) ? stageOf(w) === 'out' ? 'It was left out of this audit.' : 'Nobody approved it in this review. The next audit asks about it again.' : 'What testing found is under Findings.')), h('div', { class: 'acts' }, copyButton('Copy review', () => reviewText(WF.filter(reviewed)), 'btn quiet'))];
+const turnOver = w => [h('div', { class: 'q' }, h('h2', {}, w && !B.tested.includes(w.id) ? 'This one was not tested' : 'This review is finished'), h('p', {}, w && !B.tested.includes(w.id) ? stageOf(w) === 'out' ? 'It was left out of this audit.' : 'Nobody approved it in this review. The next audit asks about it again.' : 'What testing found is under Findings.')), h('div', { class: 'acts' }, copyButton('Copy review', () => copyText(WF.filter(reviewed)), 'btn quiet'))];
 const readyToSee = () => looksReady() ? 'Your screens are ready to look at, under More, Design system.' : designReady() ? 'Your design system is ready to look at, under More.' : '';
 function homeBar() {
   if (B.over) return turnOver();
@@ -223,8 +225,8 @@ function homeBar() {
 function sendBar() {
   const n = (COPY ? toCopy() : inStage('ready')).length, busy = inStage('working')[0];
   if (!n) return turn(true, 'Nothing to send yet', COPY ? 'Check at least one workflow first.' : 'Save at least one workflow first.', go('Back to workflows', goHome));
-  if (COPY) return turn(true, 'Ready to copy', 'Paste it into the chat with your agent.', copyButton('Copy for your agent', () => reviewText(), 'btn go'));
-  return turn(true, sending ? 'Sending' : 'Ready to send', busy ? `Your agent finishes “${busy.title}” first.` : 'Your agent starts right away.', copyButton('Copy instead', () => reviewText(), 'btn quiet'), go(n === 1 ? 'Send it' : `Send all ${n}`, sendAll));
+  if (COPY) return turn(true, 'Ready to copy', 'Paste it into the chat with your agent.', copyButton('Copy for your agent', () => copyText(), 'btn go'));
+  return turn(true, sending ? 'Sending' : 'Ready to send', busy ? `Your agent finishes “${busy.title}” first.` : 'Your agent starts right away.', copyButton('Copy instead', () => copyText(), 'btn quiet'), go(n === 1 ? 'Send it' : `Send all ${n}`, sendAll));
 }
 function ideasBar() {
   const n = WF.filter(ideasIn).reduce((a, w) => a + problemsOf(w).filter(p => isIdea(p) && wanted(p)).length, 0);
@@ -271,7 +273,7 @@ function openEdit(w) {
   show('Edit workflow', 'sheet', h('label', { class: 'field' }, 'Workflow name', h('input', { value: e.title, oninput: x => { e.title = x.target.value; keep(); } })),
     h('label', { class: 'field' }, 'What the user wants', h('input', { value: e.goal, oninput: x => { e.goal = x.target.value; keep(); } })), h('h4', {}, 'Steps'), list,
     h('div', { class: 'opts' }, h('button', { class: 'btn', onclick: () => { e.steps.push({ label: '' }); rows(); list.lastChild.querySelector('input').focus(); } }, 'Add a step'), h('button', { class: 'btn go', onclick: () => dialog.close() }, 'Done'),
-      mine ? h('button', { class: 'btn', onclick: () => { X.added = X.added.filter(a => a !== mine); save(); at.wf = null; at.mode = 'home'; dialog.close(); } }, 'Remove workflow') : X.edits[w.id] ? h('button', { class: 'btn', onclick: () => { delete X.edits[w.id]; save(); dialog.close(); } }, 'Undo my changes') : null), h('p', { class: 'soft' }, 'If you change the steps, your agent records them again after you send.'));
+      mine ? h('button', { class: 'btn', onclick: () => { X.added = X.added.filter(a => a !== mine); save(); at.wf = null; at.mode = 'home'; dialog.close(); } }, 'Remove workflow') : X.edits[w.id] ? h('button', { class: 'btn', onclick: () => { delete X.edits[w.id]; save(); dialog.close(); } }, 'Undo my changes') : null), h('p', { class: 'soft' }, `If you change the steps, your agent records them again after you ${COPY ? 'paste the review' : 'send'}.`));
   reshape = true;
 }
 function openAdd() {

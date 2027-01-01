@@ -1,3 +1,4 @@
+import { logIn } from './safety.mjs';
 import { readFileSync } from 'node:fs';
 import { openWeb } from './drivers/web.mjs';
 
@@ -8,7 +9,7 @@ export async function reopen(dir, config, device, pages, visit, missed, onPage =
   const driver = await openWeb(dir, config, device ? { phone: true, viewport: { width: device.width, height: device.height } } : {});
   try {
     await driver.start();
-    if (!driver.signedIn) for (const action of config.login ?? []) await driver.act(action);
+    if (!driver.signedIn) await logIn(config, a => driver.act(a));
     await driver.stayed();
     for (const [n, p] of pages.entries()) {
       onPage(n);

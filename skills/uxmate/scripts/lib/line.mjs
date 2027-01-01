@@ -3,9 +3,9 @@ import { join } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { isFresh } from './audit.mjs';
 import { loadMemory } from './memory.mjs';
-import { asOfNow, failing, isNew, listed, isAbout, pathOf, samePath, wasSkipped } from './standing.mjs';
-import { testing } from './testing.mjs';
-import { hasState, listState, readState, stateDir, workflowHash, writeState } from './state.mjs';
+import { asOfNow, asSkip, isOnBoard, failing, isNew, listed, isAbout, pathOf, samePath, wasSkipped } from './standing.mjs';
+import { areTwins, once, openBugs, proofOf, stateOf, testing } from './testing.mjs';
+import { hasState, listPending, listState, readState, stateDir, workflowHash, writeState } from './state.mjs';
 
 // The line: workflows the person sent from the board. The agent takes them one at a time, and each goes back to the
 // person when it is done. The board stays open meanwhile, so more can join.
@@ -74,6 +74,11 @@ export const takeBack = (dir, id) => change(dir, line => {
   line.items = line.items.flatMap(i => i !== item ? [i] : item.before ? [item.before] : []); return item;
 });
 
+/** The finding that a problem on the board is about. A better report of the same bug may stand for it by now. */
+export const findingOf = (p, found = []) => found.find(f => p.stepId === `found-${f.id}`) ?? found.find(f => f.ids?.some(id => p.stepId === `found-${id}`));
+/** Problems the board sent, with the name each has in memory and what other testers called it. `found` is what testing found in that workflow. */
+export const withNames = (problems, found = []) => problems.filter(Boolean).map(p => { const f = findingOf(p, found), also = f && [f.title, ...f.also ?? []].filter(t => t !== p.problem); return asSkip({ stepId: p.stepId, problem: p.problem, was: f?.was, also: also?.length ? also : undefined }); });
+
 /** The person is fine with how a workflow came back. What is left counts as skipped from now on. */
 export function settle(dir, id, skipped, seen) {
   const all = change(dir, line => {
@@ -84,7 +89,7 @@ export function settle(dir, id, skipped, seen) {
     if (seen.sentAt !== item.sentAt || seen.hash !== workflowHash([w])) throw new Error(`“${w.title}” changed while you were looking at it. This is the new version.`);
     // Another way they asked for, or a better one that was not built, ends here: they are fine with the workflow as it is.
     const dropped = isUnbuilt(item, w), over = item.decision?.proposal === 'retry' || dropped, as = over ? { proposal: 'keep_current', testCurrent: false } : {};
-    Object.assign(item, { back: false, failed: failing(w), skipped: [...item.skipped, ...skipped.filter(p => !wasSkipped(item, p, w))], ...(over ? { decision: { ...item.decision, ...as } } : {}) }); return { skipped: item.skipped, as, dropped };
+    Object.assign(item, { back: false, failed: failing(w), skipped: [...item.skipped, ...withNames(skipped, testing(dir)[id]?.found).filter(p => !wasSkipped(item, p, w))], ...(over ? { decision: { ...item.decision, ...as } } : {}) }); return { skipped: item.skipped, as, dropped };
   });
   // The next audit starts from what the memory holds.
   const memory = loadMemory(dir), { skipped: skips, as, dropped } = all;
@@ -113,11 +118,13 @@ export const sameSteps = (item, w) => !item.assigned && item.decision?.proposal 
 /**
  * Makes room for a new round of testing on a workflow. Its checks stay listed, so without new results the report calls it untested.
  * What testers found stays open in "pending" until a test settles it, so a check that is blocked never makes a finding disappear.
+ * Tells how many of each it moved.
  */
 export function setAside(dir, { id, sentAt }) {
-  const old = checksOf(dir, id), earlier = join('earlier', sentAt.replace(/\D/g, ''));
-  for (const x of listState(dir, 'results')) if (old.has(x.assignmentId)) move(dir, 'results', x.assignmentId, join(earlier, 'results'));
-  for (const x of listState(dir, 'findings')) if (old.has(x.assignmentId)) move(dir, 'findings', x.id, 'pending');
+  const old = checksOf(dir, id), earlier = join('earlier', sentAt.replace(/\D/g, '')), of = folder => listState(dir, folder).filter(x => old.has(x.assignmentId)), results = of('results'), findings = of('findings');
+  for (const x of results) move(dir, 'results', x.assignmentId, join(earlier, 'results'));
+  for (const x of findings) move(dir, 'findings', x.id, 'pending');
+  return { results: results.length, findings: findings.length };
 }
 const checksOf = (dir, id) => new Set((hasState(dir, 'assignments') ? readState(dir, 'assignments').assignments : []).filter(a => a.workflowId === id).map(a => a.id));
 function move(dir, from, name, to) {
@@ -126,8 +133,15 @@ function move(dir, from, name, to) {
 }
 /** Findings of earlier rounds that a test has settled, or that no longer matter, are only kept to look up. */
 function putAway(dir, { id, sentAt }, settled = () => true) {
-  const old = checksOf(dir, id);
-  for (const f of listState(dir, 'pending')) if (old.has(f.assignmentId) && settled(f)) move(dir, 'pending', f.id, join('earlier', sentAt.replace(/\D/g, ''), 'findings'));
+  const old = checksOf(dir, id), over = listState(dir, 'pending').filter(f => old.has(f.assignmentId) && settled(f)), all = [...listState(dir, 'findings'), ...listPending(dir).map(f => ({ ...f, again: true }))].filter(f => old.has(f.assignmentId)), groups = over.length ? once(dir, all, () => id) : [];
+  // The reports that stay learn the names of the ones that go, and the known bug they are. Otherwise the next round takes one bug for two again.
+  // One that could be either of two known bugs learns nothing, because that would be a guess.
+  if (over.length) for (const { again, ...f } of all.filter(f => !f.again || !over.some(o => o.id === f.id))) {
+    const same = groups.filter(k => k.ids.includes(f.id)); if (new Set(all.filter(x => x.issueId && areTwins(x, f)).map(x => x.issueId)).size > 1) continue;
+    const issueId = f.issueId ?? same.find(k => k.issueId)?.issueId, also = same.flatMap(k => [k.title, ...k.also ?? []]).filter((t, i, all) => t !== f.title && all.indexOf(t) === i);
+    if (also.length || issueId !== f.issueId) writeState(dir, `${again ? 'pending' : 'findings'}/${f.id}`, { ...f, ...(issueId ? { issueId } : {}), ...(also.length ? { also } : {}) });
+  }
+  for (const f of over) move(dir, 'pending', f.id, join('earlier', sentAt.replace(/\D/g, ''), 'findings'));
 }
 
 /** Takes everything testing found on a workflow out of this audit, along with its checks. */
@@ -158,15 +172,16 @@ export function dropOutdated(dir) {
 /** Each workflow in the line, as it is now. One that is no longer in the audit is left out. */
 export const lineNow = (dir, workflows) => loadLine(dir).items.flatMap(i => { const w = workflows.find(w => w.id === i.id); return w ? [asOfNow(i, w)] : []; });
 
-/** What testing found so far. While the agent has a workflow, only what this round finds shows. */
+/** What testing found so far, with the bugs earlier audits left open. While the agent has a workflow, only what this round finds shows. */
 export function testedSoFar(dir) {
   const tests = testing(dir), line = loadLine(dir);
+  for (const [id, bugs] of Object.entries(openBugs(dir, tests, (f, id) => isOnBoard(f, line.items.find(i => i.id === id))))) if (bugs.length) (tests[id] ??= { checks: [], found: [] }).found.push(...bugs);
   for (const [id, w] of Object.entries(tests)) if (isSent(line, id)) w.found = w.found.filter(f => !f.again);
   return tests;
 }
-const isBug = f => ['confirmed', 'checking'].includes(f.state), leaves = (item, f, w) => wasSkipped(item, { stepId: `found-${f.id}`, problem: f.title }, w);
+const isBug = f => ['confirmed', 'checking'].includes(f.state), leaves = (item, f, w) => wasSkipped(item, { stepId: `found-${f.id}`, problem: f.title, was: f.was, also: f.also }, w), callsIt = (f, title) => [f.title, f.was, ...f.also ?? []].includes(title);
 /** Bugs of earlier rounds that are still open, though the person did not ask for them this time. */
-export const stillOpen = (dir, item, w) => (testing(dir)[item.id]?.found ?? []).filter(f => isBug(f) && !leaves(item, f, w) && !item.fixes.some(x => x.problem === f.title));
+export const stillOpen = (dir, item, w) => (testing(dir)[item.id]?.found ?? []).filter(f => isBug(f) && !leaves(item, f, w) && !item.fixes.some(x => callsIt(f, x.problem)));
 
 /** Gives a workflow back to the person, with what became of each fix they asked for. */
 export function finishItem(dir, id, note = '') {
@@ -176,12 +191,12 @@ export function finishItem(dir, id, note = '') {
   if (!w) throw new Error(`No workflow "${id}"`);
   // What the testers of this round confirmed counts like a problem on a step. An idea alone brings nothing back.
   const { found: all = [], checks = [] } = testing(dir)[id] ?? {}, found = item.assigned ? all.filter(f => !f.again) : [], old = all.filter(f => !found.includes(f)), of = state => found.filter(f => f.state === state).map(f => f.title);
-  const once = of('checking'), titles = new Set([...of('confirmed'), ...once, ...of('ux')]), still = f => titles.has(f.problem) || listed(w).some(p => isAbout(f, p, w));
+  const once = of('checking'), seen = found.filter(f => f.state !== 'unconfirmed'), seenAs = (title, by) => seen.filter(f => callsIt(f, title) && (!by || (f.state === 'ux') === (by.state === 'ux'))), still = f => seenAs(f.problem).length > 0 || f.finding?.issueId && checks.some(c => c.issueId === f.finding.issueId && c.done && c.outcome === 'issues') || listed(w).some(p => isAbout(f, p, w));
   const testable = item.test && sameSteps(item, w);
-  // Only the kind of check that found something can show that it is gone. Until that check is really done, the finding stays open.
-  const repeated = f => { const own = checks.filter(c => c.name === f.check); return testable && checks.length > 0 && (titles.has(f.title) || (own.length ? own : checks).every(c => c.done)); };
+  // Only the kinds of check that found something can show that it is gone, and for a known bug its own recheck. Until that check is really done, the finding stays open.
+  const repeated = f => { const by = findingOf({ stepId: `found-${f.id}` }, old)?.checks ?? [f.check], own = checks.filter(c => c.issueId ? c.issueId === f.issueId : by.includes(c.name)); return testable && checks.length > 0 && (seenAs(f.title, f).some(x => proofOf(x.state) <= proofOf(f.state)) || (own.length ? own : f.issueId ? [{}] : checks).every(c => c.done)); };
   const asked = [...item.fixes.filter(f => !f.finding || repeated(f.finding)), ...old.filter(f => isBug(f) && !leaves(item, f, w) && repeated(f)).map(f => ({ problem: f.title, finding: f }))];
-  const waiting = old.some(f => !repeated(f) && (isBug(f) && !leaves(item, f, w) || item.fixes.some(x => x.finding?.title === f.title)));
+  const waiting = old.some(f => !repeated(f) && (isBug(f) && !leaves(item, f, w) || item.fixes.some(x => x.finding?.title === f.title))) || item.fixes.some(f => f.finding && !repeated(f.finding));
   const gone = asked.filter(f => !still(f)), left = [...new Set(asked.filter(still).map(f => f.problem))], fixed = [...new Set(gone.map(f => f.problem))].filter(p => !left.includes(p));
   if (once.length && !note.trim()) throw new Error(`Only one tester has seen: ${once.join('; ')}. Have another tester repeat it first, with notes and evidence, as references/testers.md says. If no other agent can, say so with --note "...". The person then sees that only one tester saw it.`);
   if (left.length && !note.trim()) throw new Error(`Still listed as a problem: ${left.join('; ')}. If it is fixed, walk the workflow again and remove it from workflows.json, or test it again and remove the finding. If not, say why with --note "...".`);
@@ -196,15 +211,15 @@ export function finishItem(dir, id, note = '') {
     if (open.length) throw new Error(`No result yet for ${open.map(j => j.id).join(', ')}. Use "blocked" for one that cannot be tested.`);
   }
   // Results from other steps, or from before the fixes, say nothing about the workflow as it is now.
-  if (!testable) setAside(dir, item); else putAway(dir, item, f => repeated(old.find(x => x.id === f.id) ?? f));
+  if (!testable) setAside(dir, item); else putAway(dir, item, f => repeated(findingOf({ stepId: `found-${f.id}` }, old) ?? { ...f, state: stateOf(f) }));
   // The person looks again at anything new: a better way they asked for, steps they changed, a step that fails, or a problem they did not already skip.
-  const back = !testable || failed.length > 0 || waiting || item.decision?.proposal === 'retry' || left.length > 0 || isUnbuilt(item, w) || isNew(item, w) || [...of('confirmed'), ...once].some(problem => !wasSkipped(item, { problem }, w));
+  const back = !testable || failed.length > 0 || waiting || item.decision?.proposal === 'retry' || left.length > 0 || isUnbuilt(item, w) || isNew(item, w) || found.some(f => isBug(f) && !leaves(item, f, w));
   dropOutdated(dir);
   return change(dir, line => {
     const mine = line.items.find(i => i.id === id);
     // A finding gets a new id each time a tester records it, so its title is what tells it apart.
     line.repaired ??= [];
-    for (const { stepId, problem, finding } of gone) { const r = { workflowId: id, stepId: finding ? 'found' : stepId, problem }; if (!line.repaired.some(x => isDeepStrictEqual(x, r))) line.repaired.push(r); }
+    for (const { stepId, problem, finding } of gone) { const r = { workflowId: id, stepId: finding ? 'found' : stepId, problem: finding?.was ?? problem }; if (!line.repaired.some(x => isDeepStrictEqual(x, r))) line.repaired.push(r); }
     Object.assign(mine, { state: 'done', assigned: testable, ...(testable ? { steps: pathOf(w) } : {}), fixed, left, failed, back, ...(note.trim() ? { note: note.trim() } : {}) });
     return mine;
   });

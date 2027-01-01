@@ -184,7 +184,7 @@ test('the live page opens the simulator and asks the person to say when they are
   await assert.rejects(awaitSignIn(dir, () => {}, 600), /live page/);
   const go = page.getByRole('button', { name: 'Open the simulator' });
   await go.waitFor();
-  assert.equal(await page.getByLabel('Sign-in page').count(), 0, 'an iPhone app has no address');
+  assert.equal(await page.getByLabel('Address').count(), 0, 'an iPhone app has no address');
   // The page starts the process itself. Have the pretend Mac in its place already, as the person would find it.
   await signingIn(t, dir, m);
   const done = page.getByRole('button', { name: 'I’m signed in' });

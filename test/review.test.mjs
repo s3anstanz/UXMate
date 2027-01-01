@@ -305,7 +305,7 @@ test('leaving a workflow out drops its edits from the board too, and undo brings
 
 test('a problem can show the code that causes it, and only then', async t => {
   const why = 'parseInt stops at the comma', friction = [{ problem: 'The amount is wrong', why: 'It is cut off', severity: 'high', code: { file: 'deals.js', snippet: 'value: parseInt(form.value)', why, sure: false } }, { problem: 'Too many fields', why: 'It takes long', severity: 'low' }];
-  const { page } = await board(t, [flow('a', { steps: [step('one', [], { friction })] })], { setup: dir => writeFileSync(join(dir, 'deals.js'), 'const deal = {\n  value: parseInt(form.value)\n};\n') });
+  const { page, dir } = await board(t, [flow('a', { steps: [step('one', [], { friction })] })], { setup: dir => writeFileSync(join(dir, 'deals.js'), 'const deal = {\n  value: parseInt(form.value)\n};\n') });
   await visit(page, /Flow a/); const list = listOf(page);
   await list.getByRole('button', { name: /^The amount is wrong/ }).click();
   assert.equal(await list.getByText(why).count(), 0, 'closed until asked for');
@@ -314,6 +314,11 @@ test('a problem can show the code that causes it, and only then', async t => {
   await list.getByRole('button', { name: 'Hide code' }).click(); assert.equal(await list.getByText(why).count(), 0);
   await list.getByRole('button', { name: /^Too many fields/ }).click();
   assert.equal(await list.getByRole('button', { name: 'Show code' }).count(), 0, 'no link without code');
+  // The agent works on the same file while the person reads.
+  await list.getByRole('button', { name: /^The amount is wrong/ }).click(); await list.getByRole('button', { name: 'Show code' }).click(); await list.getByText('deals.js line 2').waitFor();
+  writeFileSync(join(dir, 'deals.js'), '// New\n\nconst deal = {\n  value: parseInt(form.value)\n};\n'); await list.getByText('deals.js line 4').waitFor({ timeout: 5000 });
+  writeFileSync(join(dir, 'deals.js'), 'const deal = {};\n'); await list.getByRole('button', { name: 'Hide code' }).waitFor({ state: 'detached', timeout: 5000 });
+  writeFileSync(join(dir, 'deals.js'), 'const deal = {\n  value: parseInt(form.value)\n};\n'); await list.getByText('deals.js line 2').waitFor({ timeout: 5000 });
 });
 
 test('on a phone, a workflow can be added from the More menu', async t => {
@@ -535,10 +540,11 @@ test('what is sent can be copied instead, and app text in it stays text', async 
   await pressButton(dock, 'Copy instead');
   const copied = await page.evaluate(() => window.copied);
   assert.match(copied, /Go ahead: change the code.*Flow a.*Where is search.*Flow b.*Keep <strong>filters/s);
+  assert.equal(copied.match(/^ {4}Record it as — bad_ux --proposal keep_current$/gm).length, 2, 'nothing is recorded yet, so the text says how');
   assert.equal(loadLine(dir).items.length, 0, 'copying sends nothing');
   await sendIt(page);
   assert.match((await review.done).notes, /Where is search/);
-  assert.ok(readFileSync(join(dir, '.uxmate', 'review-feedback.md'), 'utf8').includes(copied));
+  assert.ok(readFileSync(join(dir, '.uxmate', 'review-feedback.md'), 'utf8').includes(copied.replaceAll(/^ {4}Record it as .*\n/gm, '')), 'what is sent is recorded already');
 });
 
 test('an earlier yes still counts when the board opens again, until the steps change', async t => {

@@ -4,6 +4,35 @@ What changed in each UXMate release. Install the latest release with `npx skills
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/). While UXMate is on 0.x, a change that breaks an existing setup or saved `.uxmate/` files raises the minor number.
 
+## 0.5.0 (2026-12-31)
+
+Repeat audits that remember what is still broken, and a live page that says how far the audit is.
+
+### Added
+
+- See how far an audit is. The live page names each stage, ticks the finished ones, and says how long is left when that can be worked out.
+- Test another copy of your app by typing its address in the sign-in card, such as your staging site.
+- See the bugs that earlier audits left open on a new audit's board, so you can have them fixed or skip them right away.
+- Audit an app behind the browser's own sign-in prompt, with the new `basicAuth` setting.
+- Skip problems from chat with `uxmate decide --skip`.
+
+### Changed
+
+- A user name or password in an address is refused, so it cannot end up in the report you share. Use `basicAuth` instead.
+
+### Fixed
+
+- The board asks again about a workflow you approved before when it stops working.
+- Problems you skip in the offline report stay skipped after you paste your review, and fixes made after it are counted.
+- A finished report no longer shows answers from an earlier review.
+- A bug that two testers report is shown and counted once.
+- A problem that several workflows share on one screen counts once in the report too, and the worst bug comes first.
+- Buttons far down or to the side on pages much wider than the phone can be tapped, and so can links that wrap over two lines there.
+- The time shown for a step is no longer too short on slow computers, or for pages that load data for more than 3 seconds.
+- "Show code" stays right while your agent edits files.
+- The board shows the newest state of an improvement, and memory says what was fixed in a workflow you called bad UX.
+- Wrong addresses, mistyped options, failed sign-ins, misnamed result files and a damaged `memory.json` get a message that says what to do.
+
 ## 0.4.0 (2026-12-26)
 
 A design system for apps that have none, made from your own screens, and a review that remembers what you decided.

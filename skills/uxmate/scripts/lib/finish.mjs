@@ -77,16 +77,24 @@ export function finish(dir) {
   if (useWaits(dir)) throw new Error('The person wants the design system on their screens, and that is not done yet. Run "uxmate review" to get it.');
   const issueIds = new Map();
   const r = report(dir, { issueIds }), memory = loadMemory(dir), { run } = memory;
-  const { assignments } = readState(dir, 'assignments');
-  const workflowOf = f => assignments.find(a => a.id === f.assignmentId)?.workflowId ?? 'unknown';
   for (const i of memory.issues) {
     if (r.known.some(k => k.id === i.id)) Object.assign(i, { status: 'open', lastRun: run });
     else if (r.fixed.some(k => k.id === i.id)) i.status = 'fixed';
   }
   for (const f of [...r.bugs, ...r.ux]) {
-    memory.issues.push({ id: issueIds.get(f), kind: f.kind, title: f.title, workflowId: workflowOf(f), severity: f.severity, findingId: f.id, ...(f.device ? { device: f.device } : {}), steps: f.steps, expected: f.expected, actual: f.actual, status: 'open', firstRun: run, lastRun: run });
+    memory.issues.push({ id: issueIds.get(f), kind: f.kind, title: f.title, workflowId: r.workflowOf(f), severity: f.severity, findingId: f.id, ...(f.device ? { device: f.device } : {}), steps: f.steps, expected: f.expected, actual: f.actual, status: 'open', firstRun: run, lastRun: run });
+  }
+  // A bug is saved under one title, so a skip of it learns the others. Otherwise the next audit asks about it again.
+  for (const f of r.bugs.filter(f => f.also)) {
+    const id = r.workflowOf(f), names = [f.title, ...f.also];
+    for (const s of [...memory.skips?.[id] ?? [], ...memory.verdicts[id]?.skipped ?? []]) {
+      const own = [s.problem, s.was, ...s.also ?? []];
+      if (s.stepId.startsWith('found') && names.some(n => own.includes(n))) s.also = [...new Set([...s.also ?? [], ...names])].filter(n => n !== s.problem);
+    }
   }
   for (const i of r.improvements) memory.improvements.find(x => x.workflowId === i.workflowId).status = i.status;
+  // What was fixed in which run stays true, whatever a later audit finds.
+  for (const [id, all] of Map.groupBy(r.repaired, x => x.workflowId)) if (memory.verdicts[id]) memory.verdicts[id].fixed = { run, problems: [...new Set(all.map(x => x.problem))] };
 
   writeState(dir, 'finishing', { run, untested: r.untested.length, partial: !!r.partial });
   writeState(dir, 'memory', { ...memory, run: run + 1 });

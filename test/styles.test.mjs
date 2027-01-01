@@ -212,6 +212,12 @@ test('things that look the same on one screen are one component, and every way t
   assert.match(describeStyles(inventory(dir)), /button <button.cancel> or <button.save>, 3 uses on 1 screen/);
 });
 
+test('a component with a class for every element is listed in a few words', () => {
+  const dir = tempProject(), codes = Array.from({ length: 6 }, (_, i) => `a.x${i}`), save = n => saveStyles(dir, 'crawl', [{ screen: '/', on: 'desktop', values: [], components: codes.slice(0, n).map(code => ({ kind: 'button', code, look: { fill: '#111111' }, n: 1 })) }]);
+  save(6); assert.match(describeStyles(inventory(dir)), /button <a\.x0> or <a\.x1> or <a\.x2> \(and 3 more that look the same\), 6 uses/); assert.equal(inventory(dir).components[0].codes.length, 6, 'each one is still known');
+  save(5); assert.match(describeStyles(inventory(dir)), /<a\.x4>, 5 uses/);
+});
+
 test('a screen that cannot be read is counted, unless another reading worked', async () => {
   const dir = tempProject(), broken = { styles: async () => { throw new Error('gone'); } };
   const lost = url => readStyles(broken, `http://x.test${url}`, 'desktop');

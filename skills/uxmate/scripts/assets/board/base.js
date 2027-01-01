@@ -47,11 +47,13 @@ let savedAt;
 /** Picks up the answers for the version of the workflows on screen. */
 function recall() {
   store = `uxmate-${B.project}-${B.run}`;
-  savedAt = B.draft?.savedAt;
-  Object.assign(X, { decisions: {}, edits: {}, added: [], drafts: {}, accurate: {}, comments: {}, picks: {}, ways: {}, ok: {}, open: {}, hashes: {}, ...B.draft?.state });
+  // A finished review tells what became of it. What this browser or a draft still holds was never sent, so it says nothing there.
+  const draft = B.over ? null : B.draft;
+  savedAt = draft?.savedAt;
+  Object.assign(X, { decisions: {}, edits: {}, added: [], drafts: {}, accurate: {}, comments: {}, picks: {}, ways: {}, ok: {}, open: {}, hashes: {}, ...draft?.state });
   // While the audit is still running, only what was already decided shows. Answers come at the review.
   // The copy in this browser wins only while it is newer than the one in the project folder, which another browser may have saved.
-  if (!B.live) try { const { savedAt: when = '', ...mine } = JSON.parse(localStorage.getItem(store)) ?? {}; if (!B.draft || when >= B.draft.savedAt) { Object.assign(X, mine); savedAt = when || savedAt; } } catch {}
+  if (!B.live && !B.over) try { const { savedAt: when = '', ...mine } = JSON.parse(localStorage.getItem(store)) ?? {}; if (!draft || when >= draft.savedAt) { Object.assign(X, mine); savedAt = when || savedAt; } } catch {}
   // An answer holds only for the version it was given on. Notes stay, as long as what they are about is still there.
   for (const id of new Set([...Object.keys(X.decisions), ...Object.keys(X.edits), ...Object.keys(X.ok), ...Object.keys(X.open), ...Object.keys(X.hashes)])) if (!X.added.some(a => a.id === id) && X.hashes[id] !== versionOf(id)) dropAnswers(id, true);
   // One that was added here may have been sent from another browser.
@@ -109,9 +111,7 @@ const WORST = ['critical', 'high', 'medium', 'low'];
 /** What testers confirmed or suggest on a workflow, as steps with one problem each. While the agent tests it again, the old ones are out of date. */
 function foundIn(w) {
   if (B.live || sentOf(w)?.assigned) return [];
-  // A bug that only one tester saw counts once the workflow is back, because then no other agent could repeat it.
-  const back = lineOf(w)?.state === 'done';
-  return (B.testing?.[w.id]?.found ?? []).filter(f => ['confirmed', 'ux', back && 'checking'].includes(f.state)).sort((a, b) => (a.state === 'ux') - (b.state === 'ux') || WORST.indexOf(a.severity) - WORST.indexOf(b.severity)).map(foundStep).map(s => hasPhone && s.found && !s.phone ? { ...s, friction: s.friction.map(f => ({ ...f, only: 'desktop' })) } : s);
+  return (B.testing?.[w.id]?.found ?? []).filter(f => isOnBoard(f, lineOf(w))).sort((a, b) => (a.state === 'ux') - (b.state === 'ux') || WORST.indexOf(a.severity) - WORST.indexOf(b.severity)).map(foundStep).map(s => hasPhone && s.found && !s.phone ? { ...s, friction: s.friction.map(f => ({ ...f, only: 'desktop' })) } : s);
 }
 /** The found ones that show at the current size. A picture from a phone shows on any phone. */
 const foundNow = w => w.found.filter(s => !hasPhone || (device === 'phone') === !!s.phone).map(s => s.phone ? { ...s, ...s.phone } : s);
@@ -136,7 +136,7 @@ const reworded = w => { const e = X.edits[w.id]?.steps, was = B.workflows.find(x
  * that counts and which problems to fix. The rules are in standing.mjs. This hands them what the person did here.
  */
 const standOf = w => standing({ ...w, steps: w.all }, {
-  item: lineOf(w), earlier: B.decisions?.[w.id], skipped: B.skips?.[w.id], mine: w.added ? { verdict: 'right', comment: '', testCurrent: false } : X.decisions[w.id], ok: X.ok[w.id], open: X.open[w.id],
+  item: lineOf(w), earlier: B.decisions?.[w.id], again: !!B.reopened?.[w.id], skipped: B.skips?.[w.id], mine: w.added ? { verdict: 'right', comment: '', testCurrent: false } : X.decisions[w.id], ok: X.ok[w.id], open: X.open[w.id],
   problems: problemsOf(w).map(asProblem), redo: reworded(w), edited: !!X.edits[w.id], way: X.ways[w.id], pick: p => X.picks[`${w.id}/${p.stepId}/${p.problem}`],
 });
 const said = id => { const w = byId.get(id); return w && standOf(w).decision; };
@@ -146,16 +146,7 @@ const reviewed = w => stageOf(w) !== 'check';
 const inStage = (...names) => WF.filter(w => names.includes(stageOf(w)));
 const todo = from => { const i = WF.findIndex(w => w.id === from); return WF.slice(i + 1).concat(WF.slice(0, i + 1)).find(w => w.id !== from && stageOf(w) === 'check') ?? null; };
 /** How many different problems these workflows have. Workflows that use the same screen list the same one, and it counts once. */
-const troublesIn = list => {
-  const most = new Map();
-  for (const w of list) {
-    const mine = new Map();
-    // Without a screen, only the workflow itself says where a problem is.
-    for (const s of [...w.all, ...w.found.filter(s => s.found === 'bug')]) for (const { problem } of s.friction) { const k = JSON.stringify([B.screens?.[w.id]?.[s.id] ?? `${w.id}/${s.id}`, problem]); mine.set(k, (mine.get(k) ?? 0) + 1); }
-    for (const [k, n] of mine) most.set(k, Math.max(n, most.get(k) ?? 0));
-  }
-  return [...most.values()].reduce((a, n) => a + n, 0);
-};
+const troublesIn = list => sharedOut(list.flatMap(w => [...w.all, ...w.found.filter(s => s.found === 'bug')].flatMap(s => s.friction.map(f => ({ workflowId: w.id, stepId: s.id, problem: f.problem })))), B.screens).length;
 /** How many problems a workflow has. Ideas are counted on their own. */
 const troubles = w => troublesIn([w]);
 /** How many steps the better way saves, or nothing when it is as long as today's. */

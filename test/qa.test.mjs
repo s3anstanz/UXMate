@@ -1,12 +1,14 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readFileSync, renameSync } from 'node:fs';
 import { join } from 'node:path';
 import { assign } from '../skills/uxmate/scripts/lib/assign.mjs';
+import { finish } from '../skills/uxmate/scripts/lib/finish.mjs';
+import { loadMemory } from '../skills/uxmate/scripts/lib/memory.mjs';
 import { report } from '../skills/uxmate/scripts/lib/report.mjs';
 import { submit } from '../skills/uxmate/scripts/lib/review.mjs';
 import { writeState } from '../skills/uxmate/scripts/lib/state.mjs';
-import { flow, proposal, projectWith } from './helpers.mjs';
+import { flow, proposal, projectWith, step } from './helpers.mjs';
 
 const d = (verdict, more = {}) => ({ verdict, comment: '', testCurrent: false, ...more });
 const finding = (id, more = {}) => ({ id, assignmentId: 'a--happy', kind: 'bug', title: `Title ${id}`, severity: 'low', steps: ['Open'], expected: 'x', actual: 'y', evidence: [], foundBy: 'qa-1', ...more });
@@ -102,4 +104,49 @@ test('a check that reported issues but left no finding is listed, because anothe
   assert.ok(!report(dir).untested.some(a => a.lens === 'happy'));
   writeState(dir, 'findings/a--ux--focus', finding('a--ux--focus', { kind: 'ux', assignmentId: 'a--ux' }));
   assert.ok(!report(dir).untested.some(a => a.lens === 'ux'));
+});
+
+test('a finding for a check that does not exist counts as nothing, and the report says why', () => {
+  const dir = projectWith([flow('a')]);
+  submit(dir, { action: 'approve', decisions: { a: d('right') } });
+  assign(dir);
+  for (const f of [finding('real', confirmed), finding('astray', { ...confirmed, assignmentId: 'a--hapy' }), finding('idea', { kind: 'ux', assignmentId: 'b--ux' })]) writeState(dir, `findings/${f.id}`, f);
+  const r = report(dir);
+  assert.deepEqual([r.bugs, r.ux, r.unconfirmed].map(l => l.map(f => f.id).sort()), [['real'], [], ['astray', 'idea']]);
+  assert.match(readFileSync(join(dir, '.uxmate', 'report.md'), 'utf8'), /It names the check "a--hapy", which does not exist/);
+  finish(dir);
+  assert.deepEqual(loadMemory(dir).issues.map(i => i.title), ['Title real']);
+});
+
+test('a badly named result file is named in the error, with what to call it', () => {
+  const dir = projectWith([flow('a')]);
+  submit(dir, { action: 'approve', decisions: { a: d('right') } });
+  assign(dir);
+  writeState(dir, 'results/a--ux', { assignmentId: 'a--ux', by: 'qa-1', outcome: 'passed', notes: '' });
+  renameSync(join(dir, '.uxmate', 'results', 'a--ux.json'), join(dir, '.uxmate', 'results', 'a ux (1).json'));
+  assert.throws(() => report(dir), /\.uxmate\/results\/a ux \(1\)\.json.*Rename it.*a--ux\.json/s);
+  // Renaming would replace a good result that is there as well.
+  writeState(dir, 'results/a--ux', { assignmentId: 'a--ux', by: 'qa-2', outcome: 'passed', notes: '' });
+  assert.throws(() => report(dir), e => /a--ux\.json is there too/.test(e.message) && !/Rename/.test(e.message));
+});
+
+test('a problem on a screen that workflows share counts once in the report, as on the board', () => {
+  const slow = { problem: 'Slow list', why: 'It waits', severity: 'high' }, on = (id, path, friction) => step(id, [], { url: `http://localhost:3000${path}`, friction });
+  const dir = projectWith([flow('a', { steps: [on('one', '/list?q=1', [slow])] }), flow('b', { steps: [on('one', '/list?q=2', [slow]), on('two', '/other', [slow])] })]);
+  const r = report(dir), md = readFileSync(join(dir, '.uxmate', 'report.md'), 'utf8');
+  assert.equal(r.counts.open, 2);
+  assert.match(md, /2 problems not fixed yet/);
+  assert.match(md, /- Slow list \(Flow a, Flow b\)\n- Slow list \(Flow b\)\n/);
+});
+
+test('a confirmed bug still counts when its workflow is not handed out any more', () => {
+  const dir = projectWith([flow('a'), flow('b', { proposal })]);
+  submit(dir, { action: 'approve', decisions: { a: d('right'), b: d('right') } });
+  assign(dir);
+  writeState(dir, 'findings/kept', finding('kept', { ...confirmed, assignmentId: 'b--happy' }));
+  submit(dir, { action: 'approve', decisions: { a: d('right'), b: d('bad_ux', { proposal: 'accept' }) } });
+  assert.ok(assign(dir).every(j => j.workflowId === 'a'));
+  assert.deepEqual(report(dir).bugs.map(f => f.id), ['kept']);
+  finish(dir);
+  assert.deepEqual(loadMemory(dir).issues.map(i => [i.title, i.workflowId]), [['Title kept', 'b']]);
 });

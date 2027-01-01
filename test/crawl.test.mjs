@@ -1,13 +1,16 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import { createServer } from 'node:http';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { startSampleApp } from '../sample-app/server.mjs';
 import { crawl } from '../skills/uxmate/scripts/lib/crawl.mjs';
 import { openWeb } from '../skills/uxmate/scripts/lib/drivers/web.mjs';
 import { readState, writeState } from '../skills/uxmate/scripts/lib/state.mjs';
-import { tempProject } from './helpers.mjs';
+import { walk } from '../skills/uxmate/scripts/lib/walk.mjs';
+import { flow, step, tempProject } from './helpers.mjs';
 
 const paths = x => x.pages.map(p => new URL(p.url).pathname);
 
@@ -123,4 +126,38 @@ test('a repeat crawl keeps marks; seeds reach unlinked pages', async t => {
   assert.equal(y.marks.length, 1);
   assert.ok(paths(y).includes('/admin'));
   assert.equal(y.pages.length, 5);
+});
+
+test('a sign-in in the address is refused, and one for the browser\'s own prompt is never saved', async t => {
+  const dir = tempProject(), saved = () => readFileSync(join(dir, '.uxmate', 'config.json'), 'utf8'), before = saved();
+  for (const url of ['http://ada:s3cret@localhost:3000', 'http://s3cret@localhost:3000', 'ada:s3cret@localhost:3000', ' http://ada:s3cret@localhost:3000', 'http:/ada:s3cret@localhost:3000', 'http:///ada:s3cret@localhost:3000', 'ht\ntp://ada:s3cret@localhost:3000', '\\\\ada:s3cret@localhost:3000']) for (const key of ['baseUrl', 'signInUrl'])
+    assert.throws(() => writeState(dir, 'config', { ...readState(dir, 'config'), [key]: url }), e => e.message.includes(`config.${key} has a user name or password`) && !e.message.includes('s3cret'));
+  assert.equal(saved(), before);
+  assert.throws(() => writeState(dir, 'config', { ...readState(dir, 'config'), basicAuth: { username: 'ada', password: 's3cret' } }), /name of an environment variable/);
+
+  const wanted = `Basic ${Buffer.from('ada:s3cret').toString('base64')}`;
+  const server = createServer((req, res) => req.url === '/away' ? res.writeHead(302, { location: 'http://bob:s3cret@evil.example/x' }).end() : req.headers.authorization === wanted ? res.setHeader('content-type', 'text/html').end(`<title>In</title><h1>Welcome</h1><a href="http://bob:s3cret@${req.headers.host}/next">Next</a><a href="/away">Away</a><script>try { fetch('http://bob:s3cret@localhost/') } catch (e) { console.error(e.message) }</script>`) : res.writeHead(401, { 'www-authenticate': 'Basic realm="App"' }).end('No'));
+  await new Promise(r => server.listen(0, '127.0.0.1', r)); t.after(() => server.close());
+  process.env.UXMATE_TEST_PASSWORD = 's3cret'; t.after(() => { delete process.env.UXMATE_TEST_PASSWORD; });
+  const config = { ...readState(dir, 'config'), baseUrl: `http://127.0.0.1:${server.address().port}`, phone: false, basicAuth: { username: 'ada', password: '$UXMATE_TEST_PASSWORD' } };
+  writeState(dir, 'config', config);
+  const { pages } = await crawl(dir, config);
+  assert.deepEqual(pages.map(p => [new URL(p.url).pathname, p.title]), [['/', 'In'], ['/next', 'In']]);
+  assert.ok(!saved().includes('s3cret')); assert.ok(!readFileSync(join(dir, '.uxmate', 'exploration.json'), 'utf8').includes('s3cret'));
+
+  writeState(dir, 'workflows', { workflows: [flow('a', { steps: [step('one', [['two', 'Next']], { action: { type: 'goto', url: '/' } }), step('two', [], { action: { type: 'click', role: 'link', name: 'Next' }, expect: { url: '/next' } })] })] });
+  await walk(dir, 'a');
+  const walked = readFileSync(join(dir, '.uxmate', 'workflows.json'), 'utf8'); assert.match(walked, /"url": "http:\/\/127[^"]*\/next"/); assert.ok(!walked.includes('s3cret'));
+
+  for (const more of [{ action: { type: 'goto', url: 'http://bob:s3cret@localhost/' } }, { expect: { url: 'http://bob:s3cret@localhost/' } }])
+    assert.throws(() => writeState(dir, 'workflows', { workflows: [flow('a', { steps: [step('one', [], more)] })] }), /has a user name or password/);
+  // Without its variable this stops at once, with no browser left open.
+  delete process.env.UXMATE_TEST_PASSWORD; await assert.rejects(crawl(dir, config), /Set the UXMATE_TEST_PASSWORD environment variable first/);
+
+  // A project from before this rule is repaired with a new address.
+  writeFileSync(join(dir, '.uxmate', 'config.json'), saved().replace(/"baseUrl": "http:..(.*?)"/, '"baseUrl": "http://ada:s3cret@$1", "signInUrl": "http://ada:s3cret@$1/login"'));
+  assert.throws(() => readState(dir, 'config'), /has a user name or password/);
+  const old = JSON.parse(saved()); writeFileSync(join(dir, '.uxmate', 'config.json'), JSON.stringify({ ...old, chosen: { baseUrl: old.baseUrl, signInUrl: old.signInUrl } }));
+  execFileSync(process.execPath, [fileURLToPath(new URL('../skills/uxmate/scripts/uxmate.mjs', import.meta.url)), 'init', '--url', 'http://localhost:3000'], { cwd: dir });
+  assert.equal(readState(dir, 'config').baseUrl, 'http://localhost:3000'); assert.ok(!saved().includes('s3cret'));
 });

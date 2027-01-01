@@ -166,6 +166,10 @@ How it does that:
 `uxmate live` starts a small background server and opens the board before there is anything on it.
 
 - It works out the stage from the files the audit writes. No agent has to report progress.
+- The bar names every stage and fills the current one as far as it is done. When nobody can know that, a light moves instead.
+- It gives a time left only for work that can be counted and goes at an even speed: taking pictures on each phone, and recording
+  workflows. `pace.mjs` works it out from the speed so far. The size of the code does not predict how long an audit takes, and test
+  results land many at a time, so other stages say how long they took so far. Work that is done again gets no time left.
 - `uxmate crawl` and `uxmate walk` report each screen as they reach it, in a file of their own under
   `.uxmate/underway/`. Results are still saved once, at the end, so nothing else ever reads half an exploration
   or recording. If a crawl stops early, its screens stay on the page until the next one.
@@ -177,7 +181,7 @@ How it does that:
   person's turn, such as when the app needs a sign-in.
 - Code stays out of sight until someone selects **Show code**. The agent quotes the lines, and the CLI looks them up in the
   file, so a line number is never made up and code that has been fixed disappears. It says "Confirmed" or "Likely".
-- It never looks blank or falsely busy. The app's first screen shows while the code is read, light passes over
+- It never looks blank or falsely busy. The bar says how long ago the last activity was. The app's first screen shows while the code is read, light passes over
   the screens during stages with no pictures of their own, and after ten quiet minutes the motion
   stops and the page says the agent may have stopped.
 - While testing runs, each workflow shows its checks and what they found, and lights up when a result lands.

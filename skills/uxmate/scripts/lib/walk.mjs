@@ -3,7 +3,8 @@ import { existsSync, mkdirSync, readdirSync, rmSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { DESKTOP, openWeb, PHONE, phonesFor } from './drivers/web.mjs';
 import { readState, stateDir, writeState } from './state.mjs';
-import { isNamedSignIn, isRiskyLink, isRiskyName } from './safety.mjs';
+import { logIn, isNamedSignIn, isRiskyLink, isRiskyName } from './safety.mjs';
+import { onChosen } from './address.mjs';
 import { readStyles, saveStyles } from './styles.mjs';
 import { reporter } from './underway.mjs';
 
@@ -63,6 +64,7 @@ export function outcomes(steps, results) {
 
 /** Why a step has no screenshot, for the person looking at the board. */
 function whyMissed({ error }) {
+  if (/^Signing in with /.test(error)) return `Could not be performed. ${error}`;
   if (/ is off limits for this audit/.test(error)) return 'Not performed. It opens a part of the app that is off limits for this audit.';
   if (/ is not an allowed host$/.test(error)) return 'Not performed. It leads to another site, and this audit stays in the app.';
   if (/^(Refused|Blocked risky) /.test(error)) return 'Not performed. It could delete, buy, or sign out, and that is turned off for this run.';
@@ -82,9 +84,24 @@ function checkSafe(action, config) {
  * so records a walk creates can be told apart and found again to remove.
  */
 export const UNIQUE = '{unique}';
+/** Whether a step opens a page to sign in on. */
+const opensSignIn = ({ action }, config) => !!action?.url && (/login|sign-?in|^\/sso\b/i.test(action.url) || isNamedSignIn(onChosen(action.url, config), config));
+const SEARCH = /\b(search|filter)|\bfind\b/i, SECRET = /password|passcode|\bcode\b/i, ACCOUNT = /e-?mail|user/i, SIGN_UP = /sign.?up|register|join|(create|new).*account/i;
+/** The values a workflow types that could end up in a record. Searching, signing in and emptying a field create nothing. */
+function savedValues(steps, config) {
+  const values = []; let signingIn = false, given = false;
+  for (const step of steps) {
+    const a = step.action, says = a?.name ?? a?.accessibilityIdentifier ?? '';
+    if (a?.type === 'goto') { signingIn = opensSignIn(step, config); given = false; }
+    else if (a?.type === 'click' || a?.type === 'press') signingIn &&= !given && !SIGN_UP.test(says); // the password or code was sent, so the rest happens in the app
+    if (a?.type !== 'fill' || !a.value?.trim() || a.role === 'searchbox' || SEARCH.test(says)) continue;
+    if (signingIn && SECRET.test(says)) given = true; else if (!signingIn || !ACCOUNT.test(says) || a.value.includes(UNIQUE)) values.push(a.value);
+  }
+  return values;
+}
 /** Whether every walk would leave more records with the same names. One field with a new value each time is enough to tell them apart. */
-export const repeatsNames = w => {
-  const typed = w.steps.filter(s => s.action?.type === 'fill').map(s => s.action.value ?? '');
+export const repeatsNames = (w, config) => {
+  const typed = savedValues(w.steps, config);
   return !w.cleanup?.length && typed.some(v => !/^\$[A-Z_]/.test(v)) && !typed.some(v => v.includes(UNIQUE));
 };
 const withTag = (action, tag) => Object.fromEntries(Object.entries(action).map(([k, v]) => [k, typeof v === 'string' ? v.replaceAll(UNIQUE, tag) : v]));
@@ -134,7 +151,7 @@ export async function walkSteps(dir, config, steps, shotFolder, { open, approveA
   notes.tags = []; notes.cleanup = [];
   for (const [n, path] of paths.entries()) {
     // A workflow about signing in starts signed out.
-    const aboutSignIn = path.some(s => s.action?.url && (/login|sign-?in|^\/sso\b/i.test(s.action.url) || isNamedSignIn(s.action.url, config)));
+    const aboutSignIn = path.some(s => opensSignIn(s, config));
     const driver = await open(dir, config, { viewport, phone, approveActions, signedOut: ios ? skipLogin : aboutSignIn });
     const pathTag = paths.length > 1 ? `${tag}${n + 1}` : tag;
     const tagged = a => withTag(a, pathTag);
@@ -148,7 +165,7 @@ export async function walkSteps(dir, config, steps, shotFolder, { open, approveA
       const signIn = !driver.signedIn && !(ios ? skipLogin : aboutSignIn);
       if (signIn && config.login?.length) {
         if (!ios) await driver.start(); // login may begin by waiting for something on the first page, as it does when exploring
-        for (const a of config.login) await driver.act(a);
+        await logIn(config, a => driver.act(a));
       }
       if (!ios && !['goto', 'launch'].includes(path[0].action?.type)) await driver.start();
       // Opening the first page changes nothing yet, so a path that starts by opening one is checked once it is there.
@@ -260,10 +277,12 @@ async function record(dir, workflowId, { screens = ['desktop', 'phone'], from = 
   } else if (actions.some(a => a.type === 'back' || a.accessibilityIdentifier || a.container) || workflow.steps.some(s => expected(s).some(e => e.on !== undefined || e.value !== undefined) || s.friction.some(f => f.at && f.at.name === undefined))) {
     throw Error('Native locators (accessibilityIdentifier and container), back, and checks of a switch or of what a text field holds require an iOS project');
   }
+  // One turn for each size of screen it is recorded on.
+  const phones = screens.includes('phone') ? phonesFor(config) : [], first = screens.includes('desktop') ? 1 : 0, turns = first + phones.length;
   /** Puts each result in place as it comes, and tells the live page which step is next. */
-  const follow = (on, keep) => {
+  const follow = (on, keep, turn = 0) => {
     const done = new Set();
-    const say = () => report.save({ workflow, on, done: done.size, of: workflow.steps.length });
+    const say = () => report.save({ workflow, on, done: done.size, of: workflow.steps.length, turn, turns });
     say();
     return r => { keep(r); done.add(r.id); say(); };
   };
@@ -277,6 +296,7 @@ async function record(dir, workflowId, { screens = ['desktop', 'phone'], from = 
   };
   // No workflow id starts with "_", so these pictures never share a folder with a workflow's.
   const own = from === 'looks' ? `shots/_looks/${workflowId}` : `shots/${workflowId}`, folder = ios ? `${own}/ios-${Date.now()}` : own, root = join(stateDir(dir), folder);
+  out.folder = folder;
   if (screens.includes('desktop')) {
     tried.push('desktop');
     if (!ios && existsSync(root)) for (const f of readdirSync(root)) if (f !== 'phone' && f !== 'phones') rmSync(join(root, f), { recursive: true, force: true });
@@ -299,7 +319,6 @@ async function record(dir, workflowId, { screens = ['desktop', 'phone'], from = 
     const onStep = follow(undefined, keep);
     out.steps = await kept(walkSteps(dir, config, workflow.steps, folder, { cleanup: workflow.cleanup, ...options, styles, notes: out.desktopNotes, onStep }), keep);
   }
-  const phones = screens.includes('phone') ? phonesFor(config) : [];
   if (screens.includes('phone')) tried.push('phone');
   // Phones that were turned off leave nothing behind, or their old recordings would count forever.
   if (screens.includes('phone')) {
@@ -324,7 +343,7 @@ async function record(dir, workflowId, { screens = ['desktop', 'phone'], from = 
           (step.otherPhones ??= {})[device.id] = { ...shot, ...(r.actionBox ? { actionBox: r.actionBox } : {}), ...(boxes ? { boxes } : {}) };
         }
       };
-      const results = await kept(walkSteps(dir, config, workflow.steps, i ? `${folder}/phones/${device.id}` : `${folder}/phone`, { cleanup: workflow.cleanup, ...options, ...(i ? {} : { styles }), phone: true, viewport, notes, onStep: follow(device.name, keep) }), keep);
+      const results = await kept(walkSteps(dir, config, workflow.steps, i ? `${folder}/phones/${device.id}` : `${folder}/phone`, { cleanup: workflow.cleanup, ...options, ...(i ? {} : { styles }), phone: true, viewport, notes, onStep: follow(device.name, keep, first + i) }), keep);
       if (!i) Object.assign(out, { phone: results, phoneNotes: notes, phoneName: device.name });
       else out.otherPhones.push({ device, steps: results, notes });
     }

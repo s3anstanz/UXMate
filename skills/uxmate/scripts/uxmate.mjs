@@ -1,6 +1,8 @@
 #!/usr/bin/env node
 import { resolve } from 'node:path';
+import { rmSync } from 'node:fs';
 import { parseArgs } from 'node:util';
+import { isElsewhere, isOtherSite, onChosen, readStart, withoutChoice } from './lib/address.mjs';
 import { assign, assignSent, handoff } from './lib/assign.mjs';
 import { isFresh } from './lib/audit.mjs';
 import { auto } from './lib/auto.mjs';
@@ -14,12 +16,12 @@ import { launchBrowser, phonesFor } from './lib/drivers/web.mjs';
 import { codeProblems, findFile, findingCodeProblems } from './lib/code.mjs';
 import { evidenceProblems } from './lib/evidence.mjs';
 import { completeFinish, finish } from './lib/finish.mjs';
-import { askOnPage, awaitSignIn, beginAudit, noBrowser, openBrowser, serveLive, serving, showSignIn, startLive, wasSeen } from './lib/live.mjs';
+import { askOnPage, awaitSignIn, beginAudit, firstShot, goesOn, noBrowser, openBrowser, serveLive, serving, showSignIn, startLive, wasSeen } from './lib/live.mjs';
 import { describeMemory, ignoreIssue, loadMemory } from './lib/memory.mjs';
 import { nameProblems } from './lib/names.mjs';
 import { report } from './lib/report.mjs';
-import { agreements, boardData, decisionsNow, submit, walkedUrls, writeReviewMarkdown } from './lib/review.mjs';
-import { finishItem, loadLine, openLine, toldFinished, onlyDesign } from './lib/line.mjs';
+import { agreements, boardData, decisionsNow, skipsFrom, submit, walkedUrls, writeReviewMarkdown } from './lib/review.mjs';
+import { finishItem, isDesignOnly, loadLine, openLine, toldFinished, onlyDesign } from './lib/line.mjs';
 import { nextStep, startReview } from './lib/reviewing.mjs';
 import { isSignInAddress } from './lib/safety.mjs';
 import { confirmSignIn, forgetSession, readSession, setSignInUrl, signInStatus, startSignIn } from './lib/session.mjs';
@@ -28,7 +30,7 @@ import { verifiedBuild } from './lib/drivers/ios-build.mjs';
 import { checkIos, choosePhone, fixNext, runProgram } from './lib/setup-ios.mjs';
 import { serveSignIn } from './lib/signin.mjs';
 import { describeStyles, inventory } from './lib/styles.mjs';
-import { hasState, initProject, listState, readState, writeState } from './lib/state.mjs';
+import { hasState, initProject, listState, readState, savedConfig, writeState } from './lib/state.mjs';
 import { update } from './lib/update.mjs';
 import { VERSION } from './lib/version.mjs';
 import { repeatsNames, UNIQUE, walk } from './lib/walk.mjs';
@@ -61,6 +63,7 @@ const HELP = `UXMate ${VERSION}
   uxmate done <id> [--note "..."]        Give a workflow back to the person, after working on it
   uxmate decide <workflow> <verdict>     Record a decision given in chat: right, bad_ux, not_real
        [--comment] [--proposal accept|retry|keep_current] [--test-current]
+       [--skip <problem>]                A problem they skip. Repeat it for each one, or say "none"
   uxmate approve                         Approve after every workflow is settled
   uxmate auto                            Go to the full report without approvals. Repeat until it is done
   uxmate assign [id]                     Hand out test work for one sent workflow, or for all approved in chat
@@ -76,11 +79,13 @@ const HELP = `UXMate ${VERSION}
 
   Add --dir <folder> to work on another project.`;
 
-const { values: opt, positionals: [command = 'help', ...args] } = parseArgs({
+/** The options as typed. A mistyped one gets one plain line, not the code that noticed it. */
+const options = config => { try { return parseArgs(config); } catch (e) { console.error(`${e.message.split(/\.\s/)[0].replace(/\.$/, '')}. Run "uxmate help".`); process.exit(1); } };
+const { values: opt, positionals: [command = 'help', ...args] } = options({
   allowPositionals: true,
   options: {
     dir: { type: 'string' }, 'sign-in': { type: 'string' }, url: { type: 'string' }, seed: { type: 'string', multiple: true }, reason: { type: 'string' }, all: { type: 'boolean' }, only: { type: 'string' },
-    'no-open': { type: 'boolean' }, serve: { type: 'boolean' }, comment: { type: 'string' }, proposal: { type: 'string' }, note: { type: 'string' }, 'test-current': { type: 'boolean' }, help: { type: 'boolean' },
+    'no-open': { type: 'boolean' }, serve: { type: 'boolean' }, comment: { type: 'string' }, proposal: { type: 'string' }, skip: { type: 'string', multiple: true }, note: { type: 'string' }, 'test-current': { type: 'boolean' }, help: { type: 'boolean' },
     ios: {type:'boolean'}, app: {type:'string'}, bundle: {type:'string'}, device: {type:'string'}, 'approve-actions': {type:'boolean'},
     fix: { type: 'boolean' }, done: { type: 'boolean' }, start: { type: 'boolean' }, ideas: { type: 'boolean' }, before: { type: 'boolean' }, after: { type: 'boolean' }, yes: { type: 'boolean' }, version: { type: 'boolean' },
   },
@@ -105,6 +110,9 @@ const stylesSeen = () => {
 };
 const sayKept = n => { if (n) say(`Kept ${n} workflow${n === 1 ? '' : 's'} from the last run, which was never finished, to compare with.`); };
 
+/** An empty board tells the person nothing, unless the review is about a design system only. */
+const needWorkflows = () => { if (!isDesignOnly(dir) && !readState(dir, 'workflows').workflows.length) throw new Error('workflows.json has no workflows yet, so there is nothing to show. Add them first.'); };
+
 const commands = {
   help: () => say(HELP),
   version: () => say(VERSION),
@@ -115,21 +123,29 @@ const commands = {
     say('Test backend confirmed for this build.');
   },
   async init() {
+    const before = savedConfig(dir);
+    /** A sign-in and a picture from another copy of the app say nothing about this one, also when the audit goes on. */
+    const leave = async () => { await forgetSession(dir); rmSync(firstShot(dir), { force: true }); };
     if (opt.ios) {
       const { inspectBuild } = await import('./lib/drivers/ios-build.mjs');
       const ios = { appPath: resolve(dir, need(opt.app,'--app')), bundleId: need(opt.bundle,'--bundle'), device: await choosePhone(opt.device), testBackendConfirmed:false, resetStrategy:'reinstall' };
       const build = inspectBuild(dir, ios);
-      const { gitignore } = initProject(dir, { platform:'ios', ios, login:[], allowDestructive:false, setup:undefined });
+      const { gitignore } = initProject(dir, { ...withoutChoice(before), platform:'ios', ios, login:[], allowDestructive:false, setup:undefined });
+      if (before.platform === 'web') await leave();
       sayKept(await beginAudit(dir));
       if (gitignore) say('Added ".uxmate/*" and "!.uxmate/memory.json" to .gitignore, so screenshots and results stay out of git and only memory is shared.');
       say(`Audits run on a temporary ${ios.device} simulator.`);
       say(`Simulator build: ${build.app} (${ios.bundleId}, version ${build.version}, SHA-256 ${build.digest}). Verify test data before running uxmate confirm-backend.`);
       return;
     }
-    const url = new URL(need(opt.url, '--url'));
+    const url = readStart(need(opt.url, '--url'));
     // What was agreed for the last audit does not carry over to this one.
-    const { gitignore } = initProject(dir, { platform: 'web', baseUrl: url.href.replace(/\/$/, ''), setup: undefined });
+    const other = !before.baseUrl || before.platform !== 'web' || isOtherSite(url, before);
+    // Where the person said the app signs in lasts for one audit too. A new one starts from what the agent had set.
+    const restore = other || !isElsewhere(before) && !await goesOn(dir);
+    const { gitignore } = initProject(dir, { ...(restore ? withoutChoice(before) : before), platform: 'web', baseUrl: url.href.replace(/\/$/, ''), setup: undefined });
     if (opt['sign-in']) setSignInUrl(dir, opt['sign-in']);
+    if (other) await leave();
     sayKept(await beginAudit(dir));
     say('Ready. Settings are in .uxmate/config.json');
     if (gitignore) say('Added ".uxmate/*" and "!.uxmate/memory.json" to .gitignore, so screenshots and results stay out of git and only memory is shared.');
@@ -146,7 +162,7 @@ const commands = {
     if (ios) verifiedBuild(dir, config.ios);
     if (ios && opt.url) throw new Error('An iPhone app has no sign-in address. Leave out --url');
     if (opt.done && !await confirmSignIn(dir)) throw new Error('Nobody is signing in. Run "uxmate login" first.');
-    if (opt.url) setSignInUrl(dir, opt.url);
+    if (opt.url) setSignInUrl(dir, onChosen(opt.url, config));
     const page = await serving(dir), now = (await signInStatus(dir))?.state;
     if (now === 'done' && !opt.url) return say('Already signed in.');
     // There is only ever one place to sign in: the live page when it is up, and Chrome directly when it is not.
@@ -267,9 +283,11 @@ const commands = {
       return;
     }
     say(`${args[0]}.json is valid`);
+    if (args[0] === 'workflows' && !data.workflows.length) say('  check again: it has no workflows, so there is nothing to review yet');
     if (args[0] === 'workflows') for (const p of nameProblems(data.workflows)) say(`  name to fix: ${p}`);
     if (args[0] === 'workflows') for (const p of [...evidenceProblems(data.workflows), ...codeProblems(dir, data.workflows)]) say(`  check again: ${p}`);
     if (args[0].startsWith('findings/')) for (const p of findingCodeProblems(dir, [data])) say(`  check again: ${p}`);
+    if (data.sameAs && !['findings', 'pending'].some(f => hasState(dir, `${f}/${data.sameAs}`))) say(`  check again: "sameAs" names "${data.sameAs}", and there is no such finding, so both count`);
   },
   look: () => commands.walk('looks'),
   async walk(from = 'workflows') {
@@ -281,7 +299,7 @@ const commands = {
     const { workflows } = readState(dir, from);
     for (const id of ids) {
       const w = workflows.find(x => x.id === id);
-      if (w && repeatsNames(w)) say(`${id} types fixed values with no ${UNIQUE} and has no cleanup. If it creates records, every walk adds more with the same names.`);
+      if (w && repeatsNames(w, readState(dir, 'config'))) say(`${id} types fixed values with no ${UNIQUE} and has no cleanup. If it creates records, every walk adds more with the same names.`);
       const walked = await walk(dir, id, { from, ...(only ? { screens: [only] } : {}), approveActions: opt['approve-actions'] });
       const main = phonesFor(readState(dir, 'config'))[0];
       const runs = [[walked.platform === 'ios' ? 'iOS' : 'desktop', walked.steps, walked.outcomes.desktop, walked.desktopNotes],
@@ -303,13 +321,18 @@ const commands = {
           for (const e of [...(s.consoleErrors ?? []), ...(s.failedRequests ?? [])]) say(`  ${s.id} problem: ${e}`);
         }
       }
+      if (from === 'looks') say(`  pictures: .uxmate/${walked.folder}/`);
     }
     if (from === 'workflows') for (const p of evidenceProblems(workflows.filter(w => ids.includes(w.id)))) say(`Check again: ${p}`);
     if (from === 'workflows') for (const p of nameProblems(workflows)) say(`Name to fix before anyone sees it: ${p}`);
     if (opt.all && from === 'workflows') say('Next, show the person the workflow board: "uxmate review" if they are at this computer, or "uxmate report" and send them .uxmate/report.html. A text list is not enough to judge workflows.');
-    if (failed) process.exitCode = 2;
+    if (failed) {
+      process.exitCode = 2;
+      say(`Exit code 2, because ${failed} step${failed === 1 ? ' or expected outcome' : 's or expected outcomes'} failed. Everything else was recorded and saved.`);
+    }
   },
   async review() {
+    needWorkflows();
     const weak = Object.entries(agreements(dir)).filter(([, a]) => a.independent < a.researchers);
     boardData(dir); // fail early, before opening a page
     writeReviewMarkdown(dir);
@@ -336,7 +359,7 @@ const commands = {
   decide() {
     const id = need(args[0], 'workflow id'), verdict = need(args[1], 'verdict');
     if (!readState(dir, 'workflows').workflows.some(w => w.id === id)) throw new Error(`No workflow "${id}"`);
-    submit(dir, { action: 'feedback', kept: decisionsNow(dir), decisions: { [id]: { verdict, comment: opt.comment ?? '', testCurrent: Boolean(opt['test-current']), ...(opt.proposal ? { proposal: opt.proposal } : {}) } } });
+    submit(dir, { action: 'feedback', kept: decisionsNow(dir), decisions: { [id]: { verdict, comment: opt.comment ?? '', testCurrent: Boolean(opt['test-current']), ...(opt.proposal ? { proposal: opt.proposal } : {}), ...(opt.skip ? { skipped: skipsFrom(dir, id, opt.skip) } : {}) } } });
     say(`Recorded ${verdict} for ${id}`);
   },
   approve() {
@@ -350,7 +373,7 @@ const commands = {
     say(`Done. Send the person this file: ${file}\nIt opens on the workflow board, with the findings beside it. No verdicts were recorded for them.${next ? `\n${next}` : ''}`);
   },
   assign() {
-    const jobs = args[0] ? assignSent(dir, args[0]) : assign(dir);
+    const jobs = args[0] ? assignSent(dir, args[0], say) : assign(dir);
     say(`${jobs.length} assignments`);
     for (const j of jobs) say(`  ${j.id}`);
   },
@@ -362,16 +385,17 @@ const commands = {
     say(`Partial coverage. Assigned ${job.id} for ${job.workflowId}. Repeat the original steps and record the observed outcome.`);
   },
   report() {
+    needWorkflows();
     const r = report(dir);
     if (r.partial) say(`Partial coverage: ${r.partial} only.`);
-    say(`${r.repaired.length} fixed in this review, ${r.bugs.length} new ${r.bugs.length === 1 ? 'bug' : 'bugs'}, ${r.known.length} still there, ${r.fixed.length} fixed since the last run, ${r.ux.length} new ${r.ux.length === 1 ? 'idea' : 'ideas'}, ${r.open.length} ${r.open.length === 1 ? 'problem' : 'problems'} not fixed yet, ${r.leftAlone.length} left alone by choice, ${r.unconfirmed.length} unconfirmed, ${r.untested.length} not tested\nSaved to .uxmate/report.html. It holds the whole workflow board and the findings, so send that file, not only a summary of it. "uxmate finish" moves it to .uxmate/runs/${loadMemory(dir).run}/.`);
+    say(`${r.counts.repaired} fixed in this review, ${r.bugs.length} new ${r.bugs.length === 1 ? 'bug' : 'bugs'}, ${r.known.length} still there, ${r.fixed.length} fixed since the last run, ${r.ux.length} new ${r.ux.length === 1 ? 'idea' : 'ideas'}, ${r.counts.open} ${r.counts.open === 1 ? 'problem' : 'problems'} not fixed yet, ${r.counts.leftAlone} left alone by choice, ${r.unconfirmed.length} unconfirmed, ${r.untested.length} not tested\nSaved to .uxmate/report.html. It holds the whole workflow board and the findings, so send that file, not only a summary of it. "uxmate finish" moves it to .uxmate/runs/${loadMemory(dir).run}/.`);
     for (const i of r.improvements) say(`  improvement "${i.title}": ${i.status.replace('_', ' ')}`);
   },
   async finish() {
     const { run, untested } = finish(dir);
     await forgetSession(dir);
     if (readState(dir, 'memory').issues.length) say('Run "uxmate memory" for issue IDs and "uxmate handoff <issue>" for a fix request.');
-    say(`Run ${run} is saved. See .uxmate/runs/${run}/report.html, with the same findings as text in report.md.${untested ? ` ${untested} checks were not completed.` : ''}`);
+    say(`Run ${run} is saved. See .uxmate/runs/${run}/report.html, with the same findings as text in report.md.${untested ? ` ${untested} ${untested === 1 ? 'check was' : 'checks were'} not completed.` : ''}`);
   },
   async 'setup-ios'() {
     const r = opt.fix ? await fixNext(runProgram, process.platform, { yes: opt.yes, onStep: say }) : await checkIos();

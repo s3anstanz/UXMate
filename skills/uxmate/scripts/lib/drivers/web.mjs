@@ -1,8 +1,11 @@
 import { createRequire } from 'node:module';
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { isDeepStrictEqual } from 'node:util';
 import { fileURLToPath } from 'node:url';
-import { asksToSignIn, isAllowed, isOffLimits, isRiskyName, isSignInAddress, resolveValue } from '../safety.mjs';
+import { answerPrompt, asksToSignIn, isAllowed, isOffLimits, isRiskyName, isSignInAddress, resolveValue } from '../safety.mjs';
+import { withoutSignIn } from '../shape.mjs';
+import { onChosen } from '../address.mjs';
 import { PAGE_STYLES } from './page-styles.mjs';
 import { expireSession, readSession, renewSession } from '../session.mjs';
 
@@ -77,7 +80,7 @@ const PAGE_CONTROLS = () => {
     });
 };
 
-const WAIT_MS = 15000, CHECK_MS = 5000, COVERED_MS = 1000, STILL_MS = 3000, DATA_MS = 8000, QUIET_MS = 150;
+const WAIT_MS = 15000, CHECK_MS = 5000, COVERED_MS = 1000, STILL_MS = 3000, DATA_MS = 8000, QUIET_MS = 150, ACTION_MS = 8000;
 /** The desktop window that pages are explored and recorded in. */
 export const DESKTOP = { width: 1280, height: 800 };
 
@@ -87,8 +90,10 @@ export const DESKTOP = { width: 1280, height: 800 };
  * where scrolling would put it, and then everything is put back, so looking never moves the page.
  */
 const REACH = el => {
+  if (!el.isConnected) return 'covered';
   const land = () => {
-    const r = el.getBoundingClientRect(), x = r.x + r.width / 2, y = r.y + r.height / 2;
+    // The middle of a link that wraps can be empty, so it is pressed on its first line, as Playwright does.
+    const r = [...el.getClientRects()].find(r => r.width && r.height) ?? el.getBoundingClientRect(), x = r.x + r.width / 2, y = r.y + r.height / 2;
     if (x < 0 || y < 0 || x >= innerWidth || y >= innerHeight) return 'covered';
     const top = el.getRootNode().elementFromPoint(x, y);
     if (!top || el.contains(top)) return 'clear';
@@ -151,15 +156,18 @@ export async function openWeb(dir, config, { phone = false, signedOut = false, v
   // The app may pass through its sign-in site on the way in, as it did when the person signed in.
   const mayOpen = url => !isOffLimits(url, config) && (isAllowed(url, config) || Boolean(session?.through.includes(new URL(url).host)));
   const offLimits = url => new Error(`${url} is off limits for this audit`);
+  const prompt = answerPrompt(config); // before Chrome opens, because a missing variable stops here
   const browser = await launchBrowser(dir);
-  const context = await browser.newContext({ viewport: { width: viewport.width, height: viewport.height }, serviceWorkers: 'block', ...(session ? { storageState: session.state } : {}), ...(phone ? { isMobile: true, hasTouch: true, deviceScaleFactor: 2 } : {}) });
+  const context = await browser.newContext({ viewport: { width: viewport.width, height: viewport.height }, serviceWorkers: 'block', ...prompt, ...(session ? { storageState: session.state } : {}), ...(phone ? { isMobile: true, hasTouch: true, deviceScaleFactor: 2 } : {}) });
   const refused = [];
   let logs = { consoleErrors: [], failedRequests: [] };
+  const noSignIn = text => text.replaceAll(/(https?:\/\/)[^/\s@"'?#]+@/gi, '$1');
+  const here = () => withoutSignIn(page.url());
 
   await context.route('**/*', async route => {
     const request = route.request();
     if (!request.isNavigationRequest() || request.frame().parentFrame()) return route.continue();
-    const refuse = url => { refused.push(url); return route.abort('blockedbyclient'); };
+    const refuse = url => { refused.push(withoutSignIn(url)); return route.abort('blockedbyclient'); };
     if (!mayOpen(request.url())) return refuse(request.url());
     let response;
     try { response = await route.fetch({ maxRedirects: 0 }); } catch { return route.abort('connectionrefused').catch(() => {}); }
@@ -172,34 +180,43 @@ export async function openWeb(dir, config, { phone = false, signedOut = false, v
   });
 
   const watch = page => {
-    page.on('console', m => { if (m.type() === 'error') logs.consoleErrors.push(m.text()); });
-    page.on('pageerror', e => logs.consoleErrors.push(String(e.message ?? e)));
-    page.on('response', r => { if (r.status() >= 400) logs.failedRequests.push(`${r.status()} ${r.request().method()} ${r.url()}`); });
+    page.on('console', m => { if (m.type() === 'error') logs.consoleErrors.push(noSignIn(m.text())); });
+    page.on('pageerror', e => logs.consoleErrors.push(noSignIn(String(e.message ?? e))));
+    page.on('response', r => { if (r.status() >= 400) logs.failedRequests.push(`${r.status()} ${r.request().method()} ${withoutSignIn(r.url())}`); });
     page.on('dialog', d => d.dismiss().catch(() => {}));
   };
   context.on('page', watch);
   const page = await context.newPage();
-  page.setDefaultTimeout(8000);
+  page.setDefaultTimeout(ACTION_MS);
 
   // "networkidle" resolves after 500 ms of quiet. Track that so it is not blamed on the app.
   let waited = 0;
   // It happens once for each page that loads, so it says nothing about data a click asks for later on the same page.
   // Follow those requests here, by when they started.
-  const net = await context.newCDPSession(page), asking = new Map();
+  const net = await context.newCDPSession(page), asking = new Map(), loads = [];
+  const over = id => { if (asking.has(id)) loads.push([asking.get(id), Date.now()]); asking.delete(id); };
   net.on('Network.requestWillBeSent', e => { if (['XHR', 'Fetch'].includes(e.type)) asking.set(e.requestId, Date.now()); });
-  for (const over of ['Network.loadingFinished', 'Network.loadingFailed']) net.on(over, e => asking.delete(e.requestId));
+  for (const end of ['Network.loadingFinished', 'Network.loadingFailed']) net.on(end, e => over(e.requestId));
   // A stream of events stays open for good, so it is never waited for.
   net.on('Network.responseReceived', e => { if (e.response.mimeType === 'text/event-stream') asking.delete(e.requestId); });
   // A page that is left takes its requests with it.
-  net.on('Page.frameNavigated', e => { if (!e.frame.parentId) asking.clear(); });
+  net.on('Page.frameNavigated', e => { if (!e.frame.parentId) [...asking.keys()].forEach(over); });
   await Promise.all([net.send('Network.enable'), net.send('Page.enable')]);
   // The browser reports what a click asked for before it answers this, however busy the computer is.
   const caughtUp = () => net.send('Runtime.evaluate', { expression: '0' }).catch(() => {});
+  /** How long since `from` nothing asked for since `since` was loading. Only that part of a wait is ours. The rest is the app's. */
+  const idleFor = (from, since) => {
+    const now = Date.now(); let idle = 0, at = from;
+    for (const [start, end] of [...loads, ...[...asking.values()].map(start => [start, now])].filter(([start]) => start >= since).sort((a, b) => a[0] - b[0])) {
+      idle += Math.max(0, start - at); at = Math.max(at, end);
+    }
+    return idle + Math.max(0, now - at);
+  };
   /** Waits for the page to load, and for the data asked for since `since`. Connections from before then do not count. */
   const settle = async since => {
     const began = Date.now();
     const idle = await page.waitForLoadState('networkidle', { timeout: 3000 }).then(() => true, () => false);
-    waited += idle ? Math.min(500, Date.now() - began) : Date.now() - began;
+    waited += idle ? Math.min(500, Date.now() - began) : idleFor(began, since);
     await caughtUp();
     const open = () => [...asking].filter(([, at]) => at >= since).map(([id]) => id), end = Date.now() + DATA_MS;
     // Data often asks for more data, so it has to stay quiet for a moment.
@@ -223,14 +240,14 @@ export async function openWeb(dir, config, { phone = false, signedOut = false, v
   page.on('framenavigated', f => { if (f === main) moves.done = moves.asked; });
   page.on('requestfailed', r => { if (r.isNavigationRequest() && r.frame() === main) moves.done = moves.asked; });
   page.on('download', () => { moves.done = moves.asked; });
-  const arrive = async asked => {
+  const arrive = async (asked, since) => {
     const began = Date.now(), took = () => Date.now() - began;
     // A busy page or computer can need longer than 100 ms to ask for the next page, so the page also gets a few
     // turns of its own to do it in. A page that is moving on throws these away.
     let turns = 0;
     (async () => { for (; turns < 3; turns++) await page.evaluate(() => new Promise(r => requestAnimationFrame(() => setTimeout(r)))); })().catch(() => { turns = 3; });
     while (moves.asked === asked && took() < 5000 && (took() < 100 || turns < 3)) await page.waitForTimeout(10);
-    if (moves.asked === asked) return void (waited += Date.now() - began);
+    if (moves.asked === asked) return void (waited += idleFor(began, since));
     while (moves.done < moves.asked && Date.now() - began < 20000) await page.waitForTimeout(10);
   };
   // Chrome treats a checked redirect, and the error page left by a refused one, as a
@@ -261,9 +278,9 @@ export async function openWeb(dir, config, { phone = false, signedOut = false, v
   /** Why a page asked a signed-in person to sign in. */
   const wall = async url => await lapsed() ? askedAgain() : new Error(`${url} asks to sign in, but the sign-in still works elsewhere. The account may not be allowed to open it.`);
   const route = url => { const u = new URL(url); return u.pathname + (/^#!?\//.test(u.hash) ? u.hash : ''); };
-  const strayed = () => session && /^https?:/.test(page.url()) && !isAllowed(page.url(), config);
+  const strayed = () => session && /^https?:/.test(here()) && !isAllowed(here(), config);
   const goto = async url => {
-    const target = new URL(url, config.baseUrl).href;
+    const target = withoutSignIn(url, config.baseUrl);
     if (!isAllowed(target, config)) throw new Error(`${target} is not an allowed host`);
     if (isOffLimits(target, config)) throw offLimits(target);
     const before = refused.length, began = Date.now();
@@ -280,7 +297,7 @@ export async function openWeb(dir, config, { phone = false, signedOut = false, v
     await settle(began);
     // A page can move itself to another address without loading it, so ask the page where it ended up.
     // A move between hash routes can take a moment to reach page.url().
-    const landed = await page.evaluate(() => location.href).catch(() => page.url());
+    const landed = await page.evaluate(() => location.href).catch(() => here());
     if (isOffLimits(landed, config)) throw offLimits(landed);
     if (session && await asksToSignIn(page, config)) {
       // Being sent to a sign-in page is a wall. A password field on the page that was asked for is one only if the sign-in ended.
@@ -309,7 +326,7 @@ export async function openWeb(dir, config, { phone = false, signedOut = false, v
       if (covered && Date.now() - began >= COVERED_MS) return covered;
       await page.waitForTimeout(100);
     } while (Date.now() < end);
-    throw new Error(`No visible ${role ?? 'button'} named "${name ?? ''}" on ${page.url()}`);
+    throw new Error(`No visible ${role ?? 'button'} named "${name ?? ''}" on ${here()}`);
   };
 
   /** Picks an option of a dropdown by its words, or by its value. Options can load late, so it allows a few seconds. */
@@ -331,7 +348,7 @@ export async function openWeb(dir, config, { phone = false, signedOut = false, v
 
   /** Whether something is on screen now: a control or heading by role, plain words, or the page's address. */
   const holds = async ({ role, name, url }) => {
-    if (url !== undefined) return page.url().startsWith(new URL(url, config.baseUrl).href);
+    if (url !== undefined) return here().startsWith(new URL(onChosen(url, config), config.baseUrl).href);
     const found = role && role !== 'text' ? page.getByRole(role, name ? { name, exact: true } : {}) : page.getByText(name);
     for (const el of await found.all().catch(() => [])) {
       if (!await el.isVisible().catch(() => false)) continue;
@@ -406,6 +423,36 @@ export async function openWeb(dir, config, { phone = false, signedOut = false, v
   // A page with no phone layout is laid out wider than the phone and shrunk to fit, so ask the page.
   const size = async () => phone ? page.evaluate(() => ({ width: document.documentElement.clientWidth, height: Math.round(document.documentElement.clientWidth * visualViewport.height / visualViewport.width) })) : viewport;
 
+  /**
+   * On a page much wider than the phone, the phone shows a part of what the browser laid out. Playwright then looks for the control in
+   * the wrong place and never clicks. So this scrolls there and taps what is really on the screen. Returns false when a normal click will do.
+   */
+  const tapZoomed = async (el, underLabel) => {
+    // Scrolling can close a menu, so it happens only on such a page, and only to reach a control that is out of sight or covered.
+    // Says where in the control to tap.
+    const bring = () => el.evaluate(e => {
+      if (!e.isConnected) return { x: 0, y: 0 };
+      const v = visualViewport, r = [...e.getClientRects()].find(r => r.width && r.height) ?? e.getBoundingClientRect(), all = e.getBoundingClientRect(); if (innerWidth <= v.width + 1 && innerHeight <= v.height + 1) return null;
+      const top = e.getRootNode().elementFromPoint(r.x + r.width / 2, r.y + r.height / 2), open = top && (e.contains(top) || [...(e.labels ?? [])].some(l => l.contains(top)));
+      if (!open || r.top < v.offsetTop || r.left < v.offsetLeft || r.bottom > v.offsetTop + v.height || r.right > v.offsetLeft + v.width) e.scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' });
+      return { x: r.x - all.x + r.width / 2, y: r.y - all.y + r.height / 2 };
+    });
+    if (!await bring()) return false;
+    // As a normal click does, this waits while a button is not ready, still moves or is covered. The page can replace it or push it
+    // away meanwhile, so each round looks for it again and brings it back.
+    let at, spot, why;
+    for (const end = Date.now() + ACTION_MS; ;) {
+      const ready = await el.isEnabled(); spot = await bring(); if (!spot) return false;
+      const was = at; at = await el.boundingBox();
+      why = !ready ? 'was not ready' : !at || !isDeepStrictEqual(was, at) ? 'kept moving' : await el.evaluate(REACH) !== 'clear' && !await underLabel() ? 'was covered' : '';
+      if (!why) break;
+      if (Date.now() > end) throw new Error(`The control ${why} for ${ACTION_MS / 1000} s, so it could not be tapped`);
+      await page.waitForTimeout(50);
+    }
+    await page.mouse.click(at.x + spot.x, at.y + spot.y);
+    return true;
+  };
+
   return {
     page, refused,
     /** True when the person's own sign-in is in use, so the login steps in config.json are not needed. */
@@ -431,10 +478,10 @@ export async function openWeb(dir, config, { phone = false, signedOut = false, v
     },
     /** Performs one action. Returns how long the app took in ms, and where the control was (0 to 1). */
     async act(action) {
-      const before = refused.length, asked = moves.asked, from = page.url();
+      const before = refused.length, asked = moves.asked, from = here();
       let presses = ['click', 'press'].includes(action.type);
       const asking = session && presses && await asksToSignIn(page, config).catch(() => false), began = Date.now();
-      waited = 0;
+      waited = 0; loads.length = 0;
       let box;
       const locate = async target => {
         const el = await find(target), b = await el.boundingBox(), { width, height } = await size();
@@ -442,11 +489,12 @@ export async function openWeb(dir, config, { phone = false, signedOut = false, v
         if (onScreen) box = [b.x / width, b.y / height, b.width / width, b.height / height];
         return el;
       };
-      if (action.type === 'goto' || action.type === 'launch') await goto(action.url ?? config.baseUrl);
+      if (action.type === 'goto' || action.type === 'launch') await goto(onChosen(action.url ?? config.baseUrl, config));
       else if (action.type === 'click') {
         const el = await locate(action);
         // A styled checkbox sits under its own label. A person clicks the label, so click there too.
-        await el.click({ force: TOGGLES.includes(action.role) && await el.evaluate(REACH) === 'label' });
+        const underLabel = async () => TOGGLES.includes(action.role) && await el.evaluate(REACH) === 'label';
+        if (!phone || !await tapZoomed(el, underLabel)) await el.click({ force: await underLabel() });
       }
       else if (action.type === 'fill') {
         const el = await locate({ role: 'textbox', ...action });
@@ -457,27 +505,27 @@ export async function openWeb(dir, config, { phone = false, signedOut = false, v
       else if (action.type === 'press') await page.keyboard.press(action.value);
       else if (action.type === 'swipe') await page.mouse.wheel(0, action.value === 'down' ? -600 : 600);
       else if (action.type === 'wait') {
-        if (!await until(action, WAIT_MS)) throw new Error(`Waited ${WAIT_MS / 1000} s, but ${described(action)} on ${page.url()}`);
+        if (!await until(action, WAIT_MS)) throw new Error(`Waited ${WAIT_MS / 1000} s, but ${described(action)} on ${here()}`);
       }
       else throw new Error(`Unknown action "${action.type}"`);
-      if (presses) await arrive(asked);
+      if (presses) await arrive(asked, began);
       await page.waitForLoadState('load').catch(() => {});
       await settle(began);
       const ms = Math.max(1, Date.now() - began - waited), elsewhere = refused[before];
       // An app that changes pages without loading them only shows its new address afterwards.
-      const barred = [...refused.slice(before), page.url()].find(u => isOffLimits(u, config));
+      const barred = [...refused.slice(before), here()].find(u => isOffLimits(u, config));
       if (barred) throw offLimits(barred);
       if (elsewhere) { if (session && await lapsed()) throw askedAgain(); throw new Error(`${elsewhere} is not an allowed host`); }
-      if (strayed()) throw await wall(page.url());
+      if (strayed()) throw await wall(here());
       // A page to change a password looks like a sign-in page too, so check that the sign-in still works.
-      if (session && presses && (!asking || route(page.url()) !== route(from)) && await asksToSignIn(page, config) && await lapsed()) throw askedAgain();
+      if (session && presses && (!asking || route(here()) !== route(from)) && await asksToSignIn(page, config) && await lapsed()) throw askedAgain();
       if (signedOut) sawSignIn ||= await asksToSignIn(page, config).catch(() => false);
       return { ms, box };
     },
     /** Checks an expected outcome, allowing it a few seconds to appear. */
     async check(expect) {
       const passed = await until(expect, CHECK_MS);
-      return passed ? { passed } : { passed, saw: `The page was ${page.url()}` };
+      return passed ? { passed } : { passed, saw: `The page was ${here()}` };
     },
     tree: () => page.evaluate(PAGE_CONTROLS),
     styles: ({ each = false } = {}) => page.evaluate(PAGE_STYLES, each),
@@ -548,7 +596,7 @@ export async function openWeb(dir, config, { phone = false, signedOut = false, v
     size,
     /** How wide the page is, if that is more than the window can show. */
     async wide() { const w = await page.evaluate(() => document.documentElement.scrollWidth); return w > viewport.width + 1 ? w : undefined; },
-    location: () => page.url(),
+    location: () => here(),
     /** What the server answered for the page that is open, such as 200. A move within a page keeps it. */
     status: () => answer,
     title: () => page.title(),
@@ -557,7 +605,7 @@ export async function openWeb(dir, config, { phone = false, signedOut = false, v
       try {
         if (expired) await expireSession(dir, session);
         else if (moved) { /* keep the sign-in as it was before the move */ }
-        else if (session && isAllowed(page.url(), config) && !isSignInAddress(page.url(), config)) await renewSession(dir, session, await context.storageState({ indexedDB: true }).catch(() => context.storageState()));
+        else if (session && isAllowed(here(), config) && !isSignInAddress(here(), config)) await renewSession(dir, session, await context.storageState({ indexedDB: true }).catch(() => context.storageState()));
       } catch { /* the page is gone, so keep the sign-in as it was */ }
       await browser.close();
     },
