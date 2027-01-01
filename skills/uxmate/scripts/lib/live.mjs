@@ -10,7 +10,7 @@ import { SIGN_IN_PHONE } from './drivers/simulator.mjs';
 import { openWeb } from './drivers/web.mjs';
 import { isRecorded } from './evidence.mjs';
 import { keepUnfinished } from './finish.mjs';
-import { loadMemory } from './memory.mjs';
+import { isDamaged, loadMemory } from './memory.mjs';
 import { hasLoginSteps } from './safety.mjs';
 import { confirmSignIn, forgetSession, setSignInUrl, signInStatus, startSignIn } from './session.mjs';
 import { clearOldRecordings } from './recordings.mjs';
@@ -296,7 +296,7 @@ export async function serveLive(dir, { idle = 30 * MINUTE, after = 10 * MINUTE }
     routes: {
       ...reviewRoutes(dir),
       'GET /live': async () => { await lookAtSignIn(); const quiet = Date.now() - asked; return { live: now(), watching: quiet < 5000, open: quiet < TAB }; },
-      'GET /pulse': async () => { asked = Date.now(); await lookAtSignIn(); return reviewing() ? { live: null, round: roundOf(dir) } : { live: now() }; },
+      'GET /pulse': async () => { asked = Date.now(); if (isDamaged(dir)) return { damaged: true }; await lookAtSignIn(); return reviewing() ? { live: null, round: roundOf(dir) } : { live: now() }; },
       'POST /handover': () => { handed = true; setImmediate(close); return { watching: Date.now() - asked < TAB }; },
       'POST /signin': async (req, send) => {
         try { const body = await bodyOf(req), ask = body && goTo(body); if (ask) return { ask }; } catch (e) { return send(400, e.message); }

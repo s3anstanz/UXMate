@@ -52,13 +52,19 @@ export function whyUndone(a, result, found) {
   return '';
 }
 
+/** The workflow a check is about, also when that check is not handed out any more. Nothing when there never was such a check. */
+function workflowOfCheck(id, { assignments, workflows, memory }) {
+  const [, of, lens] = /^(.+)--([a-z]+)$/.exec(id) ?? [];
+  return assignments.find(a => a.id === id)?.workflowId ?? (lens === 'recheck' ? memory.issues.find(i => i.id === of)?.workflowId : lens in LENS && (memory.verdicts[of] || workflows.some(w => w.id === of)) ? of : undefined);
+}
+
 export function report(dir, { issueIds } = {}) {
   // Without assignments nothing was tested, but the workflows are still worth handing back.
   const started = hasState(dir, 'assignments');
   const { assignments, target } = started ? readState(dir, 'assignments') : { assignments: [] };
   const { workflows } = readState(dir, 'workflows');
   // What an earlier round found stays open until its check is done again.
-  const pending = listPending(dir), again = f => f.again ? 'Not tested again yet' : '', now = listState(dir, 'findings'), about = f => f.workflowId ?? assignments.find(a => a.id === f.assignmentId)?.workflowId;
+  const pending = listPending(dir), again = f => f.again ? 'Not tested again yet' : '', now = listState(dir, 'findings'), memory = loadMemory(dir), about = f => f.workflowId ?? workflowOfCheck(f.assignmentId, { assignments, workflows, memory });
   // What two testers reported counts once.
   const findings = once(dir, [...now, ...pending.map(f => ({ ...f, again: true }))], about).sort(bySeverity);
   const results = listState(dir, 'results');
@@ -75,13 +81,13 @@ export function report(dir, { issueIds } = {}) {
       throw new Error('A targeted run can only contain results for the selected issue.');
     }
   }
-  const confirmed = f => !doubt(f);
-  const memory = loadMemory(dir);
+  // Nothing shows which workflow a finding is about when its check does not exist, so it counts as nothing.
+  const astray = f => !about(f), why = f => astray(f) ? `It names the check "${f.assignmentId}", which does not exist` : doubt(f), confirmed = f => !why(f);
   const issueOf = f => memory.issues.find(i => i.id === f.issueId);
   const bugs = findings.filter(f => f.kind === 'bug' && confirmed(f) && !issueOf(f));
-  const unconfirmed = findings.filter(f => f.kind === 'bug' && !confirmed(f) && issueOf(f)?.status !== 'ignored');
-  const ux = findings.filter(f => f.kind === 'ux' && !issueOf(f));
-  const seen = i => findings.some(f => f.issueId === i.id && (f.kind === 'ux' || confirmed(f)));
+  const unconfirmed = findings.filter(f => (f.kind === 'bug' && !confirmed(f) || astray(f)) && issueOf(f)?.status !== 'ignored');
+  const ux = findings.filter(f => f.kind === 'ux' && !astray(f) && !issueOf(f));
+  const seen = i => findings.some(f => f.issueId === i.id && (f.kind === 'ux' ? !astray(f) : confirmed(f)));
   const untested = [];
   const completed = new Map();
   for (const a of assignments) {
@@ -116,15 +122,15 @@ export function report(dir, { issueIds } = {}) {
     const w = workflows.find(w => w.id === about(f)), p = { workflowId: w?.id, stepId: `found-${f.id}`, problem: f.title, ...(f.also ? { also: f.also } : {}) };
     if (w && leaves(w, known.includes(f) ? { ...p, problem: undefined, was: f.title } : { ...p, was: issueOf(f)?.title }) && !leftAlone.some(x => x.workflowId === p.workflowId && x.problem === p.problem)) leftAlone.push(p);
   }
-  const out = { partial: target, bugs, known, fixed, repaired, open, leftAlone, ignored, ux, unconfirmed, untested, improvements };
+  const out = { workflowOf: about, partial: target, bugs, known, fixed, repaired, open, leftAlone, ignored, ux, unconfirmed, untested, improvements };
 
   const name = id => workflows.find(w => w.id === assignments.find(a => a.id === id)?.workflowId)?.title ?? id;
-  const nameOf = f => f.assignmentId ? name(f.assignmentId) : workflows.find(w => w.id === f.workflowId)?.title ?? f.workflowId;
+  const nameOf = f => workflows.find(w => w.id === about(f))?.title ?? about(f) ?? f.assignmentId;
   const sections = [
     [memory.run > 1 ? 'New bugs' : 'Confirmed bugs', 'Each was reproduced by a second agent.', bugs, again],
     ...(known.length ? [['Still there', 'Known from an earlier run.', known, i => i.returned ? 'Fixed before, now back' : `First seen in run ${i.firstRun}`]] : []),
     ['Ideas', 'Not broken, but could be better. They come from simulated users, so check them with real people.', ux, f => again(f) || 'Simulated user'],
-    ['Unconfirmed', 'Not proven, so not counted as bugs.', unconfirmed, doubt],
+    ['Unconfirmed', 'Not proven, so not counted as bugs.', unconfirmed, why],
   ];
   // A first round is small and unreviewed, so the report says so before any count.
   const firstRound = !target && hasState(dir, 'approval') && readState(dir, 'approval').firstRound;
@@ -158,7 +164,7 @@ export function report(dir, { issueIds } = {}) {
   if (issueIds) {
     for (const finding of [...bugs, ...ux]) issueIds.set(finding, `issue-${memory.issues.length + issueIds.size + 1}`);
   }
-  writeResults(dir, { board: workflows.length ? boardCopy(dir) : null, run: memory.run, scope, workflows, assignments, issueIds, unconfirmed, findings, sections, lists,
+  writeResults(dir, { board: workflows.length ? boardCopy(dir) : null, run: memory.run, scope, workflows, assignments, workflowOf: about, issueIds, unconfirmed, findings, sections, lists,
     untested: untested.map(a => ({ ...a, workflow: name(a.id), label: LENS[a.lens] })), nameOf });
   return out;
 }

@@ -3,7 +3,11 @@
 /** New screens wait this long after a scroll, click or key, so the board never moves under someone's hand. */
 const SETTLE = 1200;
 const STUCK = 10 * 60000;
-let following = true, fresh = null, lost = 0, taking = false, liveSig = '', lastInput = -1e9;
+/** Nothing new can be shown or sent while this file cannot be read. */
+const DAMAGED = 'The file with what earlier audits found, .uxmate/memory.json, is damaged. Ask your agent to repair it.';
+let following = true, fresh = null, lost = 0, damaged = false, taking = false, liveSig = '', lastInput = -1e9;
+/** What is wrong right now. A damaged file comes first, because it is behind the other problems and lasts until it is repaired. */
+const trouble = () => damaged && !B.live ? `${DAMAGED} Your answers are kept on this page.` : at.problem || at.draftProblem;
 const stuck = () => !!B.live && !B.live.report && !B.live.over && (lost > 15 || B.live.quiet > STUCK);
 /** Whether light passes over the screens: only while the agent is busy with something this page cannot see. */
 const sweeping = () => !!B.live && !still.matches && !stuck() && (B.live.stage === 2 || B.live.stage === 3);
@@ -108,9 +112,10 @@ async function pulse() {
   if (taking) return; taking = true;
   try {
     const r = await fetch(link('pulse')); if (!r.ok) throw 0;
-    const { live, round } = await r.json(), changed = !live !== !B.live || (live ? live.version !== B.live.version : round !== B.round);
+    const { live, round, damaged: broken = false } = await r.json(), changed = !broken && (!live !== !B.live || (live ? live.version !== B.live.version : round !== B.round));
     if (lost > 5 && !B.live) { at.problem = ''; renderDock(); }
     lost = 0;
+    if (broken !== damaged) { damaged = broken; if (B.live) showLive(); else { at.problem = ''; renderDock(); } }
     // The agent is back, so a draft that could not be saved gets another try, and its warning goes.
     if (at.draftProblem === GONE) keepDraft();
     if (changed && !returning && !at.walking && !fingers.size && !dialog.open && performance.now() - lastInput > SETTLE) {
@@ -247,12 +252,12 @@ function track(busy) {
 }
 /** The bar while the audit runs: what the agent is doing, and whether the person has to do anything. */
 function liveBar() {
-  const { stage, doing, researchers, quiet, report, note, signIn, over } = B.live, gone = lost > 15, s = stuck(), asks = wantsSignIn(), busy = !gone && !asks && !s && !over;
+  const { stage, doing, researchers, quiet, report, note, signIn, over } = B.live, gone = lost > 15, s = stuck(), asks = wantsSignIn(), busy = !gone && !damaged && !asks && !s && !over;
   if (report) return turn(true, 'The audit is finished', 'The report has this board and everything that was found.', h('button', { class: 'btn go', 'data-k': 'go', onclick: () => { location.href = `${link('report')}#findings`; } }, 'Open the report'));
-  const title = gone ? 'The live page has stopped' : asks ? 'Waiting for you to sign in' : s ? `Nothing new for ${minutes(quiet)}` : doing;
-  const ready = researchers?.filter(r => r.done).length, sub = gone ? 'The audit carries on. Ask your agent to run “uxmate live” to bring this page back.' : asks ? 'The audit goes on once you are in.' : s ? 'The agent may have stopped, so check on it. Everything so far is saved.'
+  const title = gone ? 'The live page has stopped' : damaged ? 'A saved file is damaged' : asks ? 'Waiting for you to sign in' : s ? `Nothing new for ${minutes(quiet)}` : doing;
+  const ready = researchers?.filter(r => r.done).length, sub = gone ? 'The audit carries on. Ask your agent to run “uxmate live” to bring this page back.' : damaged ? DAMAGED : asks ? 'The audit goes on once you are in.' : s ? 'The agent may have stopped, so check on it. Everything so far is saved.'
     : [note ?? (B.ios && !stage ? 'Your screens show here once the code is read.' : WHILE[stage]), ready && `${ready} of ${researchers.length} ${ready === 1 ? 'is' : 'are'} done.`].filter(Boolean).join(' ');
-  const bar = turn(gone || asks || s || over, title, sub, canSee() ? h('button', { class: 'btn', 'data-k': 'found', onclick: () => openFound(at.wf) }, 'Results') : null, canFollow() ? h('button', { class: 'btn', 'data-k': 'follow', title: 'Keep the newest screens in view', onclick: followAgain }, 'Follow') : null,
+  const bar = turn(gone || damaged || asks || s || over, title, sub, canSee() ? h('button', { class: 'btn', 'data-k': 'found', onclick: () => openFound(at.wf) }, 'Results') : null, canFollow() ? h('button', { class: 'btn', 'data-k': 'follow', title: 'Keep the newest screens in view', onclick: followAgain }, 'Follow') : null,
     canSignIn() ? h('button', { class: 'btn quiet', 'data-k': 'signin', onclick: () => { askedIn = true; showLive(); } }, signIn.state === 'done' ? 'Switch account' : 'Sign in') : null);
   if (busy) { bar[1].querySelector('p')?.append(' ', h('span', { class: 'ago' }, activity(quiet))); bar[0].classList.add('busy'); bar[0].prepend(h('i', { class: 'beat', 'aria-hidden': 'true' })); }
   if (busy && timing(B.live)[0]) bar.splice(2, 0, h('div', { class: 'when' }, timing(B.live).map((t, i) => h(i ? 'span' : 'strong', {}, t))));

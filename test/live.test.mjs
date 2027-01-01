@@ -1,7 +1,7 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
-import { chmodSync, existsSync, mkdirSync, readdirSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
 import { delimiter, join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { launchBrowser } from '../skills/uxmate/scripts/lib/drivers/web.mjs';
@@ -15,6 +15,9 @@ import { startSampleApp } from '../sample-app/server.mjs';
 import { collisions } from './collisions.mjs';
 import { assign } from '../skills/uxmate/scripts/lib/assign.mjs';
 import { finish } from '../skills/uxmate/scripts/lib/finish.mjs';
+import { openLine } from '../skills/uxmate/scripts/lib/line.mjs';
+import { loadMemory } from '../skills/uxmate/scripts/lib/memory.mjs';
+import { startReview } from '../skills/uxmate/scripts/lib/reviewing.mjs';
 import { testing } from '../skills/uxmate/scripts/lib/testing.mjs';
 import { flow, step, tempDir, tempProject, PNG } from './helpers.mjs';
 
@@ -476,6 +479,27 @@ test('a quiet audit says so instead of looking busy, and a lost page explains it
   assert.equal(await page.evaluate(() => document.getAnimations().filter(a => a.playState === 'running' && a.animationName).length), 0);
   await page.route('**/pulse*', r => r.abort());
   await page.locator('#dock').getByText('The live page has stopped').waitFor({ timeout: 25000 });
+});
+
+test('a damaged memory file is named on the page, during the audit and the review, until it is repaired', async t => {
+  const dir = await project(), { url } = await live(t, dir), memory = join(dir, '.uxmate', 'memory.json');
+  writeState(dir, 'memory', loadMemory(dir));
+  const { page, errors } = await watch(t, url), dock = page.locator('#dock'), good = readFileSync(memory, 'utf8'), told = dock.getByText('.uxmate/memory.json'); page.setDefaultTimeout(8000);
+  writeFileSync(memory, good.slice(0, -9)); await told.waitFor();
+  writeFileSync(memory, good); await told.waitFor({ state: 'detached' });
+  writeState(dir, 'workflows', { workflows: [recorded('a')] }); openLine(dir);
+  await page.getByRole('button', { name: /Start with/ }).waitFor();
+  writeFileSync(memory, good.slice(0, -9)); await told.waitFor();
+  assert.equal(await page.locator('.hit').count() > 0, true);
+  // An answer that is refused meanwhile says why, but the damaged file is still what to repair first.
+  await page.getByRole('button', { name: /Start with/ }).click();
+  const refused = page.waitForResponse(r => r.url().includes('/send')); await dock.getByRole('button', { name: 'Send now' }).click();
+  assert.equal((await refused).status(), 409); await sleep(1500); assert.equal(await told.count(), 1);
+  writeFileSync(memory, good); await told.waitFor({ state: 'detached' });
+  assert.deepEqual(errors, []);
+  // The review can also run without the background page, and says the same.
+  const alone = await startReview(dir), pulse = async () => (await (await fetch(alone.url.replace('/?', '/pulse?'))).json()).damaged; t.after(alone.close);
+  assert.equal(await pulse(), undefined); writeFileSync(memory, good.slice(0, -9)); assert.equal(await pulse(), true);
 });
 
 test('reduced motion leaves nothing moving', async t => {

@@ -4,6 +4,8 @@ import { testing } from './testing.mjs';
 
 /** What the tool remembers between runs: verdicts, known issues, and accepted improvements. */
 export const loadMemory = dir => hasState(dir, 'memory') ? readState(dir, 'memory') : { run: 1, verdicts: {}, issues: [], improvements: [] };
+/** Whether the memory file can no longer be read. The tool saves it whole, so this lasts until somebody repairs it. */
+export const isDamaged = dir => { try { loadMemory(dir); return false; } catch { return true; } };
 
 /** The problems the person last chose to leave in a workflow. Only a choice of theirs changes this list, so it outlives their verdict. Older memories have it only there. */
 export const skipsOf = (memory, id) => memory.skips?.[id] ?? memory.verdicts[id]?.skipped ?? [];

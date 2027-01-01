@@ -299,7 +299,14 @@ export function writeState(dir, name, data) {
 export function listState(dir, folder) {
   const path = join(stateDir(dir), folder);
   if (!existsSync(path)) return [];
-  return readdirSync(path).filter(f => f.endsWith('.json')).sort().map(f => readState(dir, `${folder}/${f.slice(0, -5)}`));
+  return readdirSync(path).filter(f => f.endsWith('.json')).sort().map(f => {
+    if (ID.test(f.slice(0, -5))) return readState(dir, `${folder}/${f.slice(0, -5)}`);
+    // Testers write these files by hand, so the message says what this one should be called.
+    let is; try { const data = JSON.parse(readFileSync(join(path, f), 'utf8')); is = data?.assignmentId && folder === 'results' ? data.assignmentId : data?.id; } catch {}
+    // Renaming it over a file that is there would lose that one.
+    if (ID.test(is ?? '') && existsSync(join(path, `${is}.json`))) throw new Error(`.uxmate/${folder}/${f} has a name that cannot be used, and ${is}.json is there too. Compare them, keep the one that is right as ${is}.json, and delete the other.`);
+    throw new Error(`.uxmate/${folder}/${f} has a name that cannot be used, so it was not read. Rename it to ${ID.test(is ?? '') ? `${is}.json` : 'the id inside it, with only letters, numbers, dashes and underscores'}.`);
+  });
 }
 /** Findings of an earlier round that no test has settled yet. One that was recorded again counts as new. */
 export const listPending = dir => listState(dir, 'pending').filter(f => !hasState(dir, `findings/${f.id}`));

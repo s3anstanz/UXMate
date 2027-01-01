@@ -28,7 +28,7 @@ export function screenshot(root, path) {
 
 export function writeResults(
   dir,
-  { run, scope, workflows, assignments, issueIds, unconfirmed, findings, sections, lists, untested, nameOf, board },
+  { run, scope, workflows, assignments, workflowOf, issueIds, unconfirmed, findings, sections, lists, untested, nameOf, board },
 ) {
   const root = stateDir(dir),
     images = Object.create(null);
@@ -54,7 +54,7 @@ export function writeResults(
         saved,
         label,
         workflow: nameOf(f),
-        rebuild: rebuildSteps(dir, f.workflowId ?? assignments.find((a) => a.id === f.assignmentId)?.workflowId),
+        rebuild: rebuildSteps(dir, workflowOf(f)),
         device,
         title: f.title,
         severity: f.severity,
