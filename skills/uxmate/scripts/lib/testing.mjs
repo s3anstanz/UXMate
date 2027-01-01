@@ -46,10 +46,18 @@ function linkedBefore(dir, root, findings, workflowOf) {
   }
   return out;
 }
+/** Where a finding was seen, as far as its tester or its picture says. */
+const seenOn = f => f.device ?? (pictureOf(f).phone ? 'Phone' : undefined);
+/** What the equally proven reports of one bug add to the one that stands for them, when it was seen on both sizes of screen: that it was, and what each saw. */
+function seenBy(f, reports) {
+  const first = new Map([f, ...reports].map(r => [seenOn(r), r]).filter(([on]) => on).reverse()); first.delete(seenOn(f));
+  const on = [seenOn(f), ...first.keys()]; if (!first.size || !on.includes('Both') && !(on.includes('Desktop') && on.includes('Phone'))) return {};
+  return { device: 'Both', evidence: [...new Set([f, ...reports.filter(r => first.get(seenOn(r)) === r)].flatMap(r => r.evidence))] };
+}
 const WORST = ['critical', 'high', 'medium', 'low'];
 /**
  * Each bug and idea once, however many testers reported it. The best proven report stands for all, then the worst one. `also` holds
- * the other titles, `ids` all the findings, and `twins` the checks that saw it. Two different known issues never become one. One from an earlier round (`again`) stays beside a new one only while it is better proven.
+ * the other titles, `own` its own picture, `ids` all the findings, and `twins` the checks that saw it. Two different known issues never become one. One from an earlier round (`again`) stays beside a new one only while it is better proven.
  */
 export function once(dir, findings, workflowOf, root = join(stateDir(dir), 'earlier')) {
   const groups = [], at = f => f.past ? f.workflowId : workflowOf(f), issueIn = g => g.find(f => f.issueId)?.issueId;
@@ -65,7 +73,7 @@ export function once(dir, findings, workflowOf, root = join(stateDir(dir), 'earl
   const kept = new Map(groups.flatMap(g => {
     const best = g.filter(f => !f.past).sort((a, b) => proof(a) - proof(b) || WORST.indexOf(a.severity) - WORST.indexOf(b.severity) || phone(a) - phone(b) || a.id.localeCompare(b.id));
     const fresh = best.find(f => !f.again), old = best.find(f => f.again), titles = new Set(g.filter(f => !f.issue).flatMap(namesOf)), ids = g.map(f => f.id), twins = [...new Set(best.map(f => f.assignmentId))], issueId = issueIn(g);
-    return [fresh, old && (!fresh || proof(old) < proof(fresh)) && old].filter(Boolean).map(f => { const also = [...titles].filter(t => t !== f.title); return [f.id, { ...f, ...(issueId ? { issueId } : {}), ...(also.length ? { also } : {}), ids, twins }]; });
+    return [fresh, old && (!fresh || proof(old) < proof(fresh)) && old].filter(Boolean).map(f => { const also = [...titles].filter(t => t !== f.title); return [f.id, { ...f, own: pictureOf(f), ...seenBy(f, best.filter(r => proof(r) === proof(f))), ...(issueId ? { issueId } : {}), ...(also.length ? { also } : {}), ids, twins }]; });
   }));
   return findings.flatMap(f => kept.get(f.id) ?? []);
 }
@@ -82,7 +90,7 @@ export function testing(dir) {
     const result = results.find(r => r.assignmentId === a.id);
     w.checks.push({ name: LENS[a.lens], outcome: result?.outcome ?? null, done: !whyUndone(a, result, now), ...(a.issueId ? { issueId: a.issueId } : {}) });
     w.found.push(...findings.filter(f => f.assignmentId === a.id).map(f => withCode(dir, f)).map(f => ({
-      id: f.id, ids: f.ids, check: LENS[a.lens], checks: f.twins.map(t => LENS[jobs.get(t).lens]), title: f.title, ...(f.also ? { also: f.also } : {}), severity: f.severity, steps: f.steps, expected: f.expected, actual: f.actual, at: f.at, known: !!known(f), ...(f.issueId ? { issueId: f.issueId } : {}), ...wasOf(f, issues), ...(f.again ? { again: true } : {}), ...pictureOf(f), ...(f.code ? { code: f.code } : {}),
+      id: f.id, ids: f.ids, check: LENS[a.lens], checks: f.twins.map(t => LENS[jobs.get(t).lens]), title: f.title, ...(f.also ? { also: f.also } : {}), severity: f.severity, steps: f.steps, expected: f.expected, actual: f.actual, at: f.at, known: !!known(f), ...(f.issueId ? { issueId: f.issueId } : {}), ...wasOf(f, issues), ...(f.again ? { again: true } : {}), ...f.own, ...(f.device === 'Both' ? { both: true } : {}), ...(f.code ? { code: f.code } : {}),
       state: stateOf(f),
     })));
   }
@@ -100,7 +108,7 @@ export function openBugs(dir, tests, shown) {
     const { found = [], checks = [] } = tests[i.workflowId] ?? {}, mine = out[i.workflowId] ??= [], twin = mine.find(f => flat(f.title) === flat(i.title));
     if (found.some(f => (f.issueId === i.id || [f.title, f.was].some(t => t && flat(t) === flat(i.title))) && f.state !== 'ux' && shown(f, i.workflowId)) || checks.some(c => c.issueId === i.id && c.done && c.outcome === 'passed')) continue;
     if (twin) { twin.ids.push(i.id); continue; }
-    mine.push({ id: i.id, ids: [i.id], check: LENS.recheck, checks: [LENS.recheck], title: i.title, severity: i.severity, steps: i.steps, expected: i.expected, actual: i.actual, at: 0, known: true, issueId: i.id, again: true, run: i.lastRun, phone: i.device === 'Phone', state: 'confirmed' });
+    mine.push({ id: i.id, ids: [i.id], check: LENS.recheck, checks: [LENS.recheck], title: i.title, severity: i.severity, steps: i.steps, expected: i.expected, actual: i.actual, at: 0, known: true, issueId: i.id, again: true, run: i.lastRun, phone: i.device === 'Phone', ...(i.device === 'Both' ? { both: true } : {}), state: 'confirmed' });
   }
   return out;
 }

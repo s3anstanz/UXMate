@@ -154,7 +154,7 @@ function openOne() {
 }
 const SIZE = { phone: 'only on phones', desktop: 'only on desktop' };
 /** A tester who saw something on desktop did not look on a phone, so that says nothing about phones. */
-const sizeOf = (s, f) => s.found && f.only === 'desktop' ? null : SIZE[f.only];
+const sizeOf = (s, f) => s.found && (f.both || f.only === 'desktop') ? null : SIZE[f.only];
 const level = f => f.severity[0].toUpperCase() + f.severity.slice(1);
 function problemRow(p, open) {
   const { f, s, w, spot } = p, sure = isVerified(f, f.only === 'phone' ? s.phone ?? {} : s);
@@ -316,7 +316,7 @@ function reviewText(list = inStage('ready', 'out'), pasted = false) {
       wayOf(w) === 'retry' && '    Better way — Suggest another one',
       X.edits[w.id] && `    What the user wants — ${literal(w.goal)}`,
       (w.added || X.edits[w.id]) && '    Steps — ' + literal(w.steps.map(s => s.label).join(' → ')),
-      ...(stageOf(w) !== 'out' && !reworded(w) ? problemsOf(w).map(p => `    ${wanted(p) ? 'Fix' : 'Skip'} — ${literal(`${p.f.problem} (${placeOf(p.s, p.f.only)})`)}`) : []),
+      ...(stageOf(w) !== 'out' && !reworded(w) ? problemsOf(w).map(p => `    ${wanted(p) ? 'Fix' : 'Skip'} — ${literal(`${p.f.problem} (${placeOf(p.s, p.f.both ? undefined : p.f.only)})`)}`) : []),
       ...notesIn(w).map(n => `    Note${n.step && !n.step.found ? ` on step “${literal(n.step.label)}”` : ''}${n.problem ? `, ${literal(n.problem)}` : ''} — ${literal(n.text)}`),
     ].filter(Boolean).join('\n'))].join('\n\n');
 }
