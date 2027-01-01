@@ -10,9 +10,9 @@ import { carriedDecisions, describeMemory, ignoreIssue, improvementStatus, loadM
 import { finish } from '../skills/uxmate/scripts/lib/finish.mjs';
 import { beginAudit } from '../skills/uxmate/scripts/lib/live.mjs';
 import { report } from '../skills/uxmate/scripts/lib/report.mjs';
-import { approveFirstRound, boardData, decisionsNow, send, skipsFrom, submit, withdraw, writeReviewMarkdown } from '../skills/uxmate/scripts/lib/review.mjs';
+import { approveFirstRound, boardData, decisionsNow, describeItem, fixRequest, foundStep, send, skipsFrom, submit, withdraw, writeReviewMarkdown } from '../skills/uxmate/scripts/lib/review.mjs';
 import { startReview } from '../skills/uxmate/scripts/lib/reviewing.mjs';
-import { testing } from '../skills/uxmate/scripts/lib/testing.mjs';
+import { openBugs, testing } from '../skills/uxmate/scripts/lib/testing.mjs';
 import { pathOf } from '../skills/uxmate/scripts/lib/standing.mjs';
 import { hasState, readState, workflowHash, writeState } from '../skills/uxmate/scripts/lib/state.mjs';
 import { flow, step, proposal, projectWith, PNG } from './helpers.mjs';
@@ -324,6 +324,24 @@ test('a bug that two testers report counts once, everywhere', () => {
   nextRun(dir, {}); file('x', { title: 'Again', issueId: 'issue-1', ...once }); file('y', { title: 'New words', sameAs: 'x', assignmentId: 'a--edge' });
   const later = report(dir); assert.deepEqual([later.bugs.length, later.known.map(i => i.id), later.unconfirmed.length], [0, ['issue-1'], 0]);
   ignoreIssue(dir, 'issue-1', 'by design'); assert.deepEqual([report(dir).bugs.length, testing(dir).a.found.length], [0, 0]);
+});
+
+test('a bug seen on a desktop and on a phone by two testers is kept as one on both, with what each saw', () => {
+  const on = (...found) => { const dir = twins(...found.map(([id, device, more], i) => [id, { title: 'Cannot save', assignmentId: ['a--happy', 'a--edge', 'a--device'][i], evidence: [`Seen by ${id}`], ...(device ? { device } : {}), ...more }])), [b] = report(dir).bugs; finish(dir); return [b.device, b.evidence, loadMemory(dir).issues.map(i => i.device)]; };
+  assert.deepEqual(on(['one', 'Desktop'], ['two', 'Phone']), ['Both', ['Seen by one', 'Seen by two'], ['Both']]);
+  assert.deepEqual(on(['one', 'Phone'], ['two', undefined, { evidence: ['shots/a/desk.png'] }], ['three', 'Both', { severity: 'low' }]), ['Both', ['shots/a/desk.png', 'Seen by one', 'Seen by three'], ['Both']]);
+  assert.deepEqual(on(['one', 'Desktop'], ['two', 'Desktop']), ['Desktop', ['Seen by one'], ['Desktop']], 'nothing more to say');
+  assert.deepEqual(on(['one', 'Desktop'], ['two', 'Phone', { reproduction: undefined }]), ['Desktop', ['Seen by one'], ['Desktop']], 'nobody has repeated it on a phone yet');
+  assert.equal(on(['one', 'Desktop'], ['two', undefined, { evidence: ['shots/w/phone/save.png'] }])[0], 'Both', 'a picture from a phone says so too');
+  // The board shows the picture of the report that stands for both at its own size, and asks for a check on both.
+  const dir = twins(['one', { title: 'Cannot save', device: 'Desktop' }], ['two', { title: 'Cannot save', assignmentId: 'a--edge', device: 'Phone', evidence: ['shots/findings/two.png'] }]), [f] = testing(dir).a.found;
+  assert.deepEqual([f.phone, f.screenshot, f.both], [false, undefined, true]);
+  const s = foundStep(f); assert.match(fixRequest('App', flow('a'), s, { ...s.friction[0], only: 'desktop' }), /gone on a desktop and on a phone\./);
+  // So do the fix that is sent, and the bug when it is still open in the next audit.
+  send(dir, { run: 1, workflows: [{ id: 'a', hash: workflowHash([flow('a')]), decision: d('right'), fixes: [{ stepId: s.id, problem: 'Cannot save' }] }] }); takeNext(dir); describeItem(dir, loadLine(dir).items[0]);
+  assert.match(readFileSync(join(dir, '.uxmate', 'fixes.md'), 'utf8'), /gone on a desktop and on a phone\./);
+  const next = twins(['one', { title: 'Cannot save', device: 'Desktop' }], ['two', { title: 'Cannot save', assignmentId: 'a--edge', device: 'Phone' }]); report(next); finish(next); beginAudit(next); writeState(next, 'workflows', { workflows: [flow('a')] });
+  const open = openBugs(next, testing(next), () => false).a; assert.deepEqual(open.map(f => [f.title, f.both]), [['Cannot save', true]]);
 });
 
 test('a fix for a bug two testers reported is done only when both checks are, whatever the next tester calls it', () => {
