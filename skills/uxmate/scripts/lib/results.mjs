@@ -69,6 +69,9 @@ export function writeResults(
       };
     }),
   );
+  // The worst bug comes first, new or old, then the ideas and what nobody confirmed.
+  const place = (r) => ['bug', 'ux', 'unconfirmed'].indexOf(r.kind) * 4 + ['critical', 'high', 'medium', 'low'].indexOf(r.severity);
+  rows.sort((a, b) => place(a) - place(b));
   // A phone picture from a walk has the same step on the other phones, so a finding can show them all.
   const variants = Object.create(null);
   for (const s of workflows.flatMap((w) => w.steps)) {

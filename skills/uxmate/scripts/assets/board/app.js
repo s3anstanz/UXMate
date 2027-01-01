@@ -161,6 +161,8 @@ function lens(el, id) {
 function bend() { if (!canBend) return; [...document.querySelectorAll('#top .glass, #dock')].forEach((el, i) => { const id = el.id || `top${i}`; lens(el, id); el.style.backdropFilter = `blur(7px) url(#lens-${id}) blur(7px) saturate(1.7)`; }); }
 let lastScene = '';
 const lower = t => /^\p{Lu}[\p{Ll}\s]/u.test(t) ? t[0].toLowerCase() + t.slice(1) : t;
+/** What happens to steps that are new or changed. A copy of the board is a file, so nothing comes back to it. */
+const returns = what => COPY ? `After you paste the review, your agent records ${what} and asks you to check ${what.split(' ')[0]}.` : `Once you send it, your agent records ${what} and brings it back to you.`;
 /** One question or one fact, and what to do about it. `mine` says whose turn it is. */
 const turn = (mine, title, sub, ...acts) => [h('span', { class: `turn${mine ? '' : ' agent'}` }, mine ? 'Your turn' : 'Agent working'),
   h('div', { class: 'q' }, h('h2', {}, title), trouble() ? h('p', { class: 'problem-said', role: 'alert' }, trouble()) : sub ? h('p', {}, sub) : null), h('div', { class: 'acts' }, acts)];
@@ -196,8 +198,8 @@ function question(w) {
   if (stage === 'waiting') return turn(false, 'Sent. It is in line', `${ahead ? `Your agent finishes “${ahead.title}” first. ` : ''}You can carry on.`, COPY ? null : plain('Take it back', () => takeItBack(w.id)), on);
   if (stage === 'out') return turn(true, 'Left out', 'Your agent will not test or fix this workflow.', plain('Put it back', () => putBack(w.id)), on);
   if (stage === 'done') return turn(true, 'Done', ideasIn(w) ? `Nothing is broken. ${ideasIn(w) === 1 ? 'One idea is' : `${ideasIn(w)} ideas are`} in the list, if you want more.` : 'Your agent is finished with this one, and nothing is left for you to decide.', on);
-  if (w.added) return turn(true, 'You added this one', 'Your agent records it after you send it, then brings it back to you.', plain('Edit', () => openEdit(w)), now, on);
-  if (reworded(w)) return turn(true, 'You changed the steps', 'Once you send it, your agent records them again and brings it back to you.', plain('Edit again', () => openEdit(w)), now, on);
+  if (w.added) return turn(true, 'You added this one', returns('it'), plain('Edit', () => openEdit(w)), now, on);
+  if (reworded(w)) return turn(true, 'You changed the steps', returns('them again'), plain('Edit again', () => openEdit(w)), now, on);
   const no = opener('btn quiet', 'Not quite', 'not', b => notQuite(b, w), 'Not quite');
   if (stage === 'ready') return turn(true, COPY ? 'You said yes to this one' : 'Saved, not sent yet', `${COPY ? 'Your agent' : 'When you send it, your agent'} will ${plan(w)}.`, no, now, on);
   const item = lineOf(w), back = item?.back && !w.added;
@@ -271,7 +273,7 @@ function openEdit(w) {
   show('Edit workflow', 'sheet', h('label', { class: 'field' }, 'Workflow name', h('input', { value: e.title, oninput: x => { e.title = x.target.value; keep(); } })),
     h('label', { class: 'field' }, 'What the user wants', h('input', { value: e.goal, oninput: x => { e.goal = x.target.value; keep(); } })), h('h4', {}, 'Steps'), list,
     h('div', { class: 'opts' }, h('button', { class: 'btn', onclick: () => { e.steps.push({ label: '' }); rows(); list.lastChild.querySelector('input').focus(); } }, 'Add a step'), h('button', { class: 'btn go', onclick: () => dialog.close() }, 'Done'),
-      mine ? h('button', { class: 'btn', onclick: () => { X.added = X.added.filter(a => a !== mine); save(); at.wf = null; at.mode = 'home'; dialog.close(); } }, 'Remove workflow') : X.edits[w.id] ? h('button', { class: 'btn', onclick: () => { delete X.edits[w.id]; save(); dialog.close(); } }, 'Undo my changes') : null), h('p', { class: 'soft' }, 'If you change the steps, your agent records them again after you send.'));
+      mine ? h('button', { class: 'btn', onclick: () => { X.added = X.added.filter(a => a !== mine); save(); at.wf = null; at.mode = 'home'; dialog.close(); } }, 'Remove workflow') : X.edits[w.id] ? h('button', { class: 'btn', onclick: () => { delete X.edits[w.id]; save(); dialog.close(); } }, 'Undo my changes') : null), h('p', { class: 'soft' }, `If you change the steps, your agent records them again after you ${COPY ? 'paste the review' : 'send'}.`));
   reshape = true;
 }
 function openAdd() {

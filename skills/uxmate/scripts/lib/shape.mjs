@@ -27,3 +27,12 @@ export function shapeOf(url) {
   const path = u.pathname.split('/').map(p => ID_PART.test(p) ? ':id' : p).join('/');
   return [path, [...new Set(u.searchParams.keys())].sort().join('&'), u.hash].join('?');
 }
+
+/**
+ * Which screen each step shows, so that a problem on a screen that several workflows use counts once. An iPhone screen has
+ * no address, and other data can make it look like another one, so there only the words count.
+ */
+export function screensOf(workflows) {
+  const screen = url => { try { return shapeOf(url).replace(/^screen:.*/, 'screen'); } catch { return url && null; } };
+  return Object.fromEntries(workflows.map(w => [w.id, Object.fromEntries(w.steps.map(s => [s.id, screen([s, s.phone, ...Object.values(s.otherPhones ?? {})].find(x => x?.url)?.url)]))]));
+}

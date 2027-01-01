@@ -8,7 +8,7 @@ import { loadMemory } from '../skills/uxmate/scripts/lib/memory.mjs';
 import { report } from '../skills/uxmate/scripts/lib/report.mjs';
 import { submit } from '../skills/uxmate/scripts/lib/review.mjs';
 import { writeState } from '../skills/uxmate/scripts/lib/state.mjs';
-import { flow, proposal, projectWith } from './helpers.mjs';
+import { flow, proposal, projectWith, step } from './helpers.mjs';
 
 const d = (verdict, more = {}) => ({ verdict, comment: '', testCurrent: false, ...more });
 const finding = (id, more = {}) => ({ id, assignmentId: 'a--happy', kind: 'bug', title: `Title ${id}`, severity: 'low', steps: ['Open'], expected: 'x', actual: 'y', evidence: [], foundBy: 'qa-1', ...more });
@@ -128,6 +128,15 @@ test('a badly named result file is named in the error, with what to call it', ()
   // Renaming would replace a good result that is there as well.
   writeState(dir, 'results/a--ux', { assignmentId: 'a--ux', by: 'qa-2', outcome: 'passed', notes: '' });
   assert.throws(() => report(dir), e => /a--ux\.json is there too/.test(e.message) && !/Rename/.test(e.message));
+});
+
+test('a problem on a screen that workflows share counts once in the report, as on the board', () => {
+  const slow = { problem: 'Slow list', why: 'It waits', severity: 'high' }, on = (id, path, friction) => step(id, [], { url: `http://localhost:3000${path}`, friction });
+  const dir = projectWith([flow('a', { steps: [on('one', '/list?q=1', [slow])] }), flow('b', { steps: [on('one', '/list?q=2', [slow]), on('two', '/other', [slow])] })]);
+  const r = report(dir), md = readFileSync(join(dir, '.uxmate', 'report.md'), 'utf8');
+  assert.equal(r.counts.open, 2);
+  assert.match(md, /2 problems not fixed yet/);
+  assert.match(md, /- Slow list \(Flow a, Flow b\)\n- Slow list \(Flow b\)\n/);
 });
 
 test('a confirmed bug still counts when its workflow is not handed out any more', () => {

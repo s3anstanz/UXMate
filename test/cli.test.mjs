@@ -154,6 +154,7 @@ test('CLI hands off a saved issue and reports a single blocked recheck as partia
   }
   const finished = await run(dir, 'finish');
   assert.equal(finished.code, 0);
+  assert.match(finished.out, / 1 check was not completed\./);
   assert.ok(existsSync(join(dir, finished.out.match(/\.uxmate\/runs\/\d+\/report\.html/)[0])));
   assert.equal(readState(dir, 'memory').issues[0].status, 'open');
 });

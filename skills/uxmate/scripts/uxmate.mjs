@@ -388,14 +388,14 @@ const commands = {
     needWorkflows();
     const r = report(dir);
     if (r.partial) say(`Partial coverage: ${r.partial} only.`);
-    say(`${r.repaired.length} fixed in this review, ${r.bugs.length} new ${r.bugs.length === 1 ? 'bug' : 'bugs'}, ${r.known.length} still there, ${r.fixed.length} fixed since the last run, ${r.ux.length} new ${r.ux.length === 1 ? 'idea' : 'ideas'}, ${r.open.length} ${r.open.length === 1 ? 'problem' : 'problems'} not fixed yet, ${r.leftAlone.length} left alone by choice, ${r.unconfirmed.length} unconfirmed, ${r.untested.length} not tested\nSaved to .uxmate/report.html. It holds the whole workflow board and the findings, so send that file, not only a summary of it. "uxmate finish" moves it to .uxmate/runs/${loadMemory(dir).run}/.`);
+    say(`${r.counts.repaired} fixed in this review, ${r.bugs.length} new ${r.bugs.length === 1 ? 'bug' : 'bugs'}, ${r.known.length} still there, ${r.fixed.length} fixed since the last run, ${r.ux.length} new ${r.ux.length === 1 ? 'idea' : 'ideas'}, ${r.counts.open} ${r.counts.open === 1 ? 'problem' : 'problems'} not fixed yet, ${r.counts.leftAlone} left alone by choice, ${r.unconfirmed.length} unconfirmed, ${r.untested.length} not tested\nSaved to .uxmate/report.html. It holds the whole workflow board and the findings, so send that file, not only a summary of it. "uxmate finish" moves it to .uxmate/runs/${loadMemory(dir).run}/.`);
     for (const i of r.improvements) say(`  improvement "${i.title}": ${i.status.replace('_', ' ')}`);
   },
   async finish() {
     const { run, untested } = finish(dir);
     await forgetSession(dir);
     if (readState(dir, 'memory').issues.length) say('Run "uxmate memory" for issue IDs and "uxmate handoff <issue>" for a fix request.');
-    say(`Run ${run} is saved. See .uxmate/runs/${run}/report.html, with the same findings as text in report.md.${untested ? ` ${untested} checks were not completed.` : ''}`);
+    say(`Run ${run} is saved. See .uxmate/runs/${run}/report.html, with the same findings as text in report.md.${untested ? ` ${untested} ${untested === 1 ? 'check was' : 'checks were'} not completed.` : ''}`);
   },
   async 'setup-ios'() {
     const r = opt.fix ? await fixNext(runProgram, process.platform, { yes: opt.yes, onStep: say }) : await checkIos();
